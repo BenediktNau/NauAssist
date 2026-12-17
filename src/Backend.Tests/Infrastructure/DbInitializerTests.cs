@@ -78,6 +78,33 @@ public sealed class DbInitializerTests
     }
 
     [Fact]
+    public void Initialize_RepairsDb_WhereMailMigrationWasRecordedAs0017()
+    {
+        // Zustand nach dem Start mit zwei 0017-Migrationen: Mail-Tabellen da und als "0017"
+        // verbucht, Security-Migration (rules.user_id, whatsapp_sessions) nicht gelaufen.
+        using var db = new TempSqliteDb();
+        using (var conn = db.AppDb.OpenConnection())
+        {
+            conn.Execute("""
+                DROP INDEX idx_rules_user_created;
+                ALTER TABLE rules DROP COLUMN user_id;
+                DROP TABLE whatsapp_sessions;
+                DELETE FROM schema_version WHERE version = '0018';
+                """);
+        }
+
+        new DbInitializer(db.AppDb, NullLogger<DbInitializer>.Instance).Initialize();
+
+        using var check = db.AppDb.OpenConnection();
+        check.ExecuteScalar<long>("SELECT COUNT(*) FROM pragma_table_info('rules') WHERE name = 'user_id';")
+            .Should().Be(1);
+        check.ExecuteScalar<long>("SELECT COUNT(*) FROM sqlite_master WHERE name IN ('whatsapp_sessions', 'mail_messages');")
+            .Should().Be(2);
+        check.Query<string>("SELECT version FROM schema_version WHERE version IN ('0017', '0018') ORDER BY version;")
+            .Should().Equal("0017", "0018");
+    }
+
+    [Fact]
     public void Initialize_OnLinux_SetsDbPermissionsToOwnerOnly()
     {
         if (!OperatingSystem.IsLinux()) return; // Test ist Linux-spezifisch
