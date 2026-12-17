@@ -2,6 +2,7 @@ using System.Text.Json;
 using NauAssist.Backend.Features.AutonomousAgent.Sources;
 using NauAssist.Backend.Features.AutonomousAgent.Sources.Imap;
 using NauAssist.Backend.Features.AutonomousAgent.Sources.WhatsApp;
+using NauAssist.Backend.Features.Infrastructure.Security;
 
 namespace NauAssist.Backend.Endpoints;
 
@@ -26,6 +27,7 @@ public static class SourceAccountsEndpoints
         group.MapPost("/", async (
             CreateAccountPayload body,
             SourceAccountRepository repo,
+            WhatsAppSessionRepository waSessions,
             Func<DateTimeOffset> clock,
             CancellationToken ct) =>
         {
@@ -43,7 +45,17 @@ public static class SourceAccountsEndpoints
                 }
                 else if (body.Kind == WhatsAppObserver.SourceKey)
                 {
-                    _ = WhatsAppCredentials.Parse(JsonSerializer.Serialize(body.Credentials));
+                    var wa = WhatsAppCredentials.Parse(JsonSerializer.Serialize(body.Credentials));
+                    // Nur Sessions, die dieser User selbst gepairt hat — sonst könnte man sich
+                    // per fremder Session-ID an ein fremdes WhatsApp-Konto hängen.
+                    if (!await waSessions.IsOwnedAsync(wa.SessionId, ct))
+                    {
+                        return Results.BadRequest(new { error = "whatsapp_session_not_owned" });
+                    }
+                }
+                else
+                {
+                    return Results.BadRequest(new { error = "unknown_kind" });
                 }
             }
             catch (ArgumentException ex)
@@ -61,6 +73,7 @@ public static class SourceAccountsEndpoints
             long id,
             UpdateAccountPayload body,
             SourceAccountRepository repo,
+            WhatsAppSessionRepository waSessions,
             Func<DateTimeOffset> clock,
             CancellationToken ct) =>
         {
@@ -70,6 +83,29 @@ public static class SourceAccountsEndpoints
             string? credentialsJson = body.Credentials is null
                 ? null
                 : JsonSerializer.Serialize(body.Credentials);
+
+            if (credentialsJson is not null)
+            {
+                try
+                {
+                    if (existing.Kind == ImapObserver.SourceKey)
+                    {
+                        _ = ImapCredentials.Parse(credentialsJson);
+                    }
+                    else if (existing.Kind == WhatsAppObserver.SourceKey)
+                    {
+                        var wa = WhatsAppCredentials.Parse(credentialsJson);
+                        if (!await waSessions.IsOwnedAsync(wa.SessionId, ct))
+                        {
+                            return Results.BadRequest(new { error = "whatsapp_session_not_owned" });
+                        }
+                    }
+                }
+                catch (Exception ex) when (ex is ArgumentException or JsonException)
+                {
+                    return Results.BadRequest(new { error = "credentials_invalid" });
+                }
+            }
 
             await repo.UpdateAsync(
                 id,
@@ -94,9 +130,11 @@ public static class SourceAccountsEndpoints
         group.MapPost("/imap/list-folders", async (
             ListImapFoldersPayload body,
             ImapClient client,
+            ILogger<ImapClient> logger,
             CancellationToken ct) => await ListImapFoldersAsync(
                 () => Task.FromResult(JsonSerializer.Serialize(body.Credentials)),
                 client,
+                logger,
                 ct));
 
         // IMAP-Folder neu laden für einen bereits gespeicherten Account.
@@ -104,6 +142,7 @@ public static class SourceAccountsEndpoints
             long id,
             SourceAccountRepository repo,
             ImapClient client,
+            ILogger<ImapClient> logger,
             CancellationToken ct) =>
         {
             var account = await repo.GetAsync(id, ct);
@@ -112,7 +151,7 @@ public static class SourceAccountsEndpoints
             {
                 return Results.BadRequest(new { error = "account_not_imap" });
             }
-            return await ListImapFoldersAsync(() => Task.FromResult(account.CredentialsJson), client, ct);
+            return await ListImapFoldersAsync(() => Task.FromResult(account.CredentialsJson), client, logger, ct);
         });
 
         return app;
@@ -126,19 +165,37 @@ public static class SourceAccountsEndpoints
     {
         var group = app.MapGroup("/api/source-accounts");
 
-        // Neue Session starten (oder bestehende renutzen) → liefert sessionId + state.
+        // Neue Session starten → liefert sessionId + state. Eine mitgegebene sessionId wird
+        // nur akzeptiert, wenn sie dem User bereits gehört (Re-Pairing); sonst vergibt der
+        // Sidecar eine neue, zufällige ID.
         group.MapPost("/whatsapp/start", async (
             StartWhatsAppPayload? body,
             IWhatsAppSidecarClient client,
+            WhatsAppSessionRepository sessions,
+            Func<DateTimeOffset> clock,
+            ILogger<WhatsAppSessionRepository> logger,
             CancellationToken ct) =>
         {
+            var requested = string.IsNullOrWhiteSpace(body?.SessionId) ? null : body.SessionId;
+            if (requested is not null && !await sessions.IsOwnedAsync(requested, ct))
+            {
+                return Results.NotFound();
+            }
+
             try
             {
-                return Results.Ok(await client.CreateSessionAsync(body?.SessionId, ct));
+                var session = await client.CreateSessionAsync(requested, ct);
+                if (!WhatsAppSessionRepository.IsValidId(session.SessionId)
+                    || !await sessions.ClaimAsync(session.SessionId, clock(), ct))
+                {
+                    logger.LogError("Sidecar lieferte eine ungültige oder bereits vergebene Session-ID.");
+                    return SidecarError();
+                }
+                return Results.Ok(session);
             }
             catch (Exception ex)
             {
-                return Results.BadRequest(new { error = "sidecar_unreachable", detail = ex.Message });
+                return SidecarError(logger, ex);
             }
         });
 
@@ -146,8 +203,11 @@ public static class SourceAccountsEndpoints
         group.MapGet("/whatsapp/session/{sessionId}", async (
             string sessionId,
             IWhatsAppSidecarClient client,
+            WhatsAppSessionRepository sessions,
+            ILogger<WhatsAppSessionRepository> logger,
             CancellationToken ct) =>
         {
+            if (!await sessions.IsOwnedAsync(sessionId, ct)) return Results.NotFound();
             try
             {
                 var status = await client.GetSessionAsync(sessionId, ct);
@@ -155,7 +215,7 @@ public static class SourceAccountsEndpoints
             }
             catch (Exception ex)
             {
-                return Results.BadRequest(new { error = "sidecar_unreachable", detail = ex.Message });
+                return SidecarError(logger, ex);
             }
         });
 
@@ -163,15 +223,18 @@ public static class SourceAccountsEndpoints
         group.MapGet("/whatsapp/session/{sessionId}/chats", async (
             string sessionId,
             IWhatsAppSidecarClient client,
+            WhatsAppSessionRepository sessions,
+            ILogger<WhatsAppSessionRepository> logger,
             CancellationToken ct) =>
         {
+            if (!await sessions.IsOwnedAsync(sessionId, ct)) return Results.NotFound();
             try
             {
                 return Results.Ok(await client.ListChatsAsync(sessionId, ct));
             }
             catch (Exception ex)
             {
-                return Results.BadRequest(new { error = "sidecar_unreachable", detail = ex.Message });
+                return SidecarError(logger, ex);
             }
         });
 
@@ -180,19 +243,22 @@ public static class SourceAccountsEndpoints
             string sessionId,
             ResolveChatPayload? body,
             IWhatsAppSidecarClient client,
+            WhatsAppSessionRepository sessions,
+            ILogger<WhatsAppSessionRepository> logger,
             CancellationToken ct) =>
         {
-            if (string.IsNullOrWhiteSpace(body?.Phone))
+            if (string.IsNullOrWhiteSpace(body?.Phone) || body.Phone.Length > 40)
             {
                 return Results.BadRequest(new { error = "phone_required" });
             }
+            if (!await sessions.IsOwnedAsync(sessionId, ct)) return Results.NotFound();
             try
             {
                 return Results.Ok(await client.ResolveChatAsync(sessionId, body.Phone, ct));
             }
             catch (Exception ex)
             {
-                return Results.BadRequest(new { error = "sidecar_unreachable", detail = ex.Message });
+                return SidecarError(logger, ex);
             }
         });
 
@@ -201,6 +267,8 @@ public static class SourceAccountsEndpoints
             long id,
             SourceAccountRepository repo,
             IWhatsAppSidecarClient client,
+            WhatsAppSessionRepository sessions,
+            ILogger<WhatsAppSessionRepository> logger,
             CancellationToken ct) =>
         {
             var account = await repo.GetAsync(id, ct);
@@ -212,11 +280,12 @@ public static class SourceAccountsEndpoints
             try
             {
                 var creds = WhatsAppCredentials.Parse(account.CredentialsJson);
+                if (!await sessions.IsOwnedAsync(creds.SessionId, ct)) return Results.NotFound();
                 return Results.Ok(await client.ListChatsAsync(creds.SessionId, ct));
             }
             catch (Exception ex)
             {
-                return Results.BadRequest(new { error = "sidecar_unreachable", detail = ex.Message });
+                return SidecarError(logger, ex);
             }
         });
 
@@ -224,25 +293,44 @@ public static class SourceAccountsEndpoints
         group.MapDelete("/whatsapp/session/{sessionId}", async (
             string sessionId,
             IWhatsAppSidecarClient client,
+            WhatsAppSessionRepository sessions,
+            ILogger<WhatsAppSessionRepository> logger,
             CancellationToken ct) =>
         {
+            // Fremde/unbekannte Session: wie "schon weg" behandeln, aber nichts anfassen.
+            if (!await sessions.IsOwnedAsync(sessionId, ct)) return Results.NoContent();
             try
             {
                 await client.DeleteSessionAsync(sessionId, ct);
+                await sessions.ReleaseAsync(sessionId, ct);
                 return Results.NoContent();
             }
             catch (Exception ex)
             {
-                return Results.BadRequest(new { error = "sidecar_unreachable", detail = ex.Message });
+                return SidecarError(logger, ex);
             }
         });
 
         return app;
     }
 
+    private static IResult SidecarError(ILogger? logger = null, Exception? ex = null)
+    {
+        if (logger is not null && ex is not null)
+        {
+            logger.LogWarning(ex, "WhatsApp-Sidecar-Aufruf fehlgeschlagen.");
+        }
+        return Results.BadRequest(new
+        {
+            error = "sidecar_unreachable",
+            detail = "WhatsApp-Dienst nicht erreichbar oder Anfrage fehlgeschlagen.",
+        });
+    }
+
     private static async Task<IResult> ListImapFoldersAsync(
         Func<Task<string>> credentialsJsonProvider,
         ImapClient client,
+        ILogger logger,
         CancellationToken ct)
     {
         try
@@ -256,9 +344,14 @@ public static class SourceAccountsEndpoints
         {
             return Results.BadRequest(new { error = ex.Message });
         }
+        catch (JsonException)
+        {
+            return Results.BadRequest(new { error = "credentials_invalid" });
+        }
         catch (Exception ex)
         {
-            return Results.BadRequest(new { error = "imap_request_failed", detail = ex.Message });
+            logger.LogWarning(ex, "IMAP-Folder-Listing fehlgeschlagen.");
+            return Results.BadRequest(new { error = "imap_request_failed", detail = SafeError.Describe(ex) });
         }
     }
 

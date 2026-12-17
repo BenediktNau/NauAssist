@@ -27,6 +27,7 @@ public static class CalendarAuthEndpoints
             CompleteAuthPayload payload,
             AuthSessionStore sessions,
             GoogleAuthService auth,
+            ILogger<CompleteAuthPayload> logger,
             CancellationToken ct) =>
         {
             var flow = sessions.Take(payload.SessionId);
@@ -41,7 +42,8 @@ public static class CalendarAuthEndpoints
             }
             catch (Exception ex)
             {
-                return Results.BadRequest(new { error = $"Code ungültig: {ex.Message}" });
+                logger.LogWarning(ex, "Google-OAuth-Code-Austausch fehlgeschlagen.");
+                return Results.BadRequest(new { error = "Code ungültig oder abgelaufen. Bitte die Autorisierung neu starten." });
             }
         });
 

@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using NauAssist.Backend.Features.Infrastructure.Auth;
 using NauAssist.Backend.Features.Infrastructure.Persistence;
+using NauAssist.Backend.Features.Infrastructure.Security;
 
 namespace NauAssist.Backend.Features.Settings;
 
@@ -29,11 +30,17 @@ public sealed class AppSettingsRepository : IAppSettingsRepository
 
     private readonly AppDb _db;
     private readonly IUserContext _user;
+    private readonly ISecretProtector _secrets;
 
-    public AppSettingsRepository(AppDb db, IUserContext user)
+    /// <param name="secrets">
+    /// Verschlüsselung für Geheimnisse (API-Keys, Tokens). In der App immer per DI gesetzt;
+    /// <c>null</c> (nur Unit-Tests) speichert unverschlüsselt.
+    /// </param>
+    public AppSettingsRepository(AppDb db, IUserContext user, ISecretProtector? secrets = null)
     {
         _db = db;
         _user = user;
+        _secrets = secrets ?? SecretProtector.None;
     }
 
     // --- Helfer: globale Einstellungen (app_settings) ---
@@ -66,6 +73,33 @@ public sealed class AppSettingsRepository : IAppSettingsRepository
         }
     }
 
+    // --- Helfer: Einstellungen des aktuellen Users (user_settings) ---
+
+    private async Task<Dictionary<string, string>> ReadUserAsync(CancellationToken ct, params string[] keys)
+    {
+        await using var db = _db.CreateContext();
+        var userId = _user.UserId;
+        return await db.UserSettings.AsNoTracking()
+            .Where(s => s.UserId == userId && keys.Contains(s.Key))
+            .ToDictionaryAsync(s => s.Key, s => s.Value, ct);
+    }
+
+    private async Task WriteUserAsync(CancellationToken ct, params (string Key, string Value)[] values)
+    {
+        await using var db = _db.CreateContext();
+        var userId = _user.UserId;
+        var keys = values.Select(v => v.Key).ToArray();
+        var existing = await db.UserSettings
+            .Where(s => s.UserId == userId && keys.Contains(s.Key))
+            .ToDictionaryAsync(s => s.Key, ct);
+        foreach (var (key, value) in values)
+        {
+            if (existing.TryGetValue(key, out var row)) row.Value = value;
+            else db.UserSettings.Add(new UserSettingRow { UserId = userId, Key = key, Value = value });
+        }
+        await db.SaveChangesAsync(ct);
+    }
+
     public async Task<LlmSettings> GetLlmAsync(CancellationToken ct)
     {
         var map = await ReadAsync(ct, KeyOllamaModel, KeyOllamaSystemPrompt);
@@ -85,7 +119,7 @@ public sealed class AppSettingsRepository : IAppSettingsRepository
     {
         var map = await ReadAsync(ct, KeyOllamaHost, KeyOllamaApiKey, KeyOllamaNumCtx, KeyOllamaTemperature);
 
-        var apiKeyRaw = map.GetValueOrDefault(KeyOllamaApiKey, "");
+        var apiKeyRaw = _secrets.Unprotect(map.GetValueOrDefault(KeyOllamaApiKey, ""));
         return new OllamaUserSettings(
             Host: map.GetValueOrDefault(KeyOllamaHost, "http://localhost:11434"),
             ApiKey: string.IsNullOrEmpty(apiKeyRaw) ? null : apiKeyRaw,
@@ -97,7 +131,7 @@ public sealed class AppSettingsRepository : IAppSettingsRepository
 
     public Task SetOllamaAsync(OllamaUserSettings settings, CancellationToken ct) => WriteAsync(ct,
         (KeyOllamaHost, settings.Host),
-        (KeyOllamaApiKey, settings.ApiKey ?? ""),
+        (KeyOllamaApiKey, _secrets.Protect(settings.ApiKey ?? "")),
         (KeyOllamaNumCtx, settings.NumCtx.ToString()),
         (KeyOllamaTemperature, settings.Temperature.ToString(System.Globalization.CultureInfo.InvariantCulture)));
 
@@ -157,7 +191,7 @@ public sealed class AppSettingsRepository : IAppSettingsRepository
         var map = await ReadAsync(ct, KeyGoogleClientId, KeyGoogleClientSecret);
 
         var clientId = map.GetValueOrDefault(KeyGoogleClientId, "");
-        var clientSecret = map.GetValueOrDefault(KeyGoogleClientSecret, "");
+        var clientSecret = _secrets.Unprotect(map.GetValueOrDefault(KeyGoogleClientSecret, ""));
 
         if (string.IsNullOrEmpty(clientId))
         {
@@ -173,7 +207,7 @@ public sealed class AppSettingsRepository : IAppSettingsRepository
         await using var db = _db.CreateContext();
         await using var tx = await db.Database.BeginTransactionAsync(ct);
         await ApplyAsync(db,
-            [(KeyGoogleClientId, credentials.ClientId), (KeyGoogleClientSecret, credentials.ClientSecret)], ct);
+            [(KeyGoogleClientId, credentials.ClientId), (KeyGoogleClientSecret, _secrets.Protect(credentials.ClientSecret))], ct);
         await db.SaveChangesAsync(ct);
         await db.GoogleOAuth.ExecuteDeleteAsync(ct);
         await tx.CommitAsync(ct);
@@ -181,7 +215,9 @@ public sealed class AppSettingsRepository : IAppSettingsRepository
 
     public async Task<string> GetUserPersonaAsync(CancellationToken ct)
     {
-        var map = await ReadAsync(ct, KeyUserPersona);
+        // Persona-Memory ist user-scoped: sie wird aus den Nachrichten EINES Users gelernt
+        // und darf nicht in den Kontext anderer User gelangen.
+        var map = await ReadUserAsync(ct, KeyUserPersona);
         return map.GetValueOrDefault(KeyUserPersona) ?? string.Empty;
     }
 
@@ -193,7 +229,7 @@ public sealed class AppSettingsRepository : IAppSettingsRepository
             trimmed = trimmed[..UserPersonaMaxLength];
         }
 
-        return WriteAsync(ct, (KeyUserPersona, trimmed));
+        return WriteUserAsync(ct, (KeyUserPersona, trimmed));
     }
 
     public async Task<VapidSettings> GetVapidAsync(CancellationToken ct)
@@ -201,24 +237,24 @@ public sealed class AppSettingsRepository : IAppSettingsRepository
         var map = await ReadAsync(ct, KeyVapidPublic, KeyVapidPrivate, KeyVapidSubject);
         return new VapidSettings(
             PublicKey: map.GetValueOrDefault(KeyVapidPublic, ""),
-            PrivateKey: map.GetValueOrDefault(KeyVapidPrivate, ""),
+            PrivateKey: _secrets.Unprotect(map.GetValueOrDefault(KeyVapidPrivate, "")),
             Subject: map.GetValueOrDefault(KeyVapidSubject, "mailto:agent@nauassist.local"));
     }
 
     public Task SetVapidAsync(VapidSettings vapid, CancellationToken ct) => WriteAsync(ct,
         (KeyVapidPublic, vapid.PublicKey),
-        (KeyVapidPrivate, vapid.PrivateKey),
+        (KeyVapidPrivate, _secrets.Protect(vapid.PrivateKey)),
         (KeyVapidSubject, vapid.Subject));
 
     public async Task<PushoverSettings> GetPushoverAsync(CancellationToken ct)
     {
-        var map = await ReadAsync(ct, KeyPushoverToken, KeyPushoverUserKey);
+        var map = await ReadUserAsync(ct, KeyPushoverToken, KeyPushoverUserKey);
         return new PushoverSettings(
-            Token: map.GetValueOrDefault(KeyPushoverToken, ""),
-            UserKey: map.GetValueOrDefault(KeyPushoverUserKey, ""));
+            Token: _secrets.Unprotect(map.GetValueOrDefault(KeyPushoverToken, "")),
+            UserKey: _secrets.Unprotect(map.GetValueOrDefault(KeyPushoverUserKey, "")));
     }
 
-    public Task SetPushoverAsync(PushoverSettings settings, CancellationToken ct) => WriteAsync(ct,
-        (KeyPushoverToken, settings.Token),
-        (KeyPushoverUserKey, settings.UserKey));
+    public Task SetPushoverAsync(PushoverSettings settings, CancellationToken ct) => WriteUserAsync(ct,
+        (KeyPushoverToken, _secrets.Protect(settings.Token)),
+        (KeyPushoverUserKey, _secrets.Protect(settings.UserKey)));
 }

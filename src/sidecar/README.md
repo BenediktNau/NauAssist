@@ -14,7 +14,8 @@ und sendet Antworten (`WhatsAppSender`).
 | --- | --- | --- |
 | `PORT` | `3000` | HTTP-Port |
 | `DATA_DIR` | `/data` | Volume: `sessions/<id>/` (Auth-State) + `buffer.db` |
-| `SIDECAR_TOKEN` | _(leer)_ | Bearer-Token. Leer = Auth aus (nur lokal!) |
+| `SIDECAR_TOKEN` | _(leer)_ | Bearer-Token. **Pflicht** — ohne Token startet der Sidecar nicht |
+| `ALLOW_INSECURE_NO_AUTH` | `false` | `true` erlaubt den Start ohne Token (nur lokale Entwicklung!) |
 | `MAX_BUFFER_ROWS` | `5000` | Zeilen-Obergrenze des Puffers |
 | `RETENTION_DAYS` | `14` | Nachrichten älter als X werden gekappt |
 | `LOG_LEVEL` | `info` | pino-Loglevel |
@@ -22,6 +23,8 @@ und sendet Antworten (`WhatsAppSender`).
 ## HTTP-API
 
 Alle Routen außer `/health` erwarten `Authorization: Bearer <SIDECAR_TOKEN>`.
+Session-IDs müssen `^[A-Za-z0-9_-]{1,64}$` entsprechen (sie werden als Verzeichnisname
+genutzt) — alles andere wird mit `400 invalid_session_id` abgelehnt.
 
 | Methode & Pfad | Zweck |
 | --- | --- |

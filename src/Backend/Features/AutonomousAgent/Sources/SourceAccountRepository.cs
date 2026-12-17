@@ -2,6 +2,7 @@ using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using NauAssist.Backend.Features.Infrastructure.Auth;
 using NauAssist.Backend.Features.Infrastructure.Persistence;
+using NauAssist.Backend.Features.Infrastructure.Security;
 
 namespace NauAssist.Backend.Features.AutonomousAgent.Sources;
 
@@ -11,11 +12,17 @@ public sealed class SourceAccountRepository
 
     private readonly AppDb _db;
     private readonly IUserContext _user;
+    private readonly ISecretProtector _secrets;
 
-    public SourceAccountRepository(AppDb db, IUserContext user)
+    /// <param name="secrets">
+    /// Verschlüsselung der Credentials (IMAP-Passwort etc.). In der App immer per DI gesetzt;
+    /// <c>null</c> (nur Unit-Tests) speichert unverschlüsselt.
+    /// </param>
+    public SourceAccountRepository(AppDb db, IUserContext user, ISecretProtector? secrets = null)
     {
         _db = db;
         _user = user;
+        _secrets = secrets ?? SecretProtector.None;
     }
 
     public async Task<SourceAccount> AddAsync(
@@ -32,7 +39,7 @@ public sealed class SourceAccountRepository
             UserId = _user.UserId,
             Kind = kind,
             DisplayName = displayName,
-            CredentialsJson = credentialsJson,
+            CredentialsJson = _secrets.Protect(credentialsJson),
             AllowlistJson = JsonSerializer.Serialize(allowlist, JsonOpts),
             Enabled = true,
             CreatedAt = now,
@@ -97,7 +104,7 @@ public sealed class SourceAccountRepository
         if (row is null) return false;
 
         if (displayName is not null) row.DisplayName = displayName;
-        if (credentialsJson is not null) row.CredentialsJson = credentialsJson;
+        if (credentialsJson is not null) row.CredentialsJson = _secrets.Protect(credentialsJson);
         if (allowlist is not null) row.AllowlistJson = JsonSerializer.Serialize(allowlist, JsonOpts);
         if (enabled.HasValue) row.Enabled = enabled.Value;
         row.UpdatedAt = now;
@@ -112,7 +119,7 @@ public sealed class SourceAccountRepository
         return await db.SourceAccounts.Where(a => a.Id == id && a.UserId == userId).ExecuteDeleteAsync(ct) > 0;
     }
 
-    private static SourceAccount MapToDomain(SourceAccountRow r)
+    private SourceAccount MapToDomain(SourceAccountRow r)
     {
         var allowlist = string.IsNullOrEmpty(r.AllowlistJson)
             ? Array.Empty<string>()
@@ -122,7 +129,7 @@ public sealed class SourceAccountRepository
             Id: r.Id,
             Kind: r.Kind,
             DisplayName: r.DisplayName,
-            CredentialsJson: r.CredentialsJson,
+            CredentialsJson: _secrets.Unprotect(r.CredentialsJson, fallback: "{}"),
             Allowlist: allowlist,
             Enabled: r.Enabled,
             CreatedAt: r.CreatedAt,

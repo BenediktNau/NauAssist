@@ -31,6 +31,7 @@ public abstract class NauAssistDbContext : DbContext
     public DbSet<MailMessageRow> MailMessages => Set<MailMessageRow>();
     public DbSet<MailDeletionRequestRow> MailDeletionRequests => Set<MailDeletionRequestRow>();
     public DbSet<MailTrashLogRow> MailTrashLog => Set<MailTrashLogRow>();
+    public DbSet<WhatsAppSessionRow> WhatsAppSessions => Set<WhatsAppSessionRow>();
 
     protected override void OnModelCreating(ModelBuilder b)
     {
@@ -82,7 +83,9 @@ public abstract class NauAssistDbContext : DbContext
         b.Entity<RuleRow>(e =>
         {
             e.ToTable("rules");
+            e.Property(x => x.UserId).HasDefaultValue(DefaultUser.Id);
             e.HasIndex(x => x.CreatedAt).HasDatabaseName("idx_rules_created_at");
+            e.HasIndex(x => new { x.UserId, x.CreatedAt }).HasDatabaseName("idx_rules_user_created");
         });
 
         b.Entity<GoogleOAuthRow>(e =>
@@ -143,6 +146,13 @@ public abstract class NauAssistDbContext : DbContext
             e.HasIndex(x => new { x.UserId, x.AccountId, x.MessageId }).HasDatabaseName("ix_mail_trash_log_msgid");
         });
 
+        b.Entity<WhatsAppSessionRow>(e =>
+        {
+            e.ToTable("whatsapp_sessions");
+            e.HasKey(x => x.SessionId);
+            e.HasIndex(x => x.UserId).HasDatabaseName("idx_whatsapp_sessions_user");
+        });
+
         // Spaltennamen einheitlich snake_case (UserId -> user_id), passend zum bisherigen Schema.
         foreach (var entity in b.Model.GetEntityTypes())
         {
@@ -169,7 +179,6 @@ public abstract class NauAssistDbContext : DbContext
         new("calendar.default_duration_min", "60"),
         new("calendar.search_horizon_days", "14"),
         new("llm.system_prompt", ""),
-        new("agent.user_persona", ""),
         new("push.vapid_public_key", ""),
         new("push.vapid_private_key", ""),
         new("push.vapid_subject", "mailto:agent@nauassist.local"),

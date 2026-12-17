@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using NauAssist.Backend.Features.Infrastructure.Auth;
 using NauAssist.Backend.Features.Infrastructure.Persistence;
 
 namespace NauAssist.Backend.Features.Rules;
@@ -6,10 +7,13 @@ namespace NauAssist.Backend.Features.Rules;
 public sealed class RuleRepository
 {
     private readonly AppDb _db;
+    private readonly IUserContext _user;
 
-    public RuleRepository(AppDb db)
+    /// <param name="user">User-Scope; <c>null</c> (nur Unit-Tests) = Default-User.</param>
+    public RuleRepository(AppDb db, IUserContext? user = null)
     {
         _db = db;
+        _user = user ?? new UserContextHolder();
     }
 
     public async Task<Rule> AddAsync(Rule draft, CancellationToken ct)
@@ -17,6 +21,7 @@ public sealed class RuleRepository
         await using var db = _db.CreateContext();
         var row = new RuleRow
         {
+            UserId = _user.UserId,
             Text = draft.Text,
             DaysOfWeek = (int)draft.DaysOfWeek,
             TimeRangeStart = draft.TimeRangeStart?.ToString("HH:mm"),
@@ -32,14 +37,16 @@ public sealed class RuleRepository
     public async Task<IReadOnlyList<Rule>> ListAllAsync(CancellationToken ct)
     {
         await using var db = _db.CreateContext();
-        var rows = await db.Rules.AsNoTracking().OrderBy(r => r.CreatedAt).ThenBy(r => r.Id).ToListAsync(ct);
+        var userId = _user.UserId;
+        var rows = await db.Rules.AsNoTracking().Where(r => r.UserId == userId).OrderBy(r => r.CreatedAt).ThenBy(r => r.Id).ToListAsync(ct);
         return rows.Select(MapToDomain).ToList();
     }
 
     public async Task<bool> DeleteAsync(long id, CancellationToken ct)
     {
         await using var db = _db.CreateContext();
-        return await db.Rules.Where(r => r.Id == id).ExecuteDeleteAsync(ct) > 0;
+        var userId = _user.UserId;
+        return await db.Rules.Where(r => r.Id == id && r.UserId == userId).ExecuteDeleteAsync(ct) > 0;
     }
 
     private static Rule MapToDomain(RuleRow row) => new(

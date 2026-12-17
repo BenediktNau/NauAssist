@@ -20,6 +20,7 @@ using NauAssist.Backend.Features.Infrastructure.Audit;
 using NauAssist.Backend.Features.Infrastructure.Llm;
 using NauAssist.Backend.Features.Infrastructure.Llm.Ollama;
 using NauAssist.Backend.Features.Infrastructure.Persistence;
+using NauAssist.Backend.Features.Infrastructure.Security;
 using NauAssist.Backend.Features.Infrastructure.Time;
 using NauAssist.Backend.Features.Mail;
 using NauAssist.Backend.Features.Mail.Tools;
@@ -41,6 +42,9 @@ builder.Services.Configure<TimeOptions>(builder.Configuration.GetSection("Time")
 
 builder.Services.AddSingleton<AppDb>();
 builder.Services.AddSingleton<DbInitializer>();
+
+// Key-Ring, Secret-Verschlüsselung, Forwarded-Header-Vertrauen, Rate-Limits.
+builder.AddSecurityHardening();
 
 // Live-Events an die offene PWA (SSE unter /api/events) — Singleton, damit Publisher
 // (z.B. WatchJobNotifier) und Subscriber (Endpoint) dieselbe Instanz teilen.
@@ -145,8 +149,19 @@ builder.Services.Configure<WhatsAppOptions>(
     builder.Configuration.GetSection("AutonomousAgent:WhatsApp"));
 var whatsAppOptions = builder.Configuration
     .GetSection("AutonomousAgent:WhatsApp").Get<WhatsAppOptions>() ?? new WhatsAppOptions();
+// Besitzer-Zuordnung der Sidecar-Sessions — immer registriert (der Account-Endpoint prüft damit).
+builder.Services.AddScoped<WhatsAppSessionRepository>();
 if (whatsAppOptions.Enabled)
 {
+    // Der Sidecar hält die komplette WhatsApp-Session: ohne Shared-Secret wäre er für
+    // jeden Container im Netz offen. Deshalb hier hart abbrechen statt still weiterlaufen.
+    if (string.IsNullOrWhiteSpace(whatsAppOptions.SharedSecret))
+    {
+        throw new InvalidOperationException(
+            "AutonomousAgent__WhatsApp__SharedSecret fehlt. WhatsApp ist aktiviert, aber ohne Shared-Secret " +
+            "wäre der Sidecar ungeschützt. Bitte WHATSAPP_SHARED_SECRET setzen (z.B. `openssl rand -hex 24`).");
+    }
+
     builder.Services.AddHttpClient("WhatsApp", client =>
     {
         client.BaseAddress = new Uri(whatsAppOptions.SidecarBaseUrl.TrimEnd('/') + "/");
@@ -165,6 +180,9 @@ builder.Services.AddScoped<IntentClassifier>();
 builder.Services.AddScoped<DraftReplyGenerator>();
 builder.Services.AddScoped<AutonomousReasoner>();
 builder.Services.AddScoped<PushSubscriptionRepository>();
+// Push-Endpoints kommen vom Browser und sind damit untrusted ⇒ SSRF-gehärteter Client.
+builder.Services.AddHttpClient(WebPushSender.HttpClientName, c => c.Timeout = TimeSpan.FromSeconds(15))
+    .ConfigurePrimaryHttpMessageHandler(SsrfGuard.CreateGuardedHandler);
 builder.Services.AddScoped<WebPushSender>();
 builder.Services.AddScoped<VapidBootstrapper>();
 builder.Services.AddSingleton<AutonomousAgentScheduler>();
@@ -251,6 +269,9 @@ using (var scope = app.Services.CreateScope())
     var initializer = scope.ServiceProvider.GetRequiredService<DbInitializer>();
     initializer.Initialize();
 
+    // Klartext-Bestand (Passwörter, Tokens, API-Keys) nachverschlüsseln — idempotent.
+    scope.ServiceProvider.GetRequiredService<SecretMigrator>().EncryptExisting();
+
     var vapid = scope.ServiceProvider.GetRequiredService<VapidBootstrapper>();
     await vapid.EnsureKeysAsync(CancellationToken.None);
 }
@@ -261,6 +282,16 @@ if (args.Contains("auth"))
     return await GoogleAuthCommand.RunAsync(app.Services, CancellationToken.None);
 }
 
+if (!authOptions.Enabled && !app.Environment.IsDevelopment() && !app.Environment.IsEnvironment("Testing"))
+{
+    app.Logger.LogWarning(
+        "Auth ist DEAKTIVIERT (Auth__Enabled=false): die gesamte API ist ohne Login erreichbar. " +
+        "Den Port nur an localhost binden oder hinter einem Proxy mit Zugriffsschutz betreiben — " +
+        "oder Auth aktivieren (siehe README, Abschnitt Multi-User).");
+}
+
+app.UseSecurityHardening();
+
 app.UseDefaultFiles();
 app.UseStaticFiles();
 
@@ -269,6 +300,9 @@ if (authOptions.Enabled)
     app.UseBffAuth();
     app.MapAuthEndpoints();
 }
+
+// Nach der Authentifizierung, damit pro User (statt nur pro IP) limitiert wird.
+app.UseRateLimiter();
 
 app.MapHealthEndpoints();
 app.MapRulesEndpoints();

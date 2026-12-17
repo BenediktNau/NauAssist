@@ -2,6 +2,8 @@ using System.Text.Json;
 using Mediator;
 using Microsoft.Extensions.Logging;
 using NauAssist.Backend.Features.Infrastructure.Audit;
+using NauAssist.Backend.Features.Infrastructure.Auth;
+using NauAssist.Backend.Features.Infrastructure.Security;
 using NauAssist.Backend.Features.Settings;
 using NauAssist.Backend.Features.Settings.GetCalendarSettings;
 using NauAssist.Backend.Features.Settings.GetLlmSettings;
@@ -66,7 +68,7 @@ public static class SettingsEndpoints
             logger.LogInformation("LLM-Settings aktualisiert: {Args}", auditArgs);
 
             return Results.Ok(new { ok = true });
-        });
+        }).RequireAdmin(); // instanzweit: Modell + System-Prompt gelten für alle User
 
         app.MapGet("/api/settings/ollama", async (IMediator mediator, CancellationToken ct) =>
         {
@@ -102,11 +104,12 @@ public static class SettingsEndpoints
                 ct);
 
             return Results.Ok(new { ok = true });
-        });
+        }).RequireAdmin(); // instanzweit: LLM-Host/-Key — sonst könnte ein User fremde Prompts umleiten
 
         app.MapPost("/api/settings/ollama/test", async (
             TestOllamaPayload payload,
             IHttpClientFactory httpFactory,
+            ILogger<TestOllamaPayload> logger,
             CancellationToken ct) =>
         {
             if (!Uri.TryCreate(payload.Host, UriKind.Absolute, out var uri) ||
@@ -145,9 +148,10 @@ public static class SettingsEndpoints
             }
             catch (Exception ex)
             {
-                return Results.Ok(new TestOllamaResult(false, null, ex.Message));
+                logger.LogWarning(ex, "Ollama-Verbindungstest gegen {Host} fehlgeschlagen.", uri.GetLeftPart(UriPartial.Authority));
+                return Results.Ok(new TestOllamaResult(false, null, SafeError.Describe(ex)));
             }
-        });
+        }).RequireAdmin(); // ruft eine frei wählbare (auch interne) URL ab ⇒ nur für Admins
 
         app.MapGet("/api/settings/calendar", async (IMediator mediator, CancellationToken ct) =>
         {
@@ -163,8 +167,17 @@ public static class SettingsEndpoints
             IMediator mediator,
             AuditLogRepository audit,
             Func<DateTimeOffset> clock,
+            HttpContext http,
             CancellationToken ct) =>
         {
+            // Der Google-OAuth-Client ist instanzweit (und ein Wechsel trennt die
+            // Kalender-Verbindung ALLER User) ⇒ nur Admins. Die übrigen Felder sind user-scoped.
+            if ((payload.GoogleClientId is not null || payload.GoogleClientSecret is not null)
+                && !AdminAccess.IsAdmin(http))
+            {
+                return AdminAccess.Forbidden();
+            }
+
             var result = await mediator.Send(new UpdateCalendarSettingsRequest(
                 CalendarId: payload.CalendarId ?? "",
                 WorkingHoursStart: payload.WorkingHoursStart ?? "",

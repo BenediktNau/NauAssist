@@ -3,27 +3,32 @@ using System.Text.Json;
 using Google.Apis.Util.Store;
 using Microsoft.EntityFrameworkCore;
 using NauAssist.Backend.Features.Infrastructure.Persistence;
+using NauAssist.Backend.Features.Infrastructure.Security;
 
 namespace NauAssist.Backend.Features.Calendar.Google;
 
 /// <summary>
 /// IDataStore-Implementierung für Google.Apis, persistiert in der App-Datenbank (Tabelle google_oauth).
-/// Serialisiert Werte als UTF-8-JSON, Schlüssel = {typeName}::{key}.
+/// Serialisiert Werte als UTF-8-JSON, Schlüssel = {typeName}::{key}. Die Werte (OAuth-Access-/
+/// Refresh-Tokens) werden verschlüsselt abgelegt.
 /// (Der Klassenname ist historisch — die Ablage läuft über EF Core und ist nicht an SQLite gebunden.)
 /// </summary>
 public sealed class SqliteDataStore : IDataStore
 {
     private readonly AppDb _db;
+    private readonly ISecretProtector _secrets;
 
-    public SqliteDataStore(AppDb db)
+    /// <param name="secrets">In der App immer per DI gesetzt; <c>null</c> (nur Unit-Tests) = unverschlüsselt.</param>
+    public SqliteDataStore(AppDb db, ISecretProtector? secrets = null)
     {
         _db = db;
+        _secrets = secrets ?? SecretProtector.None;
     }
 
     public async Task StoreAsync<T>(string key, T value)
     {
         var combinedKey = MakeKey<T>(key);
-        var bytes = Encoding.UTF8.GetBytes(JsonSerializer.Serialize(value));
+        var bytes = Encoding.UTF8.GetBytes(_secrets.Protect(JsonSerializer.Serialize(value)));
         var now = DateTimeOffset.UtcNow;
 
         await using var db = _db.CreateContext();
@@ -55,7 +60,9 @@ public sealed class SqliteDataStore : IDataStore
             return default!;
         }
 
-        return JsonSerializer.Deserialize<T>(Encoding.UTF8.GetString(bytes))!;
+        var json = _secrets.Unprotect(Encoding.UTF8.GetString(bytes));
+        // Nicht entschlüsselbar (Key-Ring verloren) ⇒ wie "nicht verbunden" behandeln.
+        return string.IsNullOrEmpty(json) ? default! : JsonSerializer.Deserialize<T>(json)!;
     }
 
     public async Task DeleteAsync<T>(string key)

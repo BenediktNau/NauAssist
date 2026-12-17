@@ -1,6 +1,6 @@
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Authentication.OpenIdConnect;
-using Microsoft.AspNetCore.HttpOverrides;
+using System.Security.Claims;
 using Microsoft.IdentityModel.Protocols.OpenIdConnect;
 
 namespace NauAssist.Backend.Features.Infrastructure.Auth;
@@ -17,7 +17,11 @@ public static class AuthWiring
 
     public static void AddBffAuth(this WebApplicationBuilder builder, AuthOptions auth)
     {
-        auth.Validate();
+        auth.Validate(builder.Environment.IsDevelopment());
+
+        var cookieSecurePolicy = auth.SecureCookies
+            ? CookieSecurePolicy.Always
+            : CookieSecurePolicy.SameAsRequest;
 
         builder.Services.AddAuthentication(options =>
         {
@@ -30,9 +34,9 @@ public static class AuthWiring
             options.Cookie.Name = SessionCookieName;
             options.Cookie.HttpOnly = true;
             options.Cookie.SameSite = SameSiteMode.Lax;
-            // Hinter dem Proxy kommt der Request per X-Forwarded-Proto als https an
-            // → Secure-Cookie in Produktion, lokal über http weiterhin nutzbar.
-            options.Cookie.SecurePolicy = CookieSecurePolicy.SameAsRequest;
+            // Default: Secure-Cookie erzwingen. Nur für lokale HTTP-Entwicklung per
+            // Auth__SecureCookies=false abschaltbar.
+            options.Cookie.SecurePolicy = cookieSecurePolicy;
             options.ExpireTimeSpan = TimeSpan.FromHours(8);
             options.SlidingExpiration = true;
             // API-Calls bekommen 401/403 statt HTML-Redirects — das Frontend
@@ -69,9 +73,26 @@ public static class AuthWiring
             // den Code-Flow (GET-Callback ist Top-Level-Navigation) und funktioniert
             // sowohl lokal (HTTP) als auch hinter dem Proxy (HTTPS).
             options.CorrelationCookie.SameSite = SameSiteMode.Lax;
-            options.CorrelationCookie.SecurePolicy = CookieSecurePolicy.SameAsRequest;
+            options.CorrelationCookie.SecurePolicy = cookieSecurePolicy;
             options.NonceCookie.SameSite = SameSiteMode.Lax;
-            options.NonceCookie.SecurePolicy = CookieSecurePolicy.SameAsRequest;
+            options.NonceCookie.SecurePolicy = cookieSecurePolicy;
+
+            // Realm-Rollen aus dem Access-Token als "role"-Claims in die Cookie-Identität
+            // übernehmen (Admin-Prüfung für instanzweite Settings, siehe AdminAccess).
+            options.Events.OnTokenValidated = context =>
+            {
+                if (context.Principal?.Identity is ClaimsIdentity identity)
+                {
+                    foreach (var role in AdminAccess.ReadRealmRoles(context.TokenEndpointResponse?.AccessToken))
+                    {
+                        if (!identity.HasClaim(AdminAccess.RoleClaimType, role))
+                        {
+                            identity.AddClaim(new Claim(AdminAccess.RoleClaimType, role));
+                        }
+                    }
+                }
+                return Task.CompletedTask;
+            };
 
             options.Scope.Clear();
             options.Scope.Add("openid");
@@ -100,20 +121,10 @@ public static class AuthWiring
                     CookieAuthenticationDefaults.AuthenticationScheme)
                 .RequireAuthenticatedUser()
                 .Build());
-
-        // X-Forwarded-Proto/Host vom Coolify-Proxy übernehmen, sonst stimmen
-        // Redirect-URI und Secure-Cookie-Erkennung nicht.
-        builder.Services.Configure<ForwardedHeadersOptions>(options =>
-        {
-            options.ForwardedHeaders = ForwardedHeaders.XForwardedProto | ForwardedHeaders.XForwardedHost;
-            options.KnownIPNetworks.Clear();
-            options.KnownProxies.Clear();
-        });
     }
 
     public static void UseBffAuth(this WebApplication app)
     {
-        app.UseForwardedHeaders();
         app.UseAuthentication();
         app.UseAuthorization();
         app.UseMiddleware<UserContextMiddleware>();

@@ -1,3 +1,5 @@
+using NauAssist.Backend.Features.Infrastructure.Auth;
+
 namespace NauAssist.Backend.Features.Infrastructure.Persistence;
 
 // Persistenz-Entities: je Tabelle eine schlichte Klasse. Enums und JSON-Felder bleiben
@@ -60,6 +62,7 @@ public sealed class AuditLogRow
 public sealed class RuleRow
 {
     public long Id { get; set; }
+    public string UserId { get; set; } = DefaultUser.Id;
     public string Text { get; set; } = "";
     public int DaysOfWeek { get; set; }
     public string? TimeRangeStart { get; set; }
@@ -205,4 +208,11 @@ public sealed class MailTrashLogRow
     public string OriginalFolder { get; set; } = "";
     public DateTimeOffset TrashedAt { get; set; }
     public DateTimeOffset? RestoredAt { get; set; }
+}
+
+public sealed class WhatsAppSessionRow
+{
+    public string SessionId { get; set; } = "";
+    public string UserId { get; set; } = "";
+    public DateTimeOffset CreatedAt { get; set; }
 }

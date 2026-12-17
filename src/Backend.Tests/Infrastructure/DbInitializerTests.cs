@@ -70,7 +70,7 @@ public sealed class DbInitializerTests
     public async Task Initialize_AdoptsLegacyDatabase_KeepsDataAndRegistersBaseline()
     {
         using var db = new TempSqliteDb(initialize: false, sqliteOnly: true);
-        BuildLegacyDatabase(db, upToVersion: "0017");
+        BuildLegacyDatabase(db, upToVersion: "0018");
         Exec(db, """
             INSERT INTO rules(text, days_of_week, time_range_start, time_range_end, hardness, created_at)
                 VALUES('Keine Termine vor 9', 31, '00:00', '09:00', 'hard', '2026-05-20T08:00:00.0000000+00:00');
@@ -130,7 +130,7 @@ public sealed class DbInitializerTests
     public void LegacyAndFreshDatabases_HaveTheSameSchema()
     {
         using var legacy = new TempSqliteDb(initialize: false, sqliteOnly: true);
-        BuildLegacyDatabase(legacy, upToVersion: "0017");
+        BuildLegacyDatabase(legacy, upToVersion: "0018");
         legacy.Initialize();
         using var fresh = new TempSqliteDb(sqliteOnly: true);
 
