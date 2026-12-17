@@ -1,5 +1,5 @@
 using System.Text.Json;
-using Dapper;
+using Microsoft.EntityFrameworkCore;
 using NauAssist.Backend.Features.Infrastructure.Auth;
 using NauAssist.Backend.Features.Infrastructure.Persistence;
 
@@ -26,26 +26,23 @@ public sealed class SourceAccountRepository
         DateTimeOffset now,
         CancellationToken ct)
     {
-        using var conn = _db.OpenConnection();
-        var id = await conn.ExecuteScalarAsync<long>(new CommandDefinition(
-            """
-            INSERT INTO source_accounts(user_id, kind, display_name, credentials_json, allowlist_json, enabled, created_at, updated_at)
-            VALUES(@userId, @kind, @displayName, @credentialsJson, @allowlistJson, 1, @now, @now);
-            SELECT last_insert_rowid();
-            """,
-            new
-            {
-                userId = _user.UserId,
-                kind,
-                displayName,
-                credentialsJson,
-                allowlistJson = JsonSerializer.Serialize(allowlist, JsonOpts),
-                now = now.ToString("O"),
-            },
-            cancellationToken: ct));
+        await using var db = _db.CreateContext();
+        var row = new SourceAccountRow
+        {
+            UserId = _user.UserId,
+            Kind = kind,
+            DisplayName = displayName,
+            CredentialsJson = credentialsJson,
+            AllowlistJson = JsonSerializer.Serialize(allowlist, JsonOpts),
+            Enabled = true,
+            CreatedAt = now,
+            UpdatedAt = now,
+        };
+        db.SourceAccounts.Add(row);
+        await db.SaveChangesAsync(ct);
 
         return new SourceAccount(
-            Id: id,
+            Id: row.Id,
             Kind: kind,
             DisplayName: displayName,
             CredentialsJson: credentialsJson,
@@ -57,36 +54,31 @@ public sealed class SourceAccountRepository
 
     public async Task<SourceAccount?> GetAsync(long id, CancellationToken ct)
     {
-        using var conn = _db.OpenConnection();
-        var row = await conn.QuerySingleOrDefaultAsync<AccountRow>(new CommandDefinition(
-            "SELECT id, kind, display_name, credentials_json, allowlist_json, enabled, created_at, updated_at FROM source_accounts WHERE id = @id AND user_id = @userId;",
-            new { id, userId = _user.UserId },
-            cancellationToken: ct));
+        await using var db = _db.CreateContext();
+        var userId = _user.UserId;
+        var row = await db.SourceAccounts.AsNoTracking()
+            .FirstOrDefaultAsync(a => a.Id == id && a.UserId == userId, ct);
         return row is null ? null : MapToDomain(row);
     }
 
     public async Task<IReadOnlyList<SourceAccount>> ListAsync(string? kind, CancellationToken ct)
     {
-        using var conn = _db.OpenConnection();
-        var rows = kind is null
-            ? await conn.QueryAsync<AccountRow>(new CommandDefinition(
-                "SELECT id, kind, display_name, credentials_json, allowlist_json, enabled, created_at, updated_at FROM source_accounts WHERE user_id = @userId ORDER BY id ASC;",
-                new { userId = _user.UserId },
-                cancellationToken: ct))
-            : await conn.QueryAsync<AccountRow>(new CommandDefinition(
-                "SELECT id, kind, display_name, credentials_json, allowlist_json, enabled, created_at, updated_at FROM source_accounts WHERE user_id = @userId AND kind = @kind ORDER BY id ASC;",
-                new { userId = _user.UserId, kind },
-                cancellationToken: ct));
+        await using var db = _db.CreateContext();
+        var userId = _user.UserId;
+        var query = db.SourceAccounts.AsNoTracking().Where(a => a.UserId == userId);
+        if (kind is not null) query = query.Where(a => a.Kind == kind);
+        var rows = await query.OrderBy(a => a.Id).ToListAsync(ct);
         return rows.Select(MapToDomain).ToList();
     }
 
     public async Task<IReadOnlyList<SourceAccount>> ListEnabledAsync(string kind, CancellationToken ct)
     {
-        using var conn = _db.OpenConnection();
-        var rows = await conn.QueryAsync<AccountRow>(new CommandDefinition(
-            "SELECT id, kind, display_name, credentials_json, allowlist_json, enabled, created_at, updated_at FROM source_accounts WHERE user_id = @userId AND kind = @kind AND enabled = 1 ORDER BY id ASC;",
-            new { userId = _user.UserId, kind },
-            cancellationToken: ct));
+        await using var db = _db.CreateContext();
+        var userId = _user.UserId;
+        var rows = await db.SourceAccounts.AsNoTracking()
+            .Where(a => a.UserId == userId && a.Kind == kind && a.Enabled)
+            .OrderBy(a => a.Id)
+            .ToListAsync(ct);
         return rows.Select(MapToDomain).ToList();
     }
 
@@ -99,65 +91,41 @@ public sealed class SourceAccountRepository
         DateTimeOffset now,
         CancellationToken ct)
     {
-        using var conn = _db.OpenConnection();
-        var affected = await conn.ExecuteAsync(new CommandDefinition(
-            """
-            UPDATE source_accounts
-            SET display_name      = COALESCE(@displayName, display_name),
-                credentials_json  = COALESCE(@credentialsJson, credentials_json),
-                allowlist_json    = COALESCE(@allowlistJson, allowlist_json),
-                enabled           = COALESCE(@enabled, enabled),
-                updated_at        = @now
-            WHERE id = @id AND user_id = @userId;
-            """,
-            new
-            {
-                id,
-                userId = _user.UserId,
-                displayName,
-                credentialsJson,
-                allowlistJson = allowlist is null ? null : JsonSerializer.Serialize(allowlist, JsonOpts),
-                enabled = enabled.HasValue ? (enabled.Value ? 1 : 0) : (int?)null,
-                now = now.ToString("O"),
-            },
-            cancellationToken: ct));
-        return affected > 0;
+        await using var db = _db.CreateContext();
+        var userId = _user.UserId;
+        var row = await db.SourceAccounts.FirstOrDefaultAsync(a => a.Id == id && a.UserId == userId, ct);
+        if (row is null) return false;
+
+        if (displayName is not null) row.DisplayName = displayName;
+        if (credentialsJson is not null) row.CredentialsJson = credentialsJson;
+        if (allowlist is not null) row.AllowlistJson = JsonSerializer.Serialize(allowlist, JsonOpts);
+        if (enabled.HasValue) row.Enabled = enabled.Value;
+        row.UpdatedAt = now;
+        await db.SaveChangesAsync(ct);
+        return true;
     }
 
     public async Task<bool> DeleteAsync(long id, CancellationToken ct)
     {
-        using var conn = _db.OpenConnection();
-        var affected = await conn.ExecuteAsync(new CommandDefinition(
-            "DELETE FROM source_accounts WHERE id = @id AND user_id = @userId;",
-            new { id, userId = _user.UserId },
-            cancellationToken: ct));
-        return affected > 0;
+        await using var db = _db.CreateContext();
+        var userId = _user.UserId;
+        return await db.SourceAccounts.Where(a => a.Id == id && a.UserId == userId).ExecuteDeleteAsync(ct) > 0;
     }
 
-    private static SourceAccount MapToDomain(AccountRow r)
+    private static SourceAccount MapToDomain(SourceAccountRow r)
     {
-        var allowlist = string.IsNullOrEmpty(r.allowlist_json)
+        var allowlist = string.IsNullOrEmpty(r.AllowlistJson)
             ? Array.Empty<string>()
-            : JsonSerializer.Deserialize<string[]>(r.allowlist_json, JsonOpts) ?? Array.Empty<string>();
+            : JsonSerializer.Deserialize<string[]>(r.AllowlistJson, JsonOpts) ?? Array.Empty<string>();
 
         return new SourceAccount(
-            Id: r.id,
-            Kind: r.kind,
-            DisplayName: r.display_name,
-            CredentialsJson: r.credentials_json,
+            Id: r.Id,
+            Kind: r.Kind,
+            DisplayName: r.DisplayName,
+            CredentialsJson: r.CredentialsJson,
             Allowlist: allowlist,
-            Enabled: r.enabled != 0,
-            CreatedAt: DateTimeOffset.Parse(r.created_at),
-            UpdatedAt: DateTimeOffset.Parse(r.updated_at));
+            Enabled: r.Enabled,
+            CreatedAt: r.CreatedAt,
+            UpdatedAt: r.UpdatedAt);
     }
-
-    private sealed record AccountRow(
-        long id,
-        string kind,
-        string display_name,
-        string credentials_json,
-        string allowlist_json,
-        long enabled,
-        string created_at,
-        string updated_at);
 }

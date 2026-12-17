@@ -8,6 +8,10 @@ services:
       - nauassist-data:/app/data
     environment:
       - Time__Zone=Europe/Berlin
+      # Datenbank: Standard ist die SQLite-Datei im Volume. Für PostgreSQL beide Variablen setzen
+      # (DB_PROVIDER=postgres, DB_CONNECTION_STRING=Host=…;Database=…;Username=…;Password=…).
+      - Persistence__Provider=${DB_PROVIDER:-sqlite}
+      - Persistence__ConnectionString=${DB_CONNECTION_STRING:-}
       # WhatsApp ist opt-in. Standard: aus → kein Feature, keine Endpoints, keine UI-Section.
       - AutonomousAgent__WhatsApp__Enabled=${WHATSAPP_ENABLED:-false}
       # Mail-Assistent ist opt-in: Postfach-Abgleich, Hinweise auf Unbeantwortetes, Mail-Tools im Chat.

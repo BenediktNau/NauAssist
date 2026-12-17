@@ -1,3 +1,4 @@
+using Microsoft.EntityFrameworkCore;
 using NauAssist.Backend.Features.Infrastructure.Auth;
 using AwesomeAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -90,10 +91,8 @@ public sealed class AddRuleHandlerTests
             Hardness: RuleHardness.Soft), CancellationToken.None);
 
         (await audit.CountAsync(CancellationToken.None)).Should().Be(1);
-        using var conn = db.AppDb.OpenConnection();
-        var toolName = await Dapper.SqlMapper.ExecuteScalarAsync<string>(conn,
-            "SELECT tool_name FROM audit_log LIMIT 1");
-        toolName.Should().Be("add_rule");
+        await using var ctx = db.AppDb.CreateContext();
+        (await ctx.AuditLog.AsNoTracking().FirstAsync()).ToolName.Should().Be("add_rule");
     }
 
     private static AddRuleHandler BuildHandler(

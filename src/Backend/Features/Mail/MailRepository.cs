@@ -1,18 +1,13 @@
 using System.Text.Json;
-using Dapper;
+using Microsoft.EntityFrameworkCore;
 using NauAssist.Backend.Features.Infrastructure.Auth;
 using NauAssist.Backend.Features.Infrastructure.Persistence;
 
 namespace NauAssist.Backend.Features.Mail;
 
-/// <summary>Dapper-Zugriff auf den Mail-Spiegel (<c>mail_messages</c>) — immer user-getrennt.</summary>
+/// <summary>Zugriff auf den Mail-Spiegel (<c>mail_messages</c>) — immer user-getrennt.</summary>
 public sealed class MailRepository
 {
-    private const string Columns =
-        "id, account_id, folder, uid_validity, uid, direction, message_id, in_reply_to, references_json, " +
-        "from_address, from_name, to_addresses, subject, snippet, received_at, seen, answered, automated, " +
-        "triaged_at, importance, needs_reply, triage_reason, replied_at, nudged_at, dismissed_at";
-
     private readonly AppDb _db;
     private readonly IUserContext _user;
 
@@ -34,73 +29,57 @@ public sealed class MailRepository
         DateTimeOffset now,
         CancellationToken ct)
     {
-        using var conn = _db.OpenConnection();
-        using var tx = conn.BeginTransaction();
+        await using var db = _db.CreateContext();
+        var userId = _user.UserId;
+        var wire = Wire(direction);
 
-        var existing = (await conn.QueryAsync<KeyRow>(new CommandDefinition(
-            "SELECT id, folder, uid_validity, uid FROM mail_messages WHERE user_id = @userId AND account_id = @accountId AND direction = @direction;",
-            new { userId = _user.UserId, accountId, direction = Wire(direction) },
-            tx, cancellationToken: ct))).ToDictionary(r => (r.folder, r.uid_validity, r.uid), r => r.id);
+        var existing = (await db.MailMessages
+                .Where(m => m.UserId == userId && m.AccountId == accountId && m.Direction == wire)
+                .ToListAsync(ct))
+            .ToDictionary(m => (m.Folder, m.UidValidity, m.Uid));
 
         var inserted = 0;
         var seenKeys = new HashSet<(string, long, long)>();
         foreach (var m in current)
         {
             var key = (m.Folder, (long)m.UidValidity, (long)m.Uid);
-            seenKeys.Add(key);
+            if (!seenKeys.Add(key)) continue;
 
-            if (existing.TryGetValue(key, out var id))
+            if (existing.TryGetValue(key, out var row))
             {
-                await conn.ExecuteAsync(new CommandDefinition(
-                    "UPDATE mail_messages SET seen = @seen, answered = @answered WHERE id = @id;",
-                    new { id, seen = m.Seen ? 1 : 0, answered = m.Answered ? 1 : 0 },
-                    tx, cancellationToken: ct));
+                row.Seen = m.Seen;
+                row.Answered = m.Answered;
                 continue;
             }
 
-            await conn.ExecuteAsync(new CommandDefinition(
-                """
-                INSERT INTO mail_messages(user_id, account_id, folder, uid_validity, uid, direction, message_id,
-                    in_reply_to, references_json, from_address, from_name, to_addresses, subject, snippet,
-                    received_at, seen, answered, automated, created_at)
-                VALUES(@userId, @accountId, @folder, @uidValidity, @uid, @direction, @messageId,
-                    @inReplyTo, @referencesJson, @fromAddress, @fromName, @toAddresses, @subject, @snippet,
-                    @receivedAt, @seen, @answered, @automated, @now);
-                """,
-                new
-                {
-                    userId = _user.UserId,
-                    accountId,
-                    folder = m.Folder,
-                    uidValidity = (long)m.UidValidity,
-                    uid = (long)m.Uid,
-                    direction = Wire(direction),
-                    messageId = m.MessageId,
-                    inReplyTo = m.InReplyTo,
-                    referencesJson = JsonSerializer.Serialize(m.References),
-                    fromAddress = m.FromAddress,
-                    fromName = m.FromName,
-                    toAddresses = m.ToAddresses,
-                    subject = m.Subject,
-                    snippet = m.Snippet,
-                    receivedAt = m.ReceivedAt.ToString("O"),
-                    seen = m.Seen ? 1 : 0,
-                    answered = m.Answered ? 1 : 0,
-                    automated = m.Automated ? 1 : 0,
-                    now = now.ToString("O"),
-                },
-                tx, cancellationToken: ct));
+            db.MailMessages.Add(new MailMessageRow
+            {
+                UserId = userId,
+                AccountId = accountId,
+                Folder = m.Folder,
+                UidValidity = m.UidValidity,
+                Uid = m.Uid,
+                Direction = wire,
+                MessageId = m.MessageId,
+                InReplyTo = m.InReplyTo,
+                ReferencesJson = JsonSerializer.Serialize(m.References),
+                FromAddress = m.FromAddress,
+                FromName = m.FromName,
+                ToAddresses = m.ToAddresses,
+                Subject = m.Subject,
+                Snippet = m.Snippet,
+                ReceivedAt = m.ReceivedAt,
+                Seen = m.Seen,
+                Answered = m.Answered,
+                Automated = m.Automated,
+                CreatedAt = now,
+            });
             inserted++;
         }
 
-        var stale = existing.Where(kv => !seenKeys.Contains(kv.Key)).Select(kv => kv.Value).ToList();
-        if (stale.Count > 0)
-        {
-            await conn.ExecuteAsync(new CommandDefinition(
-                "DELETE FROM mail_messages WHERE id IN @ids;", new { ids = stale }, tx, cancellationToken: ct));
-        }
+        db.MailMessages.RemoveRange(existing.Where(kv => !seenKeys.Contains(kv.Key)).Select(kv => kv.Value));
 
-        tx.Commit();
+        await db.SaveChangesAsync(ct); // eine Transaktion
         return inserted;
     }
 
@@ -110,17 +89,17 @@ public sealed class MailRepository
     /// </summary>
     public async Task<int> DetectRepliesAsync(long accountId, DateTimeOffset now, CancellationToken ct)
     {
-        using var conn = _db.OpenConnection();
-        var rows = (await conn.QueryAsync<Row>(new CommandDefinition(
-            $"SELECT {Columns} FROM mail_messages WHERE user_id = @userId AND account_id = @accountId;",
-            new { userId = _user.UserId, accountId },
-            cancellationToken: ct))).Select(Map).ToList();
+        await using var db = _db.CreateContext();
+        var userId = _user.UserId;
+        var rows = await db.MailMessages
+            .Where(m => m.UserId == userId && m.AccountId == accountId)
+            .ToListAsync(ct);
 
         // Message-ID -> frühester Zeitpunkt einer gesendeten Mail, die darauf verweist.
         var repliedTo = new Dictionary<string, DateTimeOffset>(StringComparer.OrdinalIgnoreCase);
-        foreach (var sent in rows.Where(r => r.Direction == MailDirection.Out))
+        foreach (var sent in rows.Where(r => r.Direction == "out"))
         {
-            var targets = sent.References.AsEnumerable();
+            var targets = (JsonSerializer.Deserialize<string[]>(sent.ReferencesJson) ?? []).AsEnumerable();
             if (sent.InReplyTo is not null) targets = targets.Append(sent.InReplyTo);
             foreach (var target in targets)
             {
@@ -132,72 +111,54 @@ public sealed class MailRepository
         }
 
         var count = 0;
-        foreach (var mail in rows.Where(r => r.Direction == MailDirection.In && r.RepliedAt is null))
+        foreach (var mail in rows.Where(r => r.Direction == "in" && r.RepliedAt is null))
         {
-            DateTimeOffset? repliedAt = null;
-            if (mail.MessageId is not null && repliedTo.TryGetValue(mail.MessageId, out var at)) repliedAt = at;
-            else if (mail.Answered) repliedAt = now;
-            if (repliedAt is null) continue;
-
-            await conn.ExecuteAsync(new CommandDefinition(
-                "UPDATE mail_messages SET replied_at = @repliedAt WHERE id = @id;",
-                new { id = mail.Id, repliedAt = repliedAt.Value.ToString("O") },
-                cancellationToken: ct));
+            if (mail.MessageId is not null && repliedTo.TryGetValue(mail.MessageId, out var at)) mail.RepliedAt = at;
+            else if (mail.Answered) mail.RepliedAt = now;
+            else continue;
             count++;
         }
+
+        await db.SaveChangesAsync(ct);
         return count;
     }
 
     public async Task<IReadOnlyList<MailMessage>> ListPendingTriageAsync(int limit, CancellationToken ct)
     {
-        using var conn = _db.OpenConnection();
-        var rows = await conn.QueryAsync<Row>(new CommandDefinition(
-            $"""
-            SELECT {Columns} FROM mail_messages
-            WHERE user_id = @userId AND direction = 'in' AND triaged_at IS NULL
-            ORDER BY received_at DESC LIMIT @limit;
-            """,
-            new { userId = _user.UserId, limit },
-            cancellationToken: ct));
+        await using var db = _db.CreateContext();
+        var userId = _user.UserId;
+        var rows = await db.MailMessages.AsNoTracking()
+            .Where(m => m.UserId == userId && m.Direction == "in" && m.TriagedAt == null)
+            .OrderByDescending(m => m.ReceivedAt)
+            .Take(limit)
+            .ToListAsync(ct);
         return rows.Select(Map).ToList();
     }
 
     public async Task SetTriageAsync(
         long id, MailImportance importance, bool needsReply, string? reason, DateTimeOffset now, CancellationToken ct)
     {
-        using var conn = _db.OpenConnection();
-        await conn.ExecuteAsync(new CommandDefinition(
-            """
-            UPDATE mail_messages
-            SET triaged_at = @now, importance = @importance, needs_reply = @needsReply, triage_reason = @reason
-            WHERE id = @id AND user_id = @userId;
-            """,
-            new
-            {
-                id,
-                userId = _user.UserId,
-                now = now.ToString("O"),
-                importance = importance.ToWire(),
-                needsReply = needsReply ? 1 : 0,
-                reason,
-            },
-            cancellationToken: ct));
+        await using var db = _db.CreateContext();
+        var userId = _user.UserId;
+        var wire = importance.ToWire();
+        await db.MailMessages.Where(m => m.Id == id && m.UserId == userId)
+            .ExecuteUpdateAsync(s => s
+                .SetProperty(m => m.TriagedAt, (DateTimeOffset?)now)
+                .SetProperty(m => m.Importance, wire)
+                .SetProperty(m => m.NeedsReply, needsReply)
+                .SetProperty(m => m.TriageReason, reason), ct);
     }
 
     /// <summary>Eingehende Mails, die eine Antwort brauchen und noch keine haben.</summary>
     public async Task<IReadOnlyList<MailMessage>> ListUnansweredAsync(bool importantOnly, CancellationToken ct)
     {
-        using var conn = _db.OpenConnection();
-        var rows = await conn.QueryAsync<Row>(new CommandDefinition(
-            $"""
-            SELECT {Columns} FROM mail_messages
-            WHERE user_id = @userId AND direction = 'in' AND needs_reply = 1
-              AND replied_at IS NULL AND dismissed_at IS NULL
-              AND (@importantOnly = 0 OR importance = 'high')
-            ORDER BY received_at ASC;
-            """,
-            new { userId = _user.UserId, importantOnly = importantOnly ? 1 : 0 },
-            cancellationToken: ct));
+        await using var db = _db.CreateContext();
+        var userId = _user.UserId;
+        var query = db.MailMessages.AsNoTracking()
+            .Where(m => m.UserId == userId && m.Direction == "in" && m.NeedsReply
+                && m.RepliedAt == null && m.DismissedAt == null);
+        if (importantOnly) query = query.Where(m => m.Importance == "high");
+        var rows = await query.OrderBy(m => m.ReceivedAt).ToListAsync(ct);
         return rows.Select(Map).ToList();
     }
 
@@ -211,106 +172,71 @@ public sealed class MailRepository
     public async Task MarkNudgedAsync(IReadOnlyList<long> ids, DateTimeOffset now, CancellationToken ct)
     {
         if (ids.Count == 0) return;
-        using var conn = _db.OpenConnection();
-        await conn.ExecuteAsync(new CommandDefinition(
-            "UPDATE mail_messages SET nudged_at = @now WHERE user_id = @userId AND id IN @ids;",
-            new { userId = _user.UserId, ids, now = now.ToString("O") },
-            cancellationToken: ct));
+        await using var db = _db.CreateContext();
+        var userId = _user.UserId;
+        await db.MailMessages.Where(m => m.UserId == userId && ids.Contains(m.Id))
+            .ExecuteUpdateAsync(s => s.SetProperty(m => m.NudgedAt, (DateTimeOffset?)now), ct);
     }
 
     /// <summary>User will an diese Mail nicht mehr erinnert werden.</summary>
     public async Task<bool> DismissAsync(long accountId, string folder, uint uid, DateTimeOffset now, CancellationToken ct)
     {
-        using var conn = _db.OpenConnection();
-        var affected = await conn.ExecuteAsync(new CommandDefinition(
-            """
-            UPDATE mail_messages SET dismissed_at = @now
-            WHERE user_id = @userId AND account_id = @accountId AND folder = @folder AND uid = @uid;
-            """,
-            new { userId = _user.UserId, accountId, folder, uid = (long)uid, now = now.ToString("O") },
-            cancellationToken: ct));
-        return affected > 0;
+        await using var db = _db.CreateContext();
+        var userId = _user.UserId;
+        long uidValue = uid;
+        return await db.MailMessages
+            .Where(m => m.UserId == userId && m.AccountId == accountId && m.Folder == folder && m.Uid == uidValue)
+            .ExecuteUpdateAsync(s => s.SetProperty(m => m.DismissedAt, (DateTimeOffset?)now), ct) > 0;
     }
 
     /// <summary>Entfernt eine Mail aus dem Spiegel (z.B. nach dem Verschieben aus dem Posteingang).</summary>
     public async Task RemoveAsync(long accountId, string folder, uint uid, CancellationToken ct)
     {
-        using var conn = _db.OpenConnection();
-        await conn.ExecuteAsync(new CommandDefinition(
-            "DELETE FROM mail_messages WHERE user_id = @userId AND account_id = @accountId AND folder = @folder AND uid = @uid;",
-            new { userId = _user.UserId, accountId, folder, uid = (long)uid },
-            cancellationToken: ct));
+        await using var db = _db.CreateContext();
+        var userId = _user.UserId;
+        long uidValue = uid;
+        await db.MailMessages
+            .Where(m => m.UserId == userId && m.AccountId == accountId && m.Folder == folder && m.Uid == uidValue)
+            .ExecuteDeleteAsync(ct);
     }
 
     public async Task<IReadOnlyList<MailMessage>> ListAllAsync(CancellationToken ct)
     {
-        using var conn = _db.OpenConnection();
-        var rows = await conn.QueryAsync<Row>(new CommandDefinition(
-            $"SELECT {Columns} FROM mail_messages WHERE user_id = @userId ORDER BY received_at ASC;",
-            new { userId = _user.UserId },
-            cancellationToken: ct));
+        await using var db = _db.CreateContext();
+        var userId = _user.UserId;
+        var rows = await db.MailMessages.AsNoTracking()
+            .Where(m => m.UserId == userId)
+            .OrderBy(m => m.ReceivedAt)
+            .ToListAsync(ct);
         return rows.Select(Map).ToList();
     }
 
     private static string Wire(MailDirection d) => d == MailDirection.In ? "in" : "out";
 
-    private static MailMessage Map(Row r) => new(
-        Id: r.id,
-        AccountId: r.account_id,
-        Folder: r.folder,
-        UidValidity: (uint)r.uid_validity,
-        Uid: (uint)r.uid,
-        Direction: r.direction == "out" ? MailDirection.Out : MailDirection.In,
-        MessageId: r.message_id,
-        InReplyTo: r.in_reply_to,
-        References: JsonSerializer.Deserialize<string[]>(r.references_json) ?? [],
-        FromAddress: r.from_address,
-        FromName: r.from_name,
-        ToAddresses: r.to_addresses,
-        Subject: r.subject,
-        Snippet: r.snippet,
-        ReceivedAt: DateTimeOffset.Parse(r.received_at),
-        Seen: r.seen != 0,
-        Answered: r.answered != 0,
-        Automated: r.automated != 0,
-        TriagedAt: ParseDate(r.triaged_at),
-        Importance: r.importance is null ? null : MailImportanceExtensions.ParseWire(r.importance),
-        NeedsReply: r.needs_reply != 0,
-        TriageReason: r.triage_reason,
-        RepliedAt: ParseDate(r.replied_at),
-        NudgedAt: ParseDate(r.nudged_at),
-        DismissedAt: ParseDate(r.dismissed_at));
-
-    private static DateTimeOffset? ParseDate(string? s) => s is null ? null : DateTimeOffset.Parse(s);
-
-    private sealed record KeyRow(long id, string folder, long uid_validity, long uid);
-
-    private sealed class Row
-    {
-        public long id { get; set; }
-        public long account_id { get; set; }
-        public string folder { get; set; } = "";
-        public long uid_validity { get; set; }
-        public long uid { get; set; }
-        public string direction { get; set; } = "in";
-        public string? message_id { get; set; }
-        public string? in_reply_to { get; set; }
-        public string references_json { get; set; } = "[]";
-        public string from_address { get; set; } = "";
-        public string from_name { get; set; } = "";
-        public string to_addresses { get; set; } = "";
-        public string subject { get; set; } = "";
-        public string snippet { get; set; } = "";
-        public string received_at { get; set; } = "";
-        public long seen { get; set; }
-        public long answered { get; set; }
-        public long automated { get; set; }
-        public string? triaged_at { get; set; }
-        public string? importance { get; set; }
-        public long needs_reply { get; set; }
-        public string? triage_reason { get; set; }
-        public string? replied_at { get; set; }
-        public string? nudged_at { get; set; }
-        public string? dismissed_at { get; set; }
-    }
+    private static MailMessage Map(MailMessageRow r) => new(
+        Id: r.Id,
+        AccountId: r.AccountId,
+        Folder: r.Folder,
+        UidValidity: (uint)r.UidValidity,
+        Uid: (uint)r.Uid,
+        Direction: r.Direction == "out" ? MailDirection.Out : MailDirection.In,
+        MessageId: r.MessageId,
+        InReplyTo: r.InReplyTo,
+        References: JsonSerializer.Deserialize<string[]>(r.ReferencesJson) ?? [],
+        FromAddress: r.FromAddress,
+        FromName: r.FromName,
+        ToAddresses: r.ToAddresses,
+        Subject: r.Subject,
+        Snippet: r.Snippet,
+        ReceivedAt: r.ReceivedAt,
+        Seen: r.Seen,
+        Answered: r.Answered,
+        Automated: r.Automated,
+        TriagedAt: r.TriagedAt,
+        Importance: r.Importance is null ? null : MailImportanceExtensions.ParseWire(r.Importance),
+        NeedsReply: r.NeedsReply,
+        TriageReason: r.TriageReason,
+        RepliedAt: r.RepliedAt,
+        NudgedAt: r.NudgedAt,
+        DismissedAt: r.DismissedAt);
 }
