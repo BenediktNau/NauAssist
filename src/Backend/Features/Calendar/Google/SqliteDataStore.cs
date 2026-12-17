@@ -3,27 +3,32 @@ using System.Text.Json;
 using Dapper;
 using Google.Apis.Util.Store;
 using NauAssist.Backend.Features.Infrastructure.Persistence;
+using NauAssist.Backend.Features.Infrastructure.Security;
 
 namespace NauAssist.Backend.Features.Calendar.Google;
 
 /// <summary>
 /// IDataStore-Implementierung für Google.Apis, persistiert in SQLite (Tabelle google_oauth).
-/// Serialisiert Werte als UTF-8-JSON, Schlüssel = {typeName}::{key}.
+/// Serialisiert Werte als UTF-8-JSON, Schlüssel = {typeName}::{key}. Die Werte (OAuth-Access-/
+/// Refresh-Tokens) werden verschlüsselt abgelegt.
 /// </summary>
 public sealed class SqliteDataStore : IDataStore
 {
     private readonly AppDb _db;
+    private readonly ISecretProtector _secrets;
 
-    public SqliteDataStore(AppDb db)
+    /// <param name="secrets">In der App immer per DI gesetzt; <c>null</c> (nur Unit-Tests) = unverschlüsselt.</param>
+    public SqliteDataStore(AppDb db, ISecretProtector? secrets = null)
     {
         _db = db;
+        _secrets = secrets ?? SecretProtector.None;
     }
 
     public async Task StoreAsync<T>(string key, T value)
     {
         var combinedKey = MakeKey<T>(key);
         var json = JsonSerializer.Serialize(value);
-        var bytes = Encoding.UTF8.GetBytes(json);
+        var bytes = Encoding.UTF8.GetBytes(_secrets.Protect(json));
 
         using var conn = _db.OpenConnection();
         await conn.ExecuteAsync(
@@ -47,8 +52,9 @@ public sealed class SqliteDataStore : IDataStore
             return default!;
         }
 
-        var json = Encoding.UTF8.GetString(bytes);
-        return JsonSerializer.Deserialize<T>(json)!;
+        var json = _secrets.Unprotect(Encoding.UTF8.GetString(bytes));
+        // Nicht entschlüsselbar (Key-Ring verloren) ⇒ wie "nicht verbunden" behandeln.
+        return string.IsNullOrEmpty(json) ? default! : JsonSerializer.Deserialize<T>(json)!;
     }
 
     public async Task DeleteAsync<T>(string key)

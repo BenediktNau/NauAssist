@@ -16,18 +16,24 @@ public sealed class WebPushSender
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
     };
 
+    /// <summary>SSRF-gehärteter Client: Push-Endpoints stammen vom Browser/User und sind untrusted.</summary>
+    public const string HttpClientName = "WebPush";
+
     private readonly PushSubscriptionRepository _subs;
+    private readonly IHttpClientFactory _httpFactory;
     private readonly IAppSettingsRepository _settings;
     private readonly Func<DateTimeOffset> _clock;
     private readonly ILogger<WebPushSender> _logger;
 
     public WebPushSender(
         PushSubscriptionRepository subs,
+        IHttpClientFactory httpFactory,
         IAppSettingsRepository settings,
         Func<DateTimeOffset> clock,
         ILogger<WebPushSender> logger)
     {
         _subs = subs;
+        _httpFactory = httpFactory;
         _settings = settings;
         _clock = clock;
         _logger = logger;
@@ -46,7 +52,7 @@ public sealed class WebPushSender
         if (subs.Count == 0) return 0;
 
         var details = new VapidDetails(vapid.Subject, vapid.PublicKey, vapid.PrivateKey);
-        var client = new WebPushClient();
+        var client = new WebPushClient(_httpFactory.CreateClient(HttpClientName));
         var json = JsonSerializer.Serialize(payload, JsonOpts);
         var sent = 0;
 

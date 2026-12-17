@@ -33,6 +33,7 @@ public sealed class CapabilitiesEndpointTests : IClassFixture<TestAppFactory>
         {
             builder.UseSetting("AutonomousAgent:WhatsApp:Enabled", "true");
             builder.UseSetting("AutonomousAgent:WhatsApp:SidecarBaseUrl", "http://localhost:9");
+            builder.UseSetting("AutonomousAgent:WhatsApp:SharedSecret", "test-shared-secret");
         });
         var client = factory.CreateClient();
 

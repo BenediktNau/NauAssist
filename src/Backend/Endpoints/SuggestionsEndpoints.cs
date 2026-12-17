@@ -2,6 +2,7 @@ using Microsoft.Extensions.Logging;
 using NauAssist.Backend.Features.AutonomousAgent;
 using NauAssist.Backend.Features.AutonomousAgent.Classification;
 using NauAssist.Backend.Features.AutonomousAgent.Sources;
+using NauAssist.Backend.Features.Infrastructure.Security;
 
 namespace NauAssist.Backend.Endpoints;
 
@@ -150,7 +151,7 @@ public static class SuggestionsEndpoints
             catch (Exception ex)
             {
                 log.LogWarning(ex, "Direkt-Send für Suggestion {Id} fehlgeschlagen.", id);
-                return Results.BadRequest(new { error = "send_failed", detail = ex.Message });
+                return Results.BadRequest(new { error = "send_failed", detail = SafeError.Describe(ex) });
             }
 
             var now = clock();

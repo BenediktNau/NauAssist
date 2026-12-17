@@ -1,6 +1,7 @@
 import Fastify from "fastify";
+import { createHash, timingSafeEqual } from "node:crypto";
 import pino from "pino";
-import { BaileysManager } from "./baileys-manager.js";
+import { BaileysManager, isValidSessionId } from "./baileys-manager.js";
 import { MessageBuffer } from "./buffer.js";
 
 const PORT = Number(process.env.PORT ?? 3000);
@@ -9,6 +10,8 @@ const TOKEN = process.env.SIDECAR_TOKEN ?? "";
 const MAX_ROWS = Number(process.env.MAX_BUFFER_ROWS ?? 5000);
 const RETENTION_DAYS = Number(process.env.RETENTION_DAYS ?? 14);
 const MESSAGE_LIMIT_CAP = 1000;
+// Nur für lokale Entwicklung: Start ohne Token ausdrücklich erlauben.
+const ALLOW_NO_AUTH = process.env.ALLOW_INSECURE_NO_AUTH === "true";
 
 const logger = pino({ level: process.env.LOG_LEVEL ?? "info" });
 const buffer = new MessageBuffer(DATA_DIR, {
@@ -17,22 +20,43 @@ const buffer = new MessageBuffer(DATA_DIR, {
 });
 const manager = new BaileysManager(DATA_DIR, buffer, logger);
 
-const app = Fastify({ logger: false });
+const app = Fastify({ logger: false, bodyLimit: 64 * 1024 });
 
-// Bearer-Auth (außer /health). Leeres Token = Auth deaktiviert (nur lokale Entwicklung).
+// Zeitkonstanter Vergleich über SHA-256-Digests (gleiche Länge, kein Timing-Leck).
+function tokenMatches(header: string | undefined): boolean {
+  if (!header) return false;
+  const expected = createHash("sha256").update(`Bearer ${TOKEN}`).digest();
+  const actual = createHash("sha256").update(header).digest();
+  return timingSafeEqual(expected, actual);
+}
+
+// Bearer-Auth (außer /health). Ohne Token startet der Sidecar gar nicht erst
+// (siehe main) — außer ALLOW_INSECURE_NO_AUTH=true für lokale Entwicklung.
 app.addHook("onRequest", async (req, reply) => {
   if (req.url === "/health") return;
   if (!TOKEN) return;
-  if (req.headers["authorization"] !== `Bearer ${TOKEN}`) {
+  if (!tokenMatches(req.headers["authorization"])) {
     await reply.code(401).send({ error: "unauthorized" });
+  }
+});
+
+// Session-IDs werden als Verzeichnisname benutzt ⇒ strikt validieren (kein Path-Traversal).
+app.addHook("preHandler", async (req, reply) => {
+  const id = (req.params as { id?: string } | undefined)?.id;
+  if (id !== undefined && !isValidSessionId(id)) {
+    await reply.code(400).send({ error: "invalid_session_id" });
   }
 });
 
 app.get("/health", async () => "ok");
 
-app.post("/sessions", async (req) => {
-  const body = (req.body ?? {}) as { sessionId?: string };
-  return manager.createSession(body.sessionId);
+app.post("/sessions", async (req, reply) => {
+  const body = (req.body ?? {}) as { sessionId?: unknown };
+  const requested = body.sessionId ?? undefined;
+  if (requested !== undefined && !isValidSessionId(requested)) {
+    return reply.code(400).send({ error: "invalid_session_id" });
+  }
+  return manager.createSession(requested);
 });
 
 app.get("/sessions/:id", async (req, reply) => {
@@ -59,8 +83,8 @@ app.get("/sessions/:id/messages", async (req) => {
 
 app.post("/sessions/:id/send", async (req, reply) => {
   const { id } = req.params as { id: string };
-  const body = (req.body ?? {}) as { chatId?: string; text?: string };
-  if (!body.chatId || !body.text) {
+  const body = (req.body ?? {}) as { chatId?: unknown; text?: unknown };
+  if (typeof body.chatId !== "string" || typeof body.text !== "string" || !body.chatId || !body.text) {
     return reply.code(400).send({ error: "chatId_and_text_required" });
   }
   const ok = await manager.sendMessage(id, body.chatId, body.text);
@@ -70,8 +94,10 @@ app.post("/sessions/:id/send", async (req, reply) => {
 
 app.post("/sessions/:id/resolve", async (req, reply) => {
   const { id } = req.params as { id: string };
-  const body = (req.body ?? {}) as { phone?: string };
-  if (!body.phone) return reply.code(400).send({ error: "phone_required" });
+  const body = (req.body ?? {}) as { phone?: unknown };
+  if (typeof body.phone !== "string" || !body.phone) {
+    return reply.code(400).send({ error: "phone_required" });
+  }
   const result = await manager.resolveChat(id, body.phone);
   if (!result) return reply.code(409).send({ error: "session_not_connected" });
   return result;
@@ -84,6 +110,15 @@ app.delete("/sessions/:id", async (req) => {
 });
 
 async function main(): Promise<void> {
+  if (!TOKEN && !ALLOW_NO_AUTH) {
+    throw new Error(
+      "SIDECAR_TOKEN fehlt: der Sidecar hält die komplette WhatsApp-Session und startet nicht ohne Auth. " +
+        "Token setzen (WHATSAPP_SHARED_SECRET) oder — nur lokal — ALLOW_INSECURE_NO_AUTH=true.",
+    );
+  }
+  if (!TOKEN) {
+    logger.warn("SIDECAR_TOKEN ist leer — Auth ist DEAKTIVIERT (ALLOW_INSECURE_NO_AUTH=true). Nur für lokale Entwicklung!");
+  }
   await manager.restoreAll();
   await app.listen({ port: PORT, host: "0.0.0.0" });
   logger.info({ port: PORT, authEnabled: TOKEN !== "" }, "nauassist-wa sidecar listening");

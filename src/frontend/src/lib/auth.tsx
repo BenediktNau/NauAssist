@@ -11,6 +11,7 @@ interface MeDto {
   sub: string | null;
   username: string | null;
   email: string | null;
+  isAdmin?: boolean;
 }
 
 function redirectToLogin(loginUrl: string): void {
@@ -66,7 +67,13 @@ export function AuthGate({ children }: AuthGateProps) {
 
       if (!enabled) {
         if (!cancelled) {
-          setState({ enabled: false, username: null, email: null, logout: async () => {} });
+          setState({
+            enabled: false,
+            username: null,
+            email: null,
+            isAdmin: true,
+            logout: async () => {},
+          });
         }
         return;
       }
@@ -84,6 +91,7 @@ export function AuthGate({ children }: AuthGateProps) {
           enabled: true,
           username: me.username,
           email: me.email,
+          isAdmin: me.isAdmin === true,
           logout: async () => {
             await fetch("/auth/logout", { method: "POST" });
             window.location.assign("/");

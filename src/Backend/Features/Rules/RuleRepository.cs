@@ -1,4 +1,5 @@
 using Dapper;
+using NauAssist.Backend.Features.Infrastructure.Auth;
 using NauAssist.Backend.Features.Infrastructure.Persistence;
 
 namespace NauAssist.Backend.Features.Rules;
@@ -6,10 +7,13 @@ namespace NauAssist.Backend.Features.Rules;
 public sealed class RuleRepository
 {
     private readonly AppDb _db;
+    private readonly IUserContext _user;
 
-    public RuleRepository(AppDb db)
+    /// <param name="user">User-Scope; <c>null</c> (nur Unit-Tests) = Default-User.</param>
+    public RuleRepository(AppDb db, IUserContext? user = null)
     {
         _db = db;
+        _user = user ?? new UserContextHolder();
     }
 
     public async Task<Rule> AddAsync(Rule draft, CancellationToken ct)
@@ -17,11 +21,12 @@ public sealed class RuleRepository
         using var conn = _db.OpenConnection();
 
         var id = await conn.ExecuteScalarAsync<long>(new CommandDefinition(
-            @"INSERT INTO rules(text, days_of_week, time_range_start, time_range_end, hardness, created_at)
-              VALUES(@Text, @Days, @Start, @End, @Hardness, @CreatedAt);
+            @"INSERT INTO rules(user_id, text, days_of_week, time_range_start, time_range_end, hardness, created_at)
+              VALUES(@UserId, @Text, @Days, @Start, @End, @Hardness, @CreatedAt);
               SELECT last_insert_rowid();",
             new
             {
+                UserId = _user.UserId,
                 Text = draft.Text,
                 Days = (int)draft.DaysOfWeek,
                 Start = draft.TimeRangeStart?.ToString("HH:mm"),
@@ -39,7 +44,8 @@ public sealed class RuleRepository
         using var conn = _db.OpenConnection();
 
         var rows = await conn.QueryAsync<RuleRow>(new CommandDefinition(
-            "SELECT id, text, days_of_week, time_range_start, time_range_end, hardness, created_at FROM rules ORDER BY created_at ASC;",
+            "SELECT id, text, days_of_week, time_range_start, time_range_end, hardness, created_at FROM rules WHERE user_id = @UserId ORDER BY created_at ASC;",
+            new { UserId = _user.UserId },
             cancellationToken: ct));
 
         return rows.Select(MapToDomain).ToList();
@@ -50,8 +56,8 @@ public sealed class RuleRepository
         using var conn = _db.OpenConnection();
 
         var rows = await conn.ExecuteAsync(new CommandDefinition(
-            "DELETE FROM rules WHERE id = @Id;",
-            new { Id = id },
+            "DELETE FROM rules WHERE id = @Id AND user_id = @UserId;",
+            new { Id = id, UserId = _user.UserId },
             cancellationToken: ct));
 
         return rows > 0;

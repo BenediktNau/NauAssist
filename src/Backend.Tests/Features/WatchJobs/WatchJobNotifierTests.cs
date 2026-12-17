@@ -118,11 +118,18 @@ public sealed class WatchJobNotifierTests
             => throw new InvalidOperationException("Kanal kaputt");
     }
 
+    // VAPID ist im FakeSettingsRepo nicht konfiguriert ⇒ der Sender bricht vor jedem HTTP-Call ab.
+    private sealed class NoHttpClientFactory : IHttpClientFactory
+    {
+        public HttpClient CreateClient(string name) => new();
+    }
+
     private static WatchJobNotifier BuildNotifier(
         TempSqliteDb temp, UserContextHolder holder, MessageRepository messages, ProactiveEventBroker? broker = null)
     {
         var push = new WebPushSender(
             new PushSubscriptionRepository(temp.AppDb, holder),
+            new NoHttpClientFactory(),
             new FakeSettingsRepo(),
             () => Now,
             NullLogger<WebPushSender>.Instance);
