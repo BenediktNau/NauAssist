@@ -22,6 +22,8 @@ using NauAssist.Backend.Features.Infrastructure.Llm.Ollama;
 using NauAssist.Backend.Features.Infrastructure.Persistence;
 using NauAssist.Backend.Features.Infrastructure.Security;
 using NauAssist.Backend.Features.Infrastructure.Time;
+using NauAssist.Backend.Features.Mail;
+using NauAssist.Backend.Features.Mail.Tools;
 using NauAssist.Backend.Features.Rules;
 using NauAssist.Backend.Features.Settings;
 using NauAssist.Backend.Features.WatchJobs;
@@ -124,6 +126,7 @@ builder.Services.AddScoped<AgentRunner>();
 
 // Chat & Audit
 builder.Services.AddScoped<MessageRepository>();
+builder.Services.AddScoped<ChatTurnContext>();
 builder.Services.AddScoped<ChatClearMarkerRepository>();
 builder.Services.AddScoped<IChatClearMarkerSource>(sp => sp.GetRequiredService<ChatClearMarkerRepository>());
 builder.Services.AddScoped<ChatContextCutoff>(sp => new ChatContextCutoff(
@@ -227,6 +230,30 @@ if (watchJobOptions.Enabled)
     builder.Services.AddScoped<ITool, CancelWatchJobTool>();
     builder.Services.AddSingleton<WatchJobScheduler>();
     builder.Services.AddHostedService(sp => sp.GetRequiredService<WatchJobScheduler>());
+}
+
+// Mail-Assistent (opt-in): Postfach-Spiegel, Einstufung, Hinweise auf unbeantwortete Mails.
+// Bausteine werden immer registriert (Capabilities, Tests); der Abgleich im Tick und die
+// Chat-Tools nur, wenn das Feature aktiv ist.
+builder.Services.Configure<MailOptions>(builder.Configuration.GetSection("AutonomousAgent:Mail"));
+var mailOptions = builder.Configuration.GetSection("AutonomousAgent:Mail").Get<MailOptions>() ?? new MailOptions();
+builder.Services.AddScoped<IMailGateway, ImapMailGateway>();
+builder.Services.AddScoped<MailRepository>();
+builder.Services.AddScoped<MailDeletionRepository>();
+builder.Services.AddScoped<MailTriageClassifier>();
+builder.Services.AddScoped<UnansweredMailNudger>();
+builder.Services.AddScoped<MailAssistant>();
+if (mailOptions.Enabled)
+{
+    builder.Services.AddScoped<ITool, ListUnansweredMailsTool>();
+    builder.Services.AddScoped<ITool, SearchMailTool>();
+    builder.Services.AddScoped<ITool, ReadMailTool>();
+    builder.Services.AddScoped<ITool, ListMailFoldersTool>();
+    builder.Services.AddScoped<ITool, MoveMailTool>();
+    builder.Services.AddScoped<ITool, DismissMailReminderTool>();
+    builder.Services.AddScoped<ITool, ProposeMailDeletionTool>();
+    builder.Services.AddScoped<ITool, ExecuteMailDeletionTool>();
+    builder.Services.AddScoped<ITool, RestoreMailTool>();
 }
 
 builder.Services.AddMediator(options =>

@@ -1,3 +1,6 @@
+using Microsoft.Extensions.DependencyInjection;
+using NauAssist.Backend.Features.Agent;
+using NauAssist.Backend.Features.Mail;
 using System.Net.Http.Json;
 using AwesomeAssertions;
 using Microsoft.AspNetCore.Hosting;
@@ -64,5 +67,32 @@ public sealed class CapabilitiesEndpointTests : IClassFixture<TestAppFactory>
         dto!.WatchJobs.Should().BeTrue();
     }
 
-    private sealed record CapsDto(bool WhatsApp, bool WatchJobs);
+    [Fact]
+    public async Task Capabilities_DefaultsToMailDisabled_AndRegistersNoMailTools()
+    {
+        var dto = await (await _factory.CreateClient().GetAsync("/api/capabilities")).Content.ReadFromJsonAsync<CapsDto>();
+        dto!.Mail.Should().BeFalse();
+
+        using var scope = _factory.Services.CreateScope();
+        scope.ServiceProvider.GetServices<ITool>().Select(t => t.Name).Should().NotContain("search_mail");
+    }
+
+    [Fact]
+    public async Task Capabilities_ReflectsMailFlag_AndRegistersMailTools()
+    {
+        var factory = _factory.WithWebHostBuilder(builder =>
+            builder.UseSetting("AutonomousAgent:Mail:Enabled", "true"));
+        var dto = await (await factory.CreateClient().GetAsync("/api/capabilities")).Content.ReadFromJsonAsync<CapsDto>();
+        dto!.Mail.Should().BeTrue();
+
+        using var scope = factory.Services.CreateScope();
+        var tools = scope.ServiceProvider.GetServices<ITool>().Select(t => t.Name).ToList();
+        tools.Should().Contain([
+            "list_unanswered_mails", "search_mail", "read_mail", "list_mail_folders", "move_mail",
+            "dismiss_mail_reminder", "propose_mail_deletion", "execute_mail_deletion", "restore_mail",
+        ]);
+        scope.ServiceProvider.GetRequiredService<MailAssistant>().Should().NotBeNull();
+    }
+
+    private sealed record CapsDto(bool WhatsApp, bool WatchJobs, bool Mail);
 }
