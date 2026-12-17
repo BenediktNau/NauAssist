@@ -84,3 +84,50 @@ jobs:
           labels: ${{ steps.meta-wa.outputs.labels }}
           cache-from: type=gha,scope=wa
           cache-to: type=gha,mode=max,scope=wa
+
+  # ── Deploy: Image-Tag im docker-compose-Repo bumpen ───────────────────────
+  # Der Docker-Host (NVEICDOC00) pullt das Repo per Cron (scripts/update.sh) und
+  # startet den Stack neu, sobald sich nauassist/NVEICDOC00.env ändert.
+  deploy:
+    needs: build-and-push
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions: {}
+    concurrency:
+      group: deploy-docker-compose
+      cancel-in-progress: false
+    env:
+      ENV_FILE: nauassist/NVEICDOC00.env
+    steps:
+      - name: Checkout docker-compose repo
+        uses: actions/checkout@v7
+        with:
+          repository: nausseite/docker-compose
+          ssh-key: ${{ secrets.DOCKER_COMPOSE_DEPLOY_KEY }}
+
+      - name: Bump image tag
+        run: |
+          set -euo pipefail
+          # Gleiches Format wie metadata-action (type=sha,prefix=sha-,format=short)
+          tag="sha-${GITHUB_SHA::7}"
+          image="ghcr.io/benediktnau/nauassist:${tag}"
+
+          grep -q '^NAUASSIST_IMAGE=' "$ENV_FILE"
+          sed -i "s|^NAUASSIST_IMAGE=.*|NAUASSIST_IMAGE=${image}|" "$ENV_FILE"
+
+          if git diff --quiet; then
+            echo "Tag ist bereits ${tag}, nichts zu tun"
+            exit 0
+          fi
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -am "chore: deploy nauassist ${tag}"
+
+          # Das Housekeeping im Ziel-Repo committet ebenfalls auf main → bei Konflikt rebasen.
+          for attempt in 1 2 3; do
+            if git push; then exit 0; fi
+            git pull --rebase
+          done
+          echo "Push nach 3 Versuchen fehlgeschlagen" >&2
+          exit 1
