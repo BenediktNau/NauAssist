@@ -1,5 +1,6 @@
 using System.Text.Json;
 using NauAssist.Backend.Features.AutonomousAgent.Sources;
+using NauAssist.Backend.Features.Chat;
 
 namespace NauAssist.Backend.Features.Mail.Tools;
 
@@ -158,7 +159,9 @@ public sealed class ProposeMailDeletionTool : MailToolBase
             // Vom Server lesen: der Antrag soll zeigen, was wirklich gelöscht würde.
             var mail = await _gateway.ReadAsync(account, folder, uid, ct)
                 ?? throw new ArgumentException($"Mail UID {uid} in '{folder}' nicht gefunden.");
-            items.Add(new MailDeletionItem(account.Id, mail.Summary.Folder, uid, mail.Summary.Subject, mail.Summary.FromAddress));
+            items.Add(new MailDeletionItem(
+                account.Id, mail.Summary.Folder, mail.Summary.UidValidity, uid, mail.Summary.MessageId,
+                mail.Summary.Subject, mail.Summary.FromAddress));
         }
 
         var request = await _deletions.CreateAsync(items, OptionalString(args, "reason") ?? "", _clock(), ct);
@@ -176,8 +179,10 @@ public sealed class ProposeMailDeletionTool : MailToolBase
 /// <summary>
 /// Schritt 2 des Löschens: verschiebt die Mails eines freigegebenen Antrags in den Papierkorb.
 /// Die Freigabe wird im Code geprüft, nicht nur per Prompt: Der Antrag muss älter sein als die
-/// jüngste Chat-Nachricht des Users. Damit kann der Agent nie in einem Zug vorschlagen und löschen,
-/// und Hintergrund-Läufe (ohne User-Nachricht) können gar nicht löschen.
+/// User-Nachricht, die den laufenden Chat-Zug ausgelöst hat (<see cref="ChatTurnContext"/>).
+/// Damit kann der Agent nie in einem Zug vorschlagen und löschen — auch nicht, wenn parallel
+/// eine andere Nachricht eintrifft —, und Hintergrund-Läufe (ohne User-Nachricht) können gar
+/// nicht löschen. Verschoben wird nur, wenn unter der UID noch die vorgeschlagene Mail liegt.
 /// </summary>
 public sealed class ExecuteMailDeletionTool : MailToolBase
 {
@@ -186,6 +191,7 @@ public sealed class ExecuteMailDeletionTool : MailToolBase
     private readonly IMailGateway _gateway;
     private readonly MailDeletionRepository _deletions;
     private readonly MailRepository _mails;
+    private readonly ChatTurnContext _turn;
     private readonly Func<DateTimeOffset> _clock;
 
     public ExecuteMailDeletionTool(
@@ -193,11 +199,13 @@ public sealed class ExecuteMailDeletionTool : MailToolBase
         IMailGateway gateway,
         MailDeletionRepository deletions,
         MailRepository mails,
+        ChatTurnContext turn,
         Func<DateTimeOffset> clock) : base(accounts)
     {
         _gateway = gateway;
         _deletions = deletions;
         _mails = mails;
+        _turn = turn;
         _clock = clock;
     }
 
@@ -237,8 +245,8 @@ public sealed class ExecuteMailDeletionTool : MailToolBase
             throw new MailPolicyException("Dieser Lösch-Antrag ist abgelaufen — bitte neu vorschlagen.");
         }
 
-        var lastUserMessage = await _deletions.GetLatestUserMessageAtAsync(ct);
-        if (lastUserMessage is null || lastUserMessage <= request.CreatedAt)
+        var turnStartedAt = _turn.UserMessageAt;
+        if (turnStartedAt is null || turnStartedAt <= request.CreatedAt)
         {
             throw new MailPolicyException(
                 "Freigabe fehlt: Der User hat seit dem Antrag noch nicht geantwortet. " +
@@ -254,7 +262,8 @@ public sealed class ExecuteMailDeletionTool : MailToolBase
                 var account = await ResolveAccountAsync(item.AccountId, ct);
                 var moved = await _gateway.MoveAsync(
                     account, item.Folder, item.Uid, MailFolders.Trash,
-                    createTargetIfMissing: false, allowTrashTarget: true, ct);
+                    createTargetIfMissing: false, allowTrashTarget: true, ct,
+                    expected: new MailIdentity(item.UidValidity, item.MessageId));
                 await _deletions.LogTrashedAsync(account.Id, moved, now, ct);
                 await _mails.RemoveAsync(account.Id, moved.SourceFolder, item.Uid, ct);
                 trashed.Add(new { subject = moved.Subject, from = moved.FromAddress });

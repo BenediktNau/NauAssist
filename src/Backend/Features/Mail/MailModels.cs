@@ -35,6 +35,13 @@ public sealed record MailFetchResult(
 /// <summary>Eine Mail inklusive (gekürztem) Text.</summary>
 public sealed record MailContent(MailSummary Summary, string Body);
 
+/// <summary>
+/// Erwartete Identität einer Mail bei einer Aktion auf eine früher ermittelte UID. Eine UID gilt
+/// nur zusammen mit der UIDVALIDITY ihres Ordners; die Message-ID sichert zusätzlich ab, dass
+/// unter der UID noch dieselbe Mail liegt (z.B. nach einem Wechsel des Postfachs).
+/// </summary>
+public sealed record MailIdentity(uint UidValidity, string? MessageId);
+
 /// <summary>Ergebnis einer Verschiebung.</summary>
 public sealed record MailMoveResult(
     string? MessageId,

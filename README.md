@@ -72,10 +72,14 @@ passende freie Slots vorschlägt und sich per **Web-Push** auf dem Handy meldet.
 - **Proaktiver Hinweis**: Wichtige Mails, die nach 24 h noch unbeantwortet sind, meldet
   der Assistent von sich aus (Chat-Nachricht + Push, nur zwischen 8 und 20 Uhr, einmal
   pro Mail). Eine Antwort erkennt er am `\Answered`-Flag oder an der Mail in „Gesendet".
+  Standard-Kanal ist Web-Push (pro User). Pushover ist installationsweit konfiguriert und
+  deshalb nicht voreingestellt — bei nur einem User per `AutonomousAgent:Mail:NudgeChannels`
+  zuschaltbar.
 - **Mail-Werkzeuge im Chat**: suchen, lesen, einsortieren/archivieren, Erinnerung abhaken.
 - **Löschen nur nach Freigabe, immer in den Papierkorb**: Der Agent legt einen
-  Lösch-Antrag an; ausgeführt wird er erst, nachdem du im Chat geantwortet hast — das
-  prüft der Code, nicht nur der Prompt. Endgültiges Löschen gibt es nicht; aus dem
+  Lösch-Antrag an; ausgeführt wird er erst in einem späteren Chat-Zug, also nachdem du
+  geantwortet hast — das prüft der Code, nicht nur der Prompt. Liegt unter der vorgeschlagenen
+  UID inzwischen eine andere Mail, wird sie nicht angefasst. Endgültiges Löschen gibt es nicht; aus dem
   Papierkorb stellt er Mails wieder in den Ursprungsordner zurück.
 - Aktivieren: `MAIL_ASSISTANT_ENABLED=true` in der `.env`.
 

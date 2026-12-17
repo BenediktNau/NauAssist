@@ -6,7 +6,8 @@ using NauAssist.Backend.Features.Infrastructure.Persistence;
 namespace NauAssist.Backend.Features.Mail;
 
 /// <summary>Eine zum Löschen vorgeschlagene Mail.</summary>
-public sealed record MailDeletionItem(long AccountId, string Folder, uint Uid, string Subject, string From);
+public sealed record MailDeletionItem(
+    long AccountId, string Folder, uint UidValidity, uint Uid, string? MessageId, string Subject, string From);
 
 public sealed record MailDeletionRequest(
     long Id,
@@ -71,17 +72,6 @@ public sealed class MailDeletionRepository
             "UPDATE mail_deletion_requests SET status = 'executed', executed_at = @now WHERE id = @id AND user_id = @userId;",
             new { id, userId = _user.UserId, now = now.ToString("O") },
             cancellationToken: ct));
-    }
-
-    /// <summary>Zeitpunkt der jüngsten Chat-Nachricht des Users — Grundlage der Lösch-Freigabe.</summary>
-    public async Task<DateTimeOffset?> GetLatestUserMessageAtAsync(CancellationToken ct)
-    {
-        using var conn = _db.OpenConnection();
-        var raw = await conn.ExecuteScalarAsync<string?>(new CommandDefinition(
-            "SELECT created_at FROM messages WHERE user_id = @userId AND role = 'user' ORDER BY id DESC LIMIT 1;",
-            new { userId = _user.UserId },
-            cancellationToken: ct));
-        return raw is null ? null : DateTimeOffset.Parse(raw);
     }
 
     public async Task LogTrashedAsync(

@@ -22,7 +22,7 @@ public sealed class MailOptions
     public int NudgeWindowEndHour { get; set; } = 20;
 
     /// <summary>Kanäle für Hinweise (Wire-Namen der <c>INotificationChannel</c>).</summary>
-    public string[] NudgeChannels { get; set; } = ["webpush", "pushover"];
+    public string[] NudgeChannels { get; set; } = ["webpush"];
 
     /// <summary>Obergrenze LLM-Einstufungen pro Tick (Kosten-/Last-Schutz).</summary>
     public int MaxTriagePerTick { get; set; } = 25;

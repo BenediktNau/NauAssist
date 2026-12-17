@@ -204,7 +204,7 @@ public sealed class AutonomousAgentScheduler : BackgroundService
                         "Mail-Assistent (User {UserId}): {New} neu, {Triaged} eingestuft, {Replies} Antworten erkannt, {Nudged} Hinweise.",
                         userId, mail.NewMails, mail.Triaged, mail.RepliesDetected, mail.Nudged);
                 }
-                catch (Exception ex) when (ex is not OperationCanceledException)
+                catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
                 {
                     errorCount++;
                     _logger.LogWarning(ex, "Mail-Assistent (User {UserId}) ist mit einer Exception abgebrochen.", userId);

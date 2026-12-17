@@ -20,6 +20,7 @@ public sealed class SendMessageHandler : IStreamCommandHandler<SendMessageReques
     private readonly MessageRepository _messages;
     private readonly AgentRunner _runner;
     private readonly ChatContextCutoff _cutoff;
+    private readonly ChatTurnContext _turn;
     private readonly Func<DateTimeOffset> _clock;
     private readonly ILogger<SendMessageHandler> _logger;
 
@@ -27,12 +28,14 @@ public sealed class SendMessageHandler : IStreamCommandHandler<SendMessageReques
         MessageRepository messages,
         AgentRunner runner,
         ChatContextCutoff cutoff,
+        ChatTurnContext turn,
         Func<DateTimeOffset> clock,
         ILogger<SendMessageHandler> logger)
     {
         _messages = messages;
         _runner = runner;
         _cutoff = cutoff;
+        _turn = turn;
         _clock = clock;
         _logger = logger;
     }
@@ -41,9 +44,11 @@ public sealed class SendMessageHandler : IStreamCommandHandler<SendMessageReques
         SendMessageRequest request,
         [EnumeratorCancellation] CancellationToken ct)
     {
+        var userMessageAt = _clock();
         await _messages.AddAsync(
-            new Message(0, request.SessionId, MessageRole.User, request.UserText, null, false, _clock()),
+            new Message(0, request.SessionId, MessageRole.User, request.UserText, null, false, userMessageAt),
             ct);
+        _turn.Begin(userMessageAt);
 
         var cutoffTime = await _cutoff.ComputeAsync(request.SessionId, ct);
         var recent = await _messages.GetSinceAsync(request.SessionId, cutoffTime, HistoryWindow, ct);

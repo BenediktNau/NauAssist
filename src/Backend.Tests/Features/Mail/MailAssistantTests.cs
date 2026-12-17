@@ -1,5 +1,6 @@
 using AwesomeAssertions;
 using NauAssist.Backend.Features.Chat;
+using NauAssist.Backend.Features.Infrastructure.Llm;
 using NauAssist.Backend.Features.Mail;
 using NauAssist.Backend.Tests.Helpers;
 
@@ -63,6 +64,41 @@ public sealed class MailAssistantTests
 
         result.Nudged.Should().Be(0);
         kit.Channel.Sent.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Run_LeavesMailPending_WhenClassificationIsIncomplete()
+    {
+        using var kit = new MailTestKit();
+        await kit.AddAccountAsync();
+        kit.Gateway.Add(FakeMailGateway.InboxName, 1, "Angebot bis Freitag?", kit.Now.AddHours(-2));
+        kit.Llm.QueueResponse(new TextDeltaChunk("""{"importance":"high"}"""));
+        kit.QueueTriage("high", needsReply: true);
+
+        var first = await kit.Assistant.RunAsync(Ct);
+        var second = await kit.Assistant.RunAsync(Ct);
+
+        first.Triaged.Should().Be(0, "ohne needsReply ist die Antwort keine Einstufung");
+        second.Triaged.Should().Be(1, "der nächste Durchlauf versucht es erneut");
+    }
+
+    [Fact]
+    public async Task Run_IgnoresMirroredMail_OfDisabledAccount()
+    {
+        using var kit = new MailTestKit();
+        var account = await kit.AddAccountAsync();
+        kit.Gateway.Add(FakeMailGateway.InboxName, 1, "Vertrag prüfen", kit.Now.AddHours(-30));
+        kit.QueueTriage("high", needsReply: true);
+        kit.Options.NudgeAfterHours = 48;
+        await kit.Assistant.RunAsync(Ct);
+        (await kit.Mails.ListUnansweredAsync(importantOnly: true, Ct)).Should().ContainSingle();
+
+        await kit.Accounts.UpdateAsync(account.Id, null, null, null, enabled: false, kit.Now, Ct);
+        kit.Options.NudgeAfterHours = 24;
+        var result = await kit.Assistant.RunAsync(Ct);
+
+        result.Nudged.Should().Be(0, "ein deaktiviertes Postfach löst keine Hinweise mehr aus");
+        (await kit.Mails.ListUnansweredAsync(importantOnly: true, Ct)).Should().BeEmpty();
     }
 
     [Fact]

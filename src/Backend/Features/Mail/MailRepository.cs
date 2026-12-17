@@ -148,6 +148,10 @@ public sealed class MailRepository
         return count;
     }
 
+    // Deaktivierte oder entfernte Postfächer: ihre gespiegelten Mails ruhen (keine Einstufung, keine Hinweise).
+    private const string ActiveAccount =
+        "account_id IN (SELECT id FROM source_accounts WHERE user_id = @userId AND kind = 'imap' AND enabled = 1)";
+
     public async Task<IReadOnlyList<MailMessage>> ListPendingTriageAsync(int limit, CancellationToken ct)
     {
         using var conn = _db.OpenConnection();
@@ -155,6 +159,7 @@ public sealed class MailRepository
             $"""
             SELECT {Columns} FROM mail_messages
             WHERE user_id = @userId AND direction = 'in' AND triaged_at IS NULL
+              AND {ActiveAccount}
             ORDER BY received_at DESC LIMIT @limit;
             """,
             new { userId = _user.UserId, limit },
@@ -193,6 +198,7 @@ public sealed class MailRepository
             SELECT {Columns} FROM mail_messages
             WHERE user_id = @userId AND direction = 'in' AND needs_reply = 1
               AND replied_at IS NULL AND dismissed_at IS NULL
+              AND {ActiveAccount}
               AND (@importantOnly = 0 OR importance = 'high')
             ORDER BY received_at ASC;
             """,

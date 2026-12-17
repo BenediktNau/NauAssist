@@ -34,6 +34,7 @@ internal sealed class MailTestKit : IDisposable
     public MessageRepository Messages { get; }
     public UnansweredMailNudger Nudger { get; }
     public MailAssistant Assistant { get; }
+    public ChatTurnContext Turn { get; private set; } = new();
     public Func<DateTimeOffset> Clock => () => Now;
 
     public MailTestKit()
@@ -59,8 +60,14 @@ internal sealed class MailTestKit : IDisposable
     public void QueueTriage(string importance, bool needsReply) => Llm.QueueResponse(new TextDeltaChunk(
         $$"""{"importance":"{{importance}}","needsReply":{{(needsReply ? "true" : "false")}},"reason":"Test"}"""));
 
-    public Task UserSaysAsync(string text) => Messages.AddAsync(
-        new Message(0, ChatSessions.Default, MessageRole.User, text, null, false, Now), CancellationToken.None);
+    /// <summary>Beginnt einen neuen Chat-Zug: User-Nachricht speichern, Zug-Kontext wie der SendMessageHandler setzen.</summary>
+    public async Task UserSaysAsync(string text)
+    {
+        await Messages.AddAsync(
+            new Message(0, ChatSessions.Default, MessageRole.User, text, null, false, Now), CancellationToken.None);
+        Turn = new ChatTurnContext();
+        Turn.Begin(Now);
+    }
 
     public void Dispose() => Db.Dispose();
 

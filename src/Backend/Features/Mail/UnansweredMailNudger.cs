@@ -60,12 +60,12 @@ public sealed class UnansweredMailNudger
         var due = await _mails.ListDueNudgesAsync(now.AddHours(-_options.NudgeAfterHours), ct);
         if (due.Count == 0) return 0;
 
+        // Erst markieren, dann melden: lieber ein verlorener Hinweis als doppelte.
+        await _mails.MarkNudgedAsync(due.Select(m => m.Id).ToList(), now, ct);
+
         var body = BuildBody(due, now);
         var saved = await _messages.AddAsync(
             new Message(0, ChatSessions.Default, MessageRole.Assistant, body, null, false, now), ct);
-
-        // Erst markieren, dann senden: lieber ein verlorener Push als doppelte Hinweise.
-        await _mails.MarkNudgedAsync(due.Select(m => m.Id).ToList(), now, ct);
 
         _broker.Publish(_user.UserId, new ProactiveEvent(
             "chat_message", JsonSerializer.Serialize(new { messageId = saved.Id }, JsonOpts)));
