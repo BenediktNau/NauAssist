@@ -1,3 +1,4 @@
+import { describeApiError } from "@/lib/utils";
 export interface CalendarSettings {
   calendarId: string;
   workingHoursStart: string;
@@ -34,7 +35,7 @@ export async function updateCalendarSettings(
   });
   if (!res.ok) {
     const body = await res.json().catch(() => ({ error: "Unbekannter Fehler" }));
-    throw new Error(body.error ?? `PUT /api/settings/calendar failed: ${res.status}`);
+    throw new Error(describeApiError(body.error, `PUT /api/settings/calendar failed: ${res.status}`));
   }
 }
 

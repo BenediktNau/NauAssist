@@ -24,12 +24,12 @@ jobs:
         project: [frontend, sidecar]
     steps:
       - name: Checkout
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
       - name: Set up Node
-        uses: actions/setup-node@v7
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
-          node-version: 22
+          node-version: 26 # wie die Docker-Images (node:26-alpine)
 
       - name: npm audit (${{ matrix.project }})
         working-directory: src/${{ matrix.project }}
@@ -37,19 +37,44 @@ jobs:
         # den Build aber nicht ab.
         run: npm audit --audit-level=high
 
+  # ── NuGet: bekannte Schwachstellen (direkt + transitiv) ────────
+  nuget-audit:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - name: Set up .NET
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6
+        with:
+          dotnet-version: '11.0.x'
+
+      - name: dotnet list package --vulnerable
+        run: |
+          dotnet restore src/Backend/Backend.csproj
+          dotnet list src/Backend/Backend.csproj package --vulnerable --include-transitive | tee nuget-audit.txt
+          if grep -Eq '\b(High|Critical)\b' nuget-audit.txt; then
+            echo "::error::NuGet-Pakete mit High/Critical-Schwachstellen gefunden."
+            exit 1
+          fi
+
   # ── Trivy: Dependencies + Secrets + Dockerfile/IaC im ganzen Repo ──
-  # Report-only: Trivy bricht den Build nicht ab (Dependency-Alerting macht
-  # Dependabot). Der Bericht wird als Job-Summary und als herunterladbares
-  # Artifact abgelegt — ein nativer Security-Tab-Upload (SARIF/Code-Scanning)
-  # bräuchte bei privaten Repos GitHub Advanced Security.
+  # Zwei Läufe:
+  #  1. Gate: eingecheckte Secrets und behebbare HIGH/CRITICAL-Schwachstellen brechen
+  #     den Build ab.
+  #  2. Report: zusätzlich Misconfig-Funde (Dockerfile/Compose) — nur als Bericht, weil
+  #     dort bewusste Entscheidungen (z.B. Keycloak start-dev) dauerhaft anschlagen würden.
+  # Der Bericht wird als Job-Summary und als herunterladbares Artifact abgelegt — ein
+  # nativer Security-Tab-Upload (SARIF/Code-Scanning) bräuchte bei privaten Repos
+  # GitHub Advanced Security.
   trivy-fs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
-      - name: Trivy filesystem scan
-        uses: aquasecurity/trivy-action@v0.36.0
+      - name: Trivy Report (vuln + secret + misconfig, bricht nicht ab)
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
           scan-type: fs
           scan-ref: .
@@ -75,9 +100,20 @@ jobs:
             fi
           } >> "$GITHUB_STEP_SUMMARY"
 
+      - name: Trivy Gate (Secrets + behebbare HIGH/CRITICAL-Schwachstellen)
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          scan-type: fs
+          scan-ref: .
+          scanners: vuln,secret
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+          exit-code: '1'
+          format: table
+
       - name: Bericht als Artifact ablegen
         if: always()
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: trivy-report
           path: trivy-report.txt

@@ -2,6 +2,7 @@ using System.Text.Json;
 using Dapper;
 using NauAssist.Backend.Features.Infrastructure.Auth;
 using NauAssist.Backend.Features.Infrastructure.Persistence;
+using NauAssist.Backend.Features.Infrastructure.Security;
 
 namespace NauAssist.Backend.Features.AutonomousAgent.Sources;
 
@@ -11,11 +12,17 @@ public sealed class SourceAccountRepository
 
     private readonly AppDb _db;
     private readonly IUserContext _user;
+    private readonly ISecretProtector _secrets;
 
-    public SourceAccountRepository(AppDb db, IUserContext user)
+    /// <param name="secrets">
+    /// Verschlüsselung der Credentials (IMAP-Passwort etc.). In der App immer per DI gesetzt;
+    /// <c>null</c> (nur Unit-Tests) speichert unverschlüsselt.
+    /// </param>
+    public SourceAccountRepository(AppDb db, IUserContext user, ISecretProtector? secrets = null)
     {
         _db = db;
         _user = user;
+        _secrets = secrets ?? SecretProtector.None;
     }
 
     public async Task<SourceAccount> AddAsync(
@@ -38,7 +45,7 @@ public sealed class SourceAccountRepository
                 userId = _user.UserId,
                 kind,
                 displayName,
-                credentialsJson,
+                credentialsJson = _secrets.Protect(credentialsJson),
                 allowlistJson = JsonSerializer.Serialize(allowlist, JsonOpts),
                 now = now.ToString("O"),
             },
@@ -115,7 +122,7 @@ public sealed class SourceAccountRepository
                 id,
                 userId = _user.UserId,
                 displayName,
-                credentialsJson,
+                credentialsJson = credentialsJson is null ? null : _secrets.Protect(credentialsJson),
                 allowlistJson = allowlist is null ? null : JsonSerializer.Serialize(allowlist, JsonOpts),
                 enabled = enabled.HasValue ? (enabled.Value ? 1 : 0) : (int?)null,
                 now = now.ToString("O"),
@@ -134,7 +141,7 @@ public sealed class SourceAccountRepository
         return affected > 0;
     }
 
-    private static SourceAccount MapToDomain(AccountRow r)
+    private SourceAccount MapToDomain(AccountRow r)
     {
         var allowlist = string.IsNullOrEmpty(r.allowlist_json)
             ? Array.Empty<string>()
@@ -144,7 +151,7 @@ public sealed class SourceAccountRepository
             Id: r.id,
             Kind: r.kind,
             DisplayName: r.display_name,
-            CredentialsJson: r.credentials_json,
+            CredentialsJson: _secrets.Unprotect(r.credentials_json, fallback: "{}"),
             Allowlist: allowlist,
             Enabled: r.enabled != 0,
             CreatedAt: DateTimeOffset.Parse(r.created_at),

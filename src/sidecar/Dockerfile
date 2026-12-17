@@ -5,8 +5,9 @@ FROM node:26-alpine AS builder
 WORKDIR /build
 # better-sqlite3 kompiliert ein natives Modul → Build-Tools nötig.
 RUN apk add --no-cache python3 make g++
-COPY package.json package-lock.json* ./
-RUN npm install
+# npm ci: exakt die Versionen aus dem Lockfile (reproduzierbar, kein stilles Nachziehen).
+COPY package.json package-lock.json ./
+RUN npm ci
 COPY tsconfig.json ./
 COPY src ./src
 RUN npm run build && npm prune --omit=dev
@@ -20,9 +21,10 @@ RUN apk add --no-cache tini \
  && chown -R 10001:10001 /data
 
 WORKDIR /app
-COPY --from=builder --chown=10001:10001 /build/node_modules ./node_modules
-COPY --from=builder --chown=10001:10001 /build/dist         ./dist
-COPY --from=builder --chown=10001:10001 /build/package.json ./package.json
+# Code gehört root (nur lesbar für den Laufzeit-User); schreibbar ist allein /data.
+COPY --from=builder /build/node_modules ./node_modules
+COPY --from=builder /build/dist         ./dist
+COPY --from=builder /build/package.json ./package.json
 
 USER 10001:10001
 

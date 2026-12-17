@@ -1,26 +1,41 @@
+# Produktions-taugliche Defaults: keine eingebauten Secrets, Ports nur an localhost.
+# Für lokale Entwicklung mit Auth/Keycloak siehe docker-compose.dev.yml.
 services:
   nauassist:
     build: .
     image: ghcr.io/benediktnau/nauassist:latest
     ports:
-      - "8080:8080"
+      # Standard: nur localhost. Ohne Auth ist die API sonst für das ganze Netz offen.
+      # Hinter einem Reverse-Proxy (Coolify/Traefik) wird der Host-Port gar nicht gebraucht.
+      # Bewusst im LAN freigeben: NAUASSIST_BIND=0.0.0.0 (dann Auth aktivieren!).
+      - "${NAUASSIST_BIND:-127.0.0.1}:8080:8080"
     volumes:
       - nauassist-data:/app/data
     environment:
       - Time__Zone=Europe/Berlin
       # WhatsApp ist opt-in. Standard: aus → kein Feature, keine Endpoints, keine UI-Section.
+      # Mit WHATSAPP_ENABLED=true ist WHATSAPP_SHARED_SECRET Pflicht (sonst startet die App nicht).
       - AutonomousAgent__WhatsApp__Enabled=${WHATSAPP_ENABLED:-false}
       - AutonomousAgent__WhatsApp__SidecarBaseUrl=http://nauassist-wa:3000
       - AutonomousAgent__WhatsApp__SharedSecret=${WHATSAPP_SHARED_SECRET:-}
       # Keycloak-Auth ist opt-in (BFF). Standard: aus → Single-User wie bisher.
+      # Mit AUTH_ENABLED=true ist AUTH_CLIENT_SECRET Pflicht (kein eingebauter Default).
       - Auth__Enabled=${AUTH_ENABLED:-false}
       - Auth__Authority=${AUTH_AUTHORITY:-http://localhost:8081}
       - Auth__Realm=${AUTH_REALM:-nauassist}
       - Auth__ClientId=${AUTH_CLIENT_ID:-nauassist-web}
-      - Auth__ClientSecret=${AUTH_CLIENT_SECRET:-nauassist-dev-secret}
+      - Auth__ClientSecret=${AUTH_CLIENT_SECRET:-}
+      # Realm-Rolle für instanzweite Settings (LLM-Host, Google-OAuth-Client).
+      - Auth__AdminRole=${AUTH_ADMIN_ROLE:-nauassist-admin}
       # Backchannel übers Compose-Netz (kein TLS-Hairpin durch den Coolify-Proxy).
       - Auth__InternalUrl=${AUTH_INTERNAL_URL:-http://keycloak:8080}
-      - Auth__RequireHttpsMetadata=${AUTH_REQUIRE_HTTPS_METADATA:-false}
+      - Auth__RequireHttpsMetadata=${AUTH_REQUIRE_HTTPS_METADATA:-true}
+      # Session-Cookies nur über HTTPS. Nur für lokales HTTP auf false stellen.
+      - Auth__SecureCookies=${AUTH_SECURE_COOKIES:-true}
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
     restart: unless-stopped
 
   # Startet NUR mit aktivem Compose-Profil "whatsapp" (siehe .env / COMPOSE_PROFILES).
@@ -31,14 +46,20 @@ services:
     volumes:
       - nauassist-wa:/data
     environment:
+      # Pflicht: ohne Token verweigert der Sidecar den Start.
       - SIDECAR_TOKEN=${WHATSAPP_SHARED_SECRET:-}
       - PORT=3000
     expose:
       - "3000" # nur internes Compose-Netz, kein Host-Port
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
     restart: unless-stopped
 
   # Startet NUR mit aktivem Compose-Profil "auth" (siehe .env / COMPOSE_PROFILES).
-  # Lokal/personal: start-dev mit H2-Datei im Volume; Postgres-Hardening = Later.
+  # start-dev mit H2-Datei im Volume ist der Personal-/Kleinbetrieb-Modus; für harten
+  # Produktivbetrieb: `start` + Postgres (siehe docs/COOLIFY.md).
   # Coolify: dem Service eine eigene (Sub-)Domain zuweisen → KC_HOSTNAME setzen,
   # TLS terminiert am Proxy (KC_PROXY_HEADERS/KC_HTTP_ENABLED).
   keycloak:
@@ -46,22 +67,26 @@ services:
     profiles: ["auth"]
     command: start-dev --import-realm
     ports:
-      - "8081:8080" # Browser muss Keycloak direkt erreichen (Login-Redirect)
+      # Browser muss Keycloak erreichen (Login-Redirect). Standard: nur localhost —
+      # öffentlich läuft das über den Reverse-Proxy, nicht über diesen Host-Port.
+      - "${KEYCLOAK_BIND:-127.0.0.1}:8081:8080"
     volumes:
-      # Keep the bind mount for the realm import (with :z for SELinux)
-      - ./keycloak/realm-nauassist.json:/opt/keycloak/data/import/realm-nauassist.json:ro,z
-
+      # User/Realm-Änderungen überleben Redeploys.
+      - keycloak-data:/opt/keycloak/data
+      # Realm-Import (mit :z für SELinux). Der Standard-Realm enthält KEINE User.
+      - ${KEYCLOAK_REALM_FILE:-./keycloak/realm-nauassist.json}:/opt/keycloak/data/import/realm-nauassist.json:ro,z
     environment:
+      # Kein Default-Passwort: ohne KEYCLOAK_ADMIN_PASSWORD legt Keycloak keinen Admin an.
       - KC_BOOTSTRAP_ADMIN_USERNAME=${KEYCLOAK_ADMIN:-admin}
-      - KC_BOOTSTRAP_ADMIN_PASSWORD=${KEYCLOAK_ADMIN_PASSWORD:-admin}
+      - KC_BOOTSTRAP_ADMIN_PASSWORD=${KEYCLOAK_ADMIN_PASSWORD:-}
       - KC_HOSTNAME=${KC_HOSTNAME:-http://localhost:8081}
       - KC_PROXY_HEADERS=xforwarded
       - KC_HTTP_ENABLED=true
       # Platzhalter im Realm-Import (keycloak/realm-nauassist.json):
-      - NAUASSIST_OIDC_SECRET=${AUTH_CLIENT_SECRET:-nauassist-dev-secret}
+      - NAUASSIST_OIDC_SECRET=${AUTH_CLIENT_SECRET:-}
       - NAUASSIST_PUBLIC_URL=${AUTH_PUBLIC_URL:-http://localhost:8080}
-      - NAUASSIST_TEST_USER=${NAUASSIST_TEST_USER:-test}
-      - NAUASSIST_TEST_PASSWORD=${NAUASSIST_TEST_PASSWORD:-test}
+    security_opt:
+      - no-new-privileges:true
     restart: unless-stopped
 
 volumes:

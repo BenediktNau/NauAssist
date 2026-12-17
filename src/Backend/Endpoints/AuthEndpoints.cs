@@ -2,6 +2,8 @@ using System.Security.Claims;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Authentication.OpenIdConnect;
+using Microsoft.Extensions.Options;
+using NauAssist.Backend.Features.Infrastructure.Auth;
 
 namespace NauAssist.Backend.Endpoints;
 
@@ -21,8 +23,7 @@ public static class AuthEndpoints
         group.MapGet("/login", (HttpContext ctx) =>
         {
             var returnUrl = ctx.Request.Query["returnUrl"].FirstOrDefault() ?? "/";
-            // Open-Redirect-Guard: nur relative Pfade, keine protokoll-relativen URLs.
-            if (returnUrl.StartsWith("//") || !Uri.TryCreate(returnUrl, UriKind.Relative, out _))
+            if (!IsLocalUrl(returnUrl))
             {
                 returnUrl = "/";
             }
@@ -40,22 +41,39 @@ public static class AuthEndpoints
             });
         }).AllowAnonymous();
 
-        group.MapGet("/me", (ClaimsPrincipal user) =>
+        group.MapGet("/me", (ClaimsPrincipal user, IOptions<AuthOptions> auth) =>
         {
             if (user.Identity?.IsAuthenticated != true)
             {
-                return Results.Ok(new MeDto(false, null, null, null));
+                return Results.Ok(new MeDto(false, null, null, null, false));
             }
 
             return Results.Ok(new MeDto(
                 IsAuthenticated: true,
                 Sub: user.FindFirstValue("sub"),
                 Username: user.FindFirstValue("preferred_username"),
-                Email: user.FindFirstValue("email")));
+                Email: user.FindFirstValue("email"),
+                IsAdmin: AdminAccess.IsAdmin(user, auth.Value)));
         }).AllowAnonymous();
 
         return app;
     }
 
-    private sealed record MeDto(bool IsAuthenticated, string? Sub, string? Username, string? Email);
+    /// <summary>
+    /// Open-Redirect-Guard: nur Pfade auf der eigenen Origin. Lehnt absolute und
+    /// protokoll-relative URLs ab — auch die Varianten <c>/\host</c> und Steuerzeichen,
+    /// die Browser zu <c>//host</c> normalisieren.
+    /// </summary>
+    internal static bool IsLocalUrl(string? url)
+    {
+        if (string.IsNullOrEmpty(url) || url[0] != '/') return false;
+        if (url.Length > 1 && (url[1] == '/' || url[1] == '\\')) return false;
+        foreach (var c in url)
+        {
+            if (char.IsControl(c) || c == '\\') return false;
+        }
+        return true;
+    }
+
+    private sealed record MeDto(bool IsAuthenticated, string? Sub, string? Username, string? Email, bool IsAdmin);
 }

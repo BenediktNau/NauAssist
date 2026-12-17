@@ -85,7 +85,7 @@ passende freie Slots vorschlägt und sich per **Web-Push** auf dem Handy meldet.
 
 | Schicht | Technologie |
 |---|---|
-| Backend | .NET 10 Minimal API, Vertical Slice + Mediator-Handler, **Dapper auf SQLite** |
+| Backend | .NET 11 Minimal API, Vertical Slice + Mediator-Handler, **Dapper auf SQLite** |
 | Frontend | React 19, Vite, TypeScript, Tailwind CSS v4, TanStack Query |
 | WhatsApp-Sidecar | Node (Alpine), Fastify, [Baileys](https://github.com/WhiskeySockets/Baileys), eigene SQLite |
 | LLM | Ollama (Modell frei konfigurierbar) |
@@ -98,7 +98,7 @@ Browser (React-PWA, installierbar)
    │  HTTPS (Reverse-Proxy terminiert TLS)
    ▼
 ┌─────────────────────────────────────────────┐
-│ nauassist  (.NET 10, Port 8080)             │
+│ nauassist  (.NET 11, Port 8080)             │
 │  Minimal API + wwwroot (Frontend-Build)     │
 │  ├─ Chat-Agent (AgentRunner + Tools, SSE)   │
 │  ├─ AutonomousAgentScheduler (20-min-Tick)  │
@@ -139,11 +139,20 @@ docker compose up -d        # baut/zieht das Image, startet einen Container
 
 - App: http://localhost:8080 · Healthcheck: `/health`
 - Läuft als Non-Root (UID 10001).
+- 🔒 **Der Port ist standardmäßig nur an `127.0.0.1` gebunden.** Im Single-User-Modus
+  gibt es kein Login — wer den Port erreicht, hat vollen Zugriff auf Kalender, Mails und
+  Einstellungen. Für Zugriff aus dem LAN `NAUASSIST_BIND=0.0.0.0` setzen **und** Auth
+  aktivieren (siehe unten) oder einen Reverse-Proxy mit Zugriffsschutz davorschalten.
 - ⚠️ **Volume auf `/app/data` ist Pflicht.** Die SQLite-DB hält dort *alles*
   (Settings, User, Chats, Kalender-Config **und die auto-generierten
   VAPID-Push-Keys**). Ohne persistentes Volume sind nach jedem Redeploy die Daten
   weg und alle Push-Subscriptions tot. (Im `docker-compose.yml` bereits als Volume
   `nauassist-data` angelegt.)
+
+- 🔑 Unter `/app/data/keys` liegt der **Key-Ring**, mit dem Passwörter, Tokens und
+  API-Keys in der DB verschlüsselt werden (und Login-Sessions signiert). Geht er
+  verloren, müssen alle Zugangsdaten neu eingegeben werden — also **mitsichern**.
+  Optional getrennt von der DB ablegen: `Security__DataProtectionKeysPath=/pfad`.
 
 Statt selbst zu bauen, kannst du das vorgebaute Image nutzen:
 `ghcr.io/benediktnau/nauassist:latest`.
@@ -169,7 +178,8 @@ WHATSAPP_SHARED_SECRET=$(openssl rand -hex 24)   # Token Backend <-> Sidecar
 ```
 
 Das ist der eine Schalter: er startet den `nauassist-wa`-Container **und** schaltet
-Backend-Feature, Endpoints und UI-Section frei. Pairing per QR-Code unter
+Backend-Feature, Endpoints und UI-Section frei. Das Shared-Secret ist **Pflicht** — ohne
+es verweigern Backend und Sidecar den Start. Pairing per QR-Code unter
 Settings → WhatsApp, danach die Chat-Allowlist pflegen.
 
 > ⚠️ Baileys ist eine **inoffizielle** WhatsApp-Web-Anbindung (verstößt gegen die
@@ -182,6 +192,17 @@ Compose-Profil `auth` (BFF-Login, kein Token im Browser). Braucht **zwei
 öffentliche Domains** (App + Keycloak) und ein paar Variablen — die vollständige
 Anleitung steht in [`docs/COOLIFY.md`](docs/COOLIFY.md) und im
 [`docker-compose.yml`](docker-compose.yml).
+
+- Es gibt **keine eingebauten Secrets**: `AUTH_CLIENT_SECRET` und
+  `KEYCLOAK_ADMIN_PASSWORD` musst du selbst setzen (`openssl rand -hex 32`).
+- Der Realm-Import legt **keine User** an — User in der Keycloak-Admin-Konsole anlegen.
+- **Admin-Rolle:** Instanzweite Einstellungen (LLM-Host/-Modell, System-Prompt,
+  Google-OAuth-Client) darf nur ändern, wer die Realm-Rolle `nauassist-admin` hat
+  (Keycloak → Users → Role mapping; danach neu einloggen). Alles andere — Kalender,
+  Regeln, Persona, Pushover, Quellen, Chats — ist pro User getrennt.
+- Lokal ausprobieren (Dev-Zugangsdaten `admin/admin`, Testuser `test/test`,
+  **nie produktiv**):
+  `COMPOSE_PROFILES=auth docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d`
 
 ### Lokale Entwicklung
 
@@ -197,7 +218,9 @@ dotnet test src/Backend.Tests
 ```
 
 Der WhatsApp-Sidecar wird separat gestartet — siehe `src/sidecar/README.md`
-(leeres Token = Auth aus, nur lokal!).
+(ohne Token startet er nur mit `ALLOW_INSECURE_NO_AUTH=true` — nur lokal!).
+
+Voraussetzung: **.NET 11 SDK** und Node 26.
 
 ---
 
@@ -209,9 +232,11 @@ Vollständige Anleitung: [`docs/COOLIFY.md`](docs/COOLIFY.md). Kurz-Checkliste:
 - [ ] `/app/data` persistent (sonst Datenverlust + tote Push-Keys)
 - [ ] HTTPS aktiv (PWA + Push + Cookies)
 - [ ] Port 8080, Healthcheck `/health`
-- [ ] Secrets als echte Secrets, nicht plain Env
+- [ ] Secrets als echte Secrets, nicht plain Env — eigene, zufällige Werte
+- [ ] `/app/data/keys` (Key-Ring) im Backup
+- [ ] Ohne Auth: Port nicht öffentlich erreichbar
 - [ ] Auth (falls genutzt): zwei Domains, `NAUASSIST_PUBLIC_URL` == App-Domain,
-      `keycloak-data` persistent
+      `keycloak-data` persistent, Rolle `nauassist-admin` vergeben
 
 Releases entstehen über `v*`-Tags → GitHub Actions (`release.yml`) baut **App** und
 **Sidecar** und pusht sie nach GHCR (`:latest` nur bei `v*`-Tags).
@@ -220,7 +245,7 @@ Releases entstehen über `v*`-Tags → GitHub Actions (`release.yml`) baut **App
 
 ```
 src/
-├─ Backend/         .NET 10 API + Agenten (Vertical Slice unter Features/)
+├─ Backend/         .NET 11 API + Agenten (Vertical Slice unter Features/)
 ├─ Backend.Tests/   xUnit-Tests
 ├─ frontend/        React + Vite + Tailwind (PWA)
 └─ sidecar/         WhatsApp-Sidecar (Node + Fastify + Baileys)

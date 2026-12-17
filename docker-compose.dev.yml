@@ -1,0 +1,24 @@
+# NUR für lokale Entwicklung — niemals produktiv verwenden!
+# Liefert bequeme Dev-Zugangsdaten (Keycloak admin/admin, Testuser test/test mit
+# Admin-Rolle) und erlaubt Cookies über plain HTTP.
+#
+#   COMPOSE_PROFILES=auth docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d
+#
+# App: http://localhost:8080 · Keycloak: http://localhost:8081
+services:
+  nauassist:
+    environment:
+      - Auth__Enabled=true
+      - Auth__ClientSecret=local-dev-only-not-for-production
+      - Auth__RequireHttpsMetadata=false
+      - Auth__SecureCookies=false
+
+  keycloak:
+    volumes:
+      - ./keycloak/realm-nauassist.dev.json:/opt/keycloak/data/import/realm-nauassist.json:ro,z
+    environment:
+      - KC_BOOTSTRAP_ADMIN_USERNAME=admin
+      - KC_BOOTSTRAP_ADMIN_PASSWORD=admin
+      - NAUASSIST_OIDC_SECRET=local-dev-only-not-for-production
+      - NAUASSIST_TEST_USER=${NAUASSIST_TEST_USER:-test}
+      - NAUASSIST_TEST_PASSWORD=${NAUASSIST_TEST_PASSWORD:-test}
