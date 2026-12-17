@@ -112,7 +112,8 @@ public sealed partial class ImapMailGateway : IMailGateway
         string targetFolder,
         bool createTargetIfMissing,
         bool allowTrashTarget,
-        CancellationToken ct)
+        CancellationToken ct,
+        MailIdentity? expected = null)
     {
         using var client = await ConnectAsync(account, ct);
 
@@ -141,11 +142,22 @@ public sealed partial class ImapMailGateway : IMailGateway
         }
 
         await source.OpenAsync(FolderAccess.ReadWrite, ct);
+        if (expected is not null && source.UidValidity != expected.UidValidity)
+        {
+            throw new MailPolicyException(
+                $"Der Ordner '{source.FullName}' wurde seit dem Vorschlag neu aufgebaut — die Mail ist nicht mehr eindeutig. Bitte neu suchen.");
+        }
+
         var id = new UniqueId(uid);
         var summaries = await FetchSummariesAsync(source, [id], ct);
         if (summaries.Count == 0)
         {
             throw new ArgumentException($"Mail UID {uid} in '{source.FullName}' nicht gefunden.");
+        }
+        if (expected is not null && !string.Equals(summaries[0].MessageId, expected.MessageId, StringComparison.Ordinal))
+        {
+            throw new MailPolicyException(
+                $"Unter UID {uid} in '{source.FullName}' liegt inzwischen eine andere Mail. Bitte neu suchen.");
         }
 
         // MoveTo nutzt IMAP MOVE; ohne MOVE-Support kopiert MailKit und entfernt nur
@@ -284,15 +296,20 @@ public sealed partial class ImapMailGateway : IMailGateway
         };
 
         var items = await folder.FetchAsync(uids, request, ct);
+        var requested = uids.Select(u => u.Id).ToHashSet();
         var result = new List<MailSummary>(items.Count);
         foreach (var item in items)
         {
+            // Der Server darf ungefragt Daten anderer Mails mitschicken — nur die angefragten zählen.
+            if (!requested.Contains(item.UniqueId.Id)) continue;
+
             var envelope = item.Envelope;
             if (envelope is null) continue;
 
             var from = envelope.From.Mailboxes.FirstOrDefault();
             var flags = item.Flags ?? MessageFlags.None;
-            var date = envelope.Date ?? item.InternalDate ?? DateTimeOffset.MinValue;
+            // Eingangszeit des Servers, nicht der (vom Absender gesetzte) Date-Header.
+            var date = item.InternalDate ?? envelope.Date ?? DateTimeOffset.MinValue;
 
             result.Add(new MailSummary(
                 Folder: folder.FullName,

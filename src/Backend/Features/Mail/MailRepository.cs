@@ -123,11 +123,17 @@ public sealed class MailRepository
         return count;
     }
 
+    // Deaktivierte oder entfernte Postfächer: ihre gespiegelten Mails ruhen (keine Einstufung, keine Hinweise).
+    private static IQueryable<MailMessageRow> ActiveAccountsOnly(
+        NauAssistDbContext db, IQueryable<MailMessageRow> mails, string userId) =>
+        mails.Where(m => db.SourceAccounts.Any(a =>
+            a.Id == m.AccountId && a.UserId == userId && a.Kind == "imap" && a.Enabled));
+
     public async Task<IReadOnlyList<MailMessage>> ListPendingTriageAsync(int limit, CancellationToken ct)
     {
         await using var db = _db.CreateContext();
         var userId = _user.UserId;
-        var rows = await db.MailMessages.AsNoTracking()
+        var rows = await ActiveAccountsOnly(db, db.MailMessages.AsNoTracking(), userId)
             .Where(m => m.UserId == userId && m.Direction == "in" && m.TriagedAt == null)
             .OrderByDescending(m => m.ReceivedAt)
             .Take(limit)
@@ -154,7 +160,7 @@ public sealed class MailRepository
     {
         await using var db = _db.CreateContext();
         var userId = _user.UserId;
-        var query = db.MailMessages.AsNoTracking()
+        var query = ActiveAccountsOnly(db, db.MailMessages.AsNoTracking(), userId)
             .Where(m => m.UserId == userId && m.Direction == "in" && m.NeedsReply
                 && m.RepliedAt == null && m.DismissedAt == null);
         if (importantOnly) query = query.Where(m => m.Importance == "high");

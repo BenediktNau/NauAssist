@@ -6,7 +6,8 @@ using NauAssist.Backend.Features.Infrastructure.Persistence;
 namespace NauAssist.Backend.Features.Mail;
 
 /// <summary>Eine zum Löschen vorgeschlagene Mail.</summary>
-public sealed record MailDeletionItem(long AccountId, string Folder, uint Uid, string Subject, string From);
+public sealed record MailDeletionItem(
+    long AccountId, string Folder, uint UidValidity, uint Uid, string? MessageId, string Subject, string From);
 
 public sealed record MailDeletionRequest(
     long Id,
@@ -71,18 +72,6 @@ public sealed class MailDeletionRepository
             .ExecuteUpdateAsync(s => s
                 .SetProperty(x => x.Status, "executed")
                 .SetProperty(x => x.ExecutedAt, (DateTimeOffset?)now), ct);
-    }
-
-    /// <summary>Zeitpunkt der jüngsten Chat-Nachricht des Users — Grundlage der Lösch-Freigabe.</summary>
-    public async Task<DateTimeOffset?> GetLatestUserMessageAtAsync(CancellationToken ct)
-    {
-        await using var db = _db.CreateContext();
-        var userId = _user.UserId;
-        var row = await db.Messages.AsNoTracking()
-            .Where(m => m.UserId == userId && m.Role == "user")
-            .OrderByDescending(m => m.Id)
-            .FirstOrDefaultAsync(ct);
-        return row?.CreatedAt;
     }
 
     public async Task LogTrashedAsync(

@@ -21,7 +21,9 @@ public interface IMailGateway
 
     /// <summary>
     /// Verschiebt eine Mail. Ist der Zielordner der Papierkorb und <paramref name="allowTrashTarget"/>
-    /// false, wirft die Methode <see cref="MailPolicyException"/>.
+    /// false, wirft die Methode <see cref="MailPolicyException"/>. Ist <paramref name="expected"/>
+    /// gesetzt, wird nur verschoben, wenn unter der UID noch genau diese Mail liegt — sonst
+    /// <see cref="MailPolicyException"/>.
     /// </summary>
     Task<MailMoveResult> MoveAsync(
         SourceAccount account,
@@ -30,7 +32,8 @@ public interface IMailGateway
         string targetFolder,
         bool createTargetIfMissing,
         bool allowTrashTarget,
-        CancellationToken ct);
+        CancellationToken ct,
+        MailIdentity? expected = null);
 
     Task SetSeenAsync(SourceAccount account, string folder, uint uid, bool seen, CancellationToken ct);
 }

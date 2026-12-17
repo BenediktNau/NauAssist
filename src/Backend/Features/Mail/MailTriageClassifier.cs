@@ -49,10 +49,17 @@ public sealed class MailTriageClassifier
         {
             using var doc = JsonDocument.Parse(raw.Substring(start, end - start + 1));
             var root = doc.RootElement;
-            var importance = root.TryGetProperty("importance", out var imp) && imp.ValueKind == JsonValueKind.String
-                ? MailImportanceExtensions.ParseWire(imp.GetString())
-                : MailImportance.Normal;
-            var needsReply = root.TryGetProperty("needsReply", out var nr) && nr.ValueKind == JsonValueKind.True;
+            // Unvollständige Antworten nicht als Einstufung werten — sonst gilt die Mail als erledigt.
+            if (root.ValueKind != JsonValueKind.Object
+                || !root.TryGetProperty("importance", out var imp) || imp.ValueKind != JsonValueKind.String
+                || !root.TryGetProperty("needsReply", out var nr)
+                || nr.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
+            {
+                _logger.LogWarning("MailTriage: unvollständige Antwort für Mail {Id}.", mail.Id);
+                return null;
+            }
+            var importance = MailImportanceExtensions.ParseWire(imp.GetString());
+            var needsReply = nr.ValueKind == JsonValueKind.True;
             var reason = root.TryGetProperty("reason", out var rs) && rs.ValueKind == JsonValueKind.String
                 ? rs.GetString() ?? ""
                 : "";

@@ -60,7 +60,7 @@ public sealed class MailAssistant
                 await _mails.SyncAsync(account.Id, MailDirection.Out, fetched.Sent, now, ct);
                 replies += await _mails.DetectRepliesAsync(account.Id, now, ct);
             }
-            catch (Exception ex) when (ex is not OperationCanceledException)
+            catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
             {
                 errors++;
                 _logger.LogWarning(ex, "Mail-Abgleich für Account {Id} ({Name}) fehlgeschlagen.", account.Id, account.DisplayName);
@@ -72,9 +72,10 @@ public sealed class MailAssistant
         var nudged = 0;
         try
         {
-            nudged = await _nudger.RunAsync(now, ct);
+            // Frische Uhrzeit: Abgleich und Einstufung können das Hinweis-Fenster überschritten haben.
+            nudged = await _nudger.RunAsync(_clock(), ct);
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
         {
             errors++;
             _logger.LogWarning(ex, "Mail-Hinweise konnten nicht verschickt werden.");
@@ -114,7 +115,7 @@ public sealed class MailAssistant
                 await _mails.SetTriageAsync(mail.Id, result.Importance, result.NeedsReply, result.Reason, now, ct);
                 triaged++;
             }
-            catch (Exception ex) when (ex is not OperationCanceledException)
+            catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
             {
                 _logger.LogWarning(ex, "Mail {Id} konnte nicht eingestuft werden.", mail.Id);
             }

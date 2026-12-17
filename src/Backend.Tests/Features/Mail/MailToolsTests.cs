@@ -18,7 +18,7 @@ public sealed class MailToolsTests
         new(kit.Accounts, kit.Gateway, kit.Deletions, kit.Clock);
 
     private static ExecuteMailDeletionTool Execute(MailTestKit kit) =>
-        new(kit.Accounts, kit.Gateway, kit.Deletions, kit.Mails, kit.Clock);
+        new(kit.Accounts, kit.Gateway, kit.Deletions, kit.Mails, kit.Turn, kit.Clock);
 
     private static RestoreMailTool Restore(MailTestKit kit) =>
         new(kit.Accounts, kit.Gateway, kit.Deletions, kit.Clock);
@@ -43,6 +43,52 @@ public sealed class MailToolsTests
         result.GetProperty("error").GetString().Should().Contain("Freigabe fehlt");
         kit.Gateway.Folders[FakeMailGateway.InboxName].Should().ContainSingle("ohne Freigabe wird nichts bewegt");
         kit.Gateway.Folders[FakeMailGateway.TrashName].Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Deletion_IsRefused_WhenOnlyAnotherTurnsMessageArrivedAfterTheProposal()
+    {
+        using var kit = new MailTestKit();
+        await kit.AddAccountAsync();
+        kit.Gateway.Add(FakeMailGateway.InboxName, 5, "Alte Werbung", kit.Now.AddDays(-3));
+        await kit.UserSaysAsync("Räum mal mein Postfach auf");
+        var proposingTurn = Execute(kit);
+
+        kit.Now = kit.Now.AddSeconds(5);
+        var proposal = await Call(Propose(kit), new { mails = new[] { new { folder = "inbox", uid = 5 } } });
+
+        // Parallel trifft eine weitere Nachricht ein (anderer Request) — der vorschlagende Zug läuft noch.
+        kit.Now = kit.Now.AddSeconds(5);
+        await kit.UserSaysAsync("Wie wird das Wetter?");
+        var result = await Call(proposingTurn, new { request_id = proposal.GetProperty("request_id").GetInt64() });
+
+        result.GetProperty("ok").GetBoolean().Should().BeFalse("eine fremde Nachricht gibt den eigenen Vorschlag nicht frei");
+        result.GetProperty("error").GetString().Should().Contain("Freigabe fehlt");
+        kit.Gateway.Folders[FakeMailGateway.TrashName].Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Deletion_SkipsMail_WhenAnotherMailNowHasTheProposedUid()
+    {
+        using var kit = new MailTestKit();
+        await kit.AddAccountAsync();
+        kit.Gateway.Add(FakeMailGateway.InboxName, 5, "Alte Werbung", kit.Now.AddDays(-3), messageId: "alt@example.org");
+        await kit.UserSaysAsync("Räum mal auf");
+        kit.Now = kit.Now.AddSeconds(5);
+        var proposal = await Call(Propose(kit), new { mails = new[] { new { folder = "inbox", uid = 5 } } });
+
+        // Postfach wurde neu aufgebaut: dieselbe UID zeigt jetzt auf eine andere Mail.
+        kit.Gateway.Folders[FakeMailGateway.InboxName].Clear();
+        kit.Gateway.Add(FakeMailGateway.InboxName, 5, "Vertrag vom Chef", kit.Now, messageId: "wichtig@example.org");
+
+        kit.Now = kit.Now.AddMinutes(1);
+        await kit.UserSaysAsync("Ja, bitte löschen");
+        var result = await Call(Execute(kit), new { request_id = proposal.GetProperty("request_id").GetInt64() });
+
+        result.GetProperty("ok").GetBoolean().Should().BeFalse();
+        result.GetProperty("failed").GetArrayLength().Should().Be(1);
+        kit.Gateway.Folders[FakeMailGateway.TrashName].Should().BeEmpty();
+        kit.Gateway.Folders[FakeMailGateway.InboxName].Should().ContainSingle().Which.Subject.Should().Be("Vertrag vom Chef");
     }
 
     [Fact]

@@ -77,7 +77,7 @@ public sealed class FakeMailGateway : IMailGateway
 
     public Task<MailMoveResult> MoveAsync(
         SourceAccount account, string folder, uint uid, string targetFolder,
-        bool createTargetIfMissing, bool allowTrashTarget, CancellationToken ct)
+        bool createTargetIfMissing, bool allowTrashTarget, CancellationToken ct, MailIdentity? expected = null)
     {
         var source = Resolve(folder) ?? throw new ArgumentException($"Ordner '{folder}' nicht gefunden.");
         var target = Resolve(targetFolder);
@@ -94,6 +94,10 @@ public sealed class FakeMailGateway : IMailGateway
 
         var mail = Folders[source].FirstOrDefault(m => m.Uid == uid)
             ?? throw new ArgumentException($"Mail UID {uid} in '{source}' nicht gefunden.");
+        if (expected is not null && (mail.UidValidity != expected.UidValidity || mail.MessageId != expected.MessageId))
+        {
+            throw new MailPolicyException($"Unter UID {uid} in '{source}' liegt inzwischen eine andere Mail.");
+        }
         Folders[source].Remove(mail);
         Folders[target].Add(mail with { Folder = target, Uid = _nextUid++ });
         return Task.FromResult(new MailMoveResult(mail.MessageId, mail.Subject, mail.FromAddress, source, target));

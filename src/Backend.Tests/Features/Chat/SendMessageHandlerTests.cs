@@ -204,6 +204,7 @@ public sealed class SendMessageHandlerTests
             messages,
             runner,
             cutoff,
+            new ChatTurnContext(),
             clock: clock,
             logger: NullLogger<SendMessageHandler>.Instance);
     }
