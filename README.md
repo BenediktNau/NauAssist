@@ -65,6 +65,20 @@ passende freie Slots vorschlägt und sich per **Web-Push** auf dem Handy meldet.
 - **Antwort-Flow**: LLM-generierter Entwurf (mit Persona-Memory) — kopieren oder
   direkt über SMTP / WhatsApp zurücksenden.
 
+### 📬 Mail-Assistent (opt-in)
+- Spiegelt Posteingang und Gesendet der IMAP-Konten (letzte 14 Tage, nur Kopfdaten +
+  Textanfang) und stuft neue Mails per LLM ein: *wichtig?* *erwartet eine Antwort?*
+  Newsletter und Automails werden ohne LLM-Aufruf aussortiert.
+- **Proaktiver Hinweis**: Wichtige Mails, die nach 24 h noch unbeantwortet sind, meldet
+  der Assistent von sich aus (Chat-Nachricht + Push, nur zwischen 8 und 20 Uhr, einmal
+  pro Mail). Eine Antwort erkennt er am `\Answered`-Flag oder an der Mail in „Gesendet".
+- **Mail-Werkzeuge im Chat**: suchen, lesen, einsortieren/archivieren, Erinnerung abhaken.
+- **Löschen nur nach Freigabe, immer in den Papierkorb**: Der Agent legt einen
+  Lösch-Antrag an; ausgeführt wird er erst, nachdem du im Chat geantwortet hast — das
+  prüft der Code, nicht nur der Prompt. Endgültiges Löschen gibt es nicht; aus dem
+  Papierkorb stellt er Mails wieder in den Ursprungsordner zurück.
+- Aktivieren: `MAIL_ASSISTANT_ENABLED=true` in der `.env`.
+
 ### 📱 Oberfläche (React-PWA, installierbar)
 - Chat mit Kalender-Sidebar (Desktop), Kalender-Seite (Woche/Monat/Jahr,
   „What's next" für heute, Event-Popover), Empfehlungs-Seite, Settings

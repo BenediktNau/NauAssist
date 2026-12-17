@@ -10,6 +10,8 @@ services:
       - Time__Zone=Europe/Berlin
       # WhatsApp ist opt-in. Standard: aus → kein Feature, keine Endpoints, keine UI-Section.
       - AutonomousAgent__WhatsApp__Enabled=${WHATSAPP_ENABLED:-false}
+      # Mail-Assistent ist opt-in: Postfach-Abgleich, Hinweise auf Unbeantwortetes, Mail-Tools im Chat.
+      - AutonomousAgent__Mail__Enabled=${MAIL_ASSISTANT_ENABLED:-false}
       - AutonomousAgent__WhatsApp__SidecarBaseUrl=http://nauassist-wa:3000
       - AutonomousAgent__WhatsApp__SharedSecret=${WHATSAPP_SHARED_SECRET:-}
       # Keycloak-Auth ist opt-in (BFF). Standard: aus → Single-User wie bisher.

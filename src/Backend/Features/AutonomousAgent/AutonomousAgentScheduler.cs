@@ -5,6 +5,7 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using NauAssist.Backend.Features.Infrastructure.Audit;
 using NauAssist.Backend.Features.Infrastructure.Auth;
+using NauAssist.Backend.Features.Mail;
 
 namespace NauAssist.Backend.Features.AutonomousAgent;
 
@@ -189,6 +190,24 @@ public sealed class AutonomousAgentScheduler : BackgroundService
                 {
                     errorCount++;
                     _logger.LogWarning(ex, "Reasoner (User {UserId}) hat eine Exception geworfen — Signale dieses Ticks verloren.", userId);
+                }
+            }
+
+            // Mail-Assistent (opt-in): Postfach-Abgleich, Einstufung, Hinweise auf Unbeantwortetes.
+            if (sp.GetRequiredService<IOptions<MailOptions>>().Value.Enabled)
+            {
+                try
+                {
+                    var mail = await sp.GetRequiredService<MailAssistant>().RunAsync(ct);
+                    errorCount += mail.Errors;
+                    _logger.LogDebug(
+                        "Mail-Assistent (User {UserId}): {New} neu, {Triaged} eingestuft, {Replies} Antworten erkannt, {Nudged} Hinweise.",
+                        userId, mail.NewMails, mail.Triaged, mail.RepliesDetected, mail.Nudged);
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException)
+                {
+                    errorCount++;
+                    _logger.LogWarning(ex, "Mail-Assistent (User {UserId}) ist mit einer Exception abgebrochen.", userId);
                 }
             }
 
