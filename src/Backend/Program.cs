@@ -150,6 +150,7 @@ builder.Services.AddScoped<SuggestionRepository>();
 builder.Services.AddScoped<SourceAccountRepository>();
 builder.Services.AddScoped<SourceCursorRepository>();
 builder.Services.AddScoped<ImapClient>();
+builder.Services.AddScoped<IImapProbe>(sp => sp.GetRequiredService<ImapClient>());
 builder.Services.AddScoped<ISourceObserver, ImapObserver>();
 builder.Services.AddScoped<ISourceSender, SmtpSender>();
 
