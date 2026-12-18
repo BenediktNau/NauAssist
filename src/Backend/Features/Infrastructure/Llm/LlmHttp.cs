@@ -20,11 +20,6 @@ public static class LlmHttp
         return network.IsTrusted(url) ? TrustedClientName : GuardedClientName;
     }
 
-    /// <summary>Gleicher Host, unabhängig von Groß-/Kleinschreibung und abschließendem Schrägstrich.</summary>
-    public static bool SameHost(string? a, string? b) =>
-        a is not null && b is not null &&
-        string.Equals(a.Trim().TrimEnd('/'), b.Trim().TrimEnd('/'), StringComparison.OrdinalIgnoreCase);
-
     /// <summary>Obergrenze für die Antwort des Verbindungstests (<c>/api/tags</c>).</summary>
     public const int MaxTagsResponseBytes = 1024 * 1024;
 

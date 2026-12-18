@@ -10,6 +10,4 @@ public sealed record OllamaUserSettings(
     string? ApiKey,
     int NumCtx,
     double Temperature,
-    LlmProvider Provider = LlmProvider.Ollama,
-    // Host der globalen Vorgabe (Betreiber). Entfällt mit der Umstellung auf eigene Nutzerwerte.
-    string? OperatorHost = null);
+    LlmProvider Provider = LlmProvider.Ollama);

@@ -59,6 +59,8 @@ public sealed class LlmClientFactory : ILlmClientFactory
     private async Task<(ILlmClient Client, HttpClient Http, OpenAICompatibleLlmOptions Options)> BuildAsync(
         CancellationToken ct)
     {
+        if (!await _settings.IsLlmConfiguredAsync(ct)) throw new LlmNotConfiguredException();
+
         var s = await _settings.GetLlmAsync(ct);
         var ollamaUser = await _settings.GetOllamaAsync(ct);
 

@@ -103,6 +103,8 @@ public sealed class UpdateOllamaSettingsHandlerTests
         public OllamaUserSettings Current { get; private set; } =
             new("http://localhost:11434", null, 16384, 0.3);
 
+        public Task<bool> IsLlmConfiguredAsync(CancellationToken ct) => Task.FromResult(true);
+
         public Task<OllamaUserSettings> GetOllamaAsync(CancellationToken ct) =>
             Task.FromResult(Current);
 

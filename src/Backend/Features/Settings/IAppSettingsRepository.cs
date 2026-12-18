@@ -6,6 +6,11 @@ public interface IAppSettingsRepository
     Task SetLlmAsync(LlmSettings settings, CancellationToken ct);
 
     Task<OllamaUserSettings> GetOllamaAsync(CancellationToken ct);
+    /// <summary>
+    /// Hat der aktuelle Nutzer ein eigenes, vollständiges Sprachmodell eingerichtet? Ohne Auth
+    /// (Single-User) immer true. Es gibt keinen Rückgriff auf die Werte des Betreibers.
+    /// </summary>
+    Task<bool> IsLlmConfiguredAsync(CancellationToken ct);
     Task SetOllamaAsync(OllamaUserSettings settings, CancellationToken ct);
     /// <summary>Nur der vom aktuellen User selbst gespeicherte API-Key (nie der Betreiber-Key).</summary>
     Task<string?> GetOwnOllamaApiKeyAsync(CancellationToken ct);

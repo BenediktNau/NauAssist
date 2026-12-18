@@ -126,6 +126,16 @@ public sealed class LlmClientFactoryTests
         options.Temperature.Should().Be(0.3);
     }
 
+    [Fact]
+    public async Task NichtEingerichtet_WirftLlmNotConfigured()
+    {
+        var factory = NewFactory(new LlmSettings("gemma4:26b"), configured: false);
+
+        var act = () => factory.CreateAsync(CancellationToken.None);
+
+        await act.Should().ThrowAsync<LlmNotConfiguredException>();
+    }
+
     private static LlmClientFactory NewFactory(
         LlmSettings settings,
         string? ollamaApiKey = null,
@@ -134,6 +144,7 @@ public sealed class LlmClientFactoryTests
         string host = "http://localhost:11434",
         string trustedHost = "localhost",
         LlmProvider provider = LlmProvider.Ollama,
+        bool configured = true,
         bool authEnabled = false)
     {
         var ollama = Options.Create(new OllamaOptions
@@ -146,7 +157,7 @@ public sealed class LlmClientFactoryTests
 
         var repo = new FakeSettingsRepo(
             settings,
-            new OllamaUserSettings(host, ollamaApiKey, 16384, 0.3, provider));
+            new OllamaUserSettings(host, ollamaApiKey, 16384, 0.3, provider), configured);
         var loggerFactory = NullLoggerFactory.Instance;
 
         return new LlmClientFactory(httpFactory ?? new TestHttpClientFactory(), repo, ollama,
@@ -158,10 +169,13 @@ public sealed class LlmClientFactoryTests
     {
         private LlmSettings _settings;
         private readonly OllamaUserSettings _ollama;
-        public FakeSettingsRepo(LlmSettings s, OllamaUserSettings ollama)
+        private readonly bool _configured;
+        public Task<bool> IsLlmConfiguredAsync(CancellationToken ct) => Task.FromResult(_configured);
+        public FakeSettingsRepo(LlmSettings s, OllamaUserSettings ollama, bool configured)
         {
             _settings = s;
             _ollama = ollama;
+            _configured = configured;
         }
 
         public Task<LlmSettings> GetLlmAsync(CancellationToken ct) => Task.FromResult(_settings);
