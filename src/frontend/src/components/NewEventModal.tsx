@@ -166,7 +166,7 @@ export function NewEventModal({ open, onClose, onCreated }: NewEventModalProps) 
 
   const content = (
     <div
-      className="fixed inset-0 z-[90] flex items-center justify-center bg-black/60 p-4"
+      className="fixed inset-0 z-[90] flex items-center justify-center bg-black/50 p-4 backdrop-blur-md motion-safe:animate-nau-mech-fade"
       onMouseDown={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
@@ -174,7 +174,7 @@ export function NewEventModal({ open, onClose, onCreated }: NewEventModalProps) 
       <div
         role="dialog"
         aria-modal="true"
-        className="flex max-h-[90vh] w-full max-w-[520px] flex-col border border-nau-line-strong bg-nau-bg shadow-[0_8px_32px_rgba(0,0,0,0.6)] animate-nau-mech-open"
+        className="flex max-h-[90vh] w-full max-w-[520px] flex-col nau-glass overflow-hidden rounded-2xl shadow-[0_16px_48px_rgba(0,0,0,0.55)] animate-nau-mech-open"
       >
         <header className="flex items-center justify-between border-b border-nau-line px-5 py-3">
           <span className="font-mono text-[11px] tracking-mono text-nau-accent">
@@ -183,7 +183,7 @@ export function NewEventModal({ open, onClose, onCreated }: NewEventModalProps) 
           <button
             type="button"
             onClick={onClose}
-            className="cursor-pointer border border-nau-line bg-transparent px-2.5 py-1 font-mono text-[10px] tracking-mono-wide text-nau-fg-dim hover:border-nau-accent hover:text-nau-accent"
+            className="cursor-pointer rounded-xl border border-nau-line bg-transparent px-2.5 py-1 font-mono text-[10px] tracking-mono-wide text-nau-fg-dim hover:border-nau-accent hover:text-nau-accent"
           >
             SCHLIESSEN
           </button>
@@ -204,7 +204,7 @@ export function NewEventModal({ open, onClose, onCreated }: NewEventModalProps) 
               onChange={(e) => setTitle(e.target.value)}
               placeholder="z.B. 1:1 mit Lina"
               required
-              className="w-full border border-nau-line bg-white/[0.02] px-3 py-2 font-sans text-base text-nau-fg placeholder:text-nau-fg-dim focus:border-nau-accent focus:outline-none"
+              className="w-full rounded-xl border border-nau-line bg-white/[0.02] px-3 py-2 font-sans text-base text-nau-fg placeholder:text-nau-fg-dim focus:border-nau-accent focus:outline-none"
             />
           </Field>
 
@@ -229,7 +229,7 @@ export function NewEventModal({ open, onClose, onCreated }: NewEventModalProps) 
                     // Ende mitziehen, wenn es vor dem neuen Start liegt
                     if (e.target.value > endDateValue) setEndDateValue(e.target.value);
                   }}
-                  className="w-full border border-nau-line bg-white/[0.02] px-3 py-2 font-mono text-sm text-nau-fg focus:border-nau-accent focus:outline-none"
+                  className="w-full rounded-xl border border-nau-line bg-white/[0.02] px-3 py-2 font-mono text-sm text-nau-fg focus:border-nau-accent focus:outline-none"
                 />
               </Field>
               <Field label="ENDE">
@@ -238,7 +238,7 @@ export function NewEventModal({ open, onClose, onCreated }: NewEventModalProps) 
                   value={endDateValue}
                   min={startDateValue}
                   onChange={(e) => setEndDateValue(e.target.value)}
-                  className="w-full border border-nau-line bg-white/[0.02] px-3 py-2 font-mono text-sm text-nau-fg focus:border-nau-accent focus:outline-none"
+                  className="w-full rounded-xl border border-nau-line bg-white/[0.02] px-3 py-2 font-mono text-sm text-nau-fg focus:border-nau-accent focus:outline-none"
                 />
               </Field>
             </div>
@@ -260,7 +260,7 @@ export function NewEventModal({ open, onClose, onCreated }: NewEventModalProps) 
                       }
                     }
                   }}
-                  className="w-full border border-nau-line bg-white/[0.02] px-3 py-2 font-mono text-sm text-nau-fg focus:border-nau-accent focus:outline-none"
+                  className="w-full rounded-xl border border-nau-line bg-white/[0.02] px-3 py-2 font-mono text-sm text-nau-fg focus:border-nau-accent focus:outline-none"
                 />
               </Field>
               <Field label="ENDE">
@@ -268,7 +268,7 @@ export function NewEventModal({ open, onClose, onCreated }: NewEventModalProps) 
                   type="datetime-local"
                   value={endValue}
                   onChange={(e) => setEndValue(e.target.value)}
-                  className="w-full border border-nau-line bg-white/[0.02] px-3 py-2 font-mono text-sm text-nau-fg focus:border-nau-accent focus:outline-none"
+                  className="w-full rounded-xl border border-nau-line bg-white/[0.02] px-3 py-2 font-mono text-sm text-nau-fg focus:border-nau-accent focus:outline-none"
                 />
               </Field>
             </div>
@@ -280,7 +280,7 @@ export function NewEventModal({ open, onClose, onCreated }: NewEventModalProps) 
               value={location}
               onChange={(e) => setLocation(e.target.value)}
               placeholder="z.B. Büro, Zoom, Café"
-              className="w-full border border-nau-line bg-white/[0.02] px-3 py-2 font-sans text-base text-nau-fg placeholder:text-nau-fg-dim focus:border-nau-accent focus:outline-none"
+              className="w-full rounded-xl border border-nau-line bg-white/[0.02] px-3 py-2 font-sans text-base text-nau-fg placeholder:text-nau-fg-dim focus:border-nau-accent focus:outline-none"
             />
           </Field>
 
@@ -289,7 +289,7 @@ export function NewEventModal({ open, onClose, onCreated }: NewEventModalProps) 
               value={description}
               onChange={(e) => setDescription(e.target.value)}
               rows={3}
-              className="w-full resize-none border border-nau-line bg-white/[0.02] px-3 py-2 font-sans text-base text-nau-fg placeholder:text-nau-fg-dim focus:border-nau-accent focus:outline-none"
+              className="w-full resize-none rounded-xl border border-nau-line bg-white/[0.02] px-3 py-2 font-sans text-base text-nau-fg placeholder:text-nau-fg-dim focus:border-nau-accent focus:outline-none"
             />
           </Field>
 
@@ -304,7 +304,7 @@ export function NewEventModal({ open, onClose, onCreated }: NewEventModalProps) 
               type="button"
               onClick={onClose}
               disabled={submitting}
-              className="cursor-pointer border border-nau-line bg-transparent px-4 py-2 font-mono text-[11px] tracking-mono-wide text-nau-fg-dim hover:border-nau-accent hover:text-nau-accent disabled:cursor-not-allowed disabled:opacity-50"
+              className="cursor-pointer rounded-xl border border-nau-line bg-transparent px-4 py-2 font-mono text-[11px] tracking-mono-wide text-nau-fg-dim hover:border-nau-accent hover:text-nau-accent disabled:cursor-not-allowed disabled:opacity-50"
             >
               ABBRECHEN
             </button>

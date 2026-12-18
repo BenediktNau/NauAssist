@@ -85,7 +85,7 @@ export function EventPopover({ state, onClose, onMouseEnter, onMouseLeave }: Eve
       ref={ref}
       onMouseEnter={onMouseEnter}
       onMouseLeave={onMouseLeave}
-      className="pointer-events-auto fixed z-[80] border border-nau-line-strong bg-nau-bg p-4 shadow-[0_8px_32px_rgba(0,0,0,0.6)] animate-nau-mech-open will-change-transform"
+      className="pointer-events-auto fixed z-[80] nau-glass overflow-hidden rounded-2xl p-4 shadow-[0_16px_48px_rgba(0,0,0,0.55)] animate-nau-mech-open will-change-transform"
       style={{
         top: position?.top ?? state.anchor.top,
         left: position?.left ?? state.anchor.right + POPOVER_GAP,
@@ -123,7 +123,7 @@ export function EventPopover({ state, onClose, onMouseEnter, onMouseLeave }: Eve
           <button
             type="button"
             onClick={onClose}
-            className="mt-3 cursor-pointer border border-nau-line bg-transparent px-2.5 py-1 font-mono text-[10px] tracking-mono-wide text-nau-fg-dim"
+            className="mt-3 cursor-pointer rounded-xl border border-nau-line bg-transparent px-2.5 py-1 font-mono text-[10px] tracking-mono-wide text-nau-fg-dim"
           >
             SCHLIESSEN
           </button>

@@ -66,7 +66,7 @@ export function PushoverSection({ anchor }: PushoverSectionProps) {
   };
 
   const inputClass =
-    "w-full border border-nau-line bg-nau-bg px-3 py-2 font-mono text-sm text-nau-fg " +
+    "w-full rounded-xl border border-nau-line bg-nau-bg px-3 py-2 font-mono text-sm text-nau-fg " +
     "placeholder:text-nau-fg-dim focus:border-nau-accent focus:outline-none";
 
   return (
@@ -108,7 +108,7 @@ export function PushoverSection({ anchor }: PushoverSectionProps) {
           type="button"
           disabled={busy || token.trim().length === 0 || userKey.trim().length === 0}
           onClick={() => void save()}
-          className="cursor-pointer border border-nau-accent px-4 py-1.5 font-mono text-[11px] tracking-mono-wide text-nau-accent transition-colors hover:bg-nau-accent hover:text-nau-bg disabled:cursor-not-allowed disabled:opacity-40"
+          className="cursor-pointer rounded-xl border border-nau-accent px-4 py-1.5 font-mono text-[11px] tracking-mono-wide text-nau-accent transition-colors hover:bg-nau-accent hover:text-nau-bg disabled:cursor-not-allowed disabled:opacity-40"
         >
           SPEICHERN
         </button>
@@ -117,7 +117,7 @@ export function PushoverSection({ anchor }: PushoverSectionProps) {
             type="button"
             disabled={busy}
             onClick={() => void clear()}
-            className="cursor-pointer border border-nau-line px-4 py-1.5 font-mono text-[11px] tracking-mono-wide text-nau-fg-dim transition-colors hover:border-red-500/60 hover:text-red-400 disabled:opacity-40"
+            className="cursor-pointer rounded-xl border border-nau-line px-4 py-1.5 font-mono text-[11px] tracking-mono-wide text-nau-fg-dim transition-colors hover:border-red-500/60 hover:text-red-400 disabled:opacity-40"
           >
             ENTFERNEN
           </button>

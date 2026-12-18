@@ -1,4 +1,5 @@
 import { useState, type KeyboardEvent } from "react";
+import { ArrowUp } from "lucide-react";
 
 interface MessageInputProps {
   onSend: (text: string) => void;
@@ -7,14 +8,7 @@ interface MessageInputProps {
 
 // Quick-Buttons für deterministische No-AI-Slash-Commands. Jeder Eintrag
 // öffnet ein Modal im useChat-Dispatcher. /clear bleibt nur per Eingabe.
-const SLASH_HINTS = [
-  "/termin",
-  "/verschieben",
-  "/loeschen",
-  "/woche",
-  "/frei",
-  "/regeln",
-];
+const SLASH_HINTS = ["/termin", "/verschieben", "/loeschen", "/woche", "/frei", "/regeln"];
 
 export function MessageInput({ onSend, disabled }: MessageInputProps) {
   const [value, setValue] = useState("");
@@ -36,47 +30,50 @@ export function MessageInput({ onSend, disabled }: MessageInputProps) {
   const hasContent = value.trim().length > 0;
 
   return (
-    <div className="relative">
-      <div className="mb-2.5 flex flex-wrap gap-2">
+    <div>
+      {/* Mobil eine wischbare Zeile, ab lg umbrechend */}
+      <div className="nau-no-scrollbar -mx-1 mb-2.5 flex gap-1.5 overflow-x-auto px-1 lg:flex-wrap">
         {SLASH_HINTS.map((cmd) => (
           <button
             type="button"
             key={cmd}
             onClick={() => onSend(cmd)}
             disabled={disabled}
-            className="cursor-pointer border border-nau-line px-2.5 py-1 font-mono text-[10px] tracking-mono text-nau-fg-dim transition-colors hover:border-nau-accent hover:text-nau-accent disabled:cursor-not-allowed disabled:opacity-50"
+            className="shrink-0 cursor-pointer rounded-full border border-nau-line bg-white/[0.03] px-3 py-1.5 font-mono text-[11px] tracking-[0.06em] text-nau-fg-dim transition-colors hover:border-nau-accent hover:text-nau-accent disabled:cursor-not-allowed disabled:opacity-50"
           >
             {cmd}
           </button>
         ))}
       </div>
 
-      <div className="flex items-center gap-3 border border-nau-line bg-white/[0.02] px-4 py-2">
+      <div className="flex items-end gap-2.5 rounded-[26px] border border-nau-line bg-white/[0.04] py-1.5 pl-[18px] pr-1.5 transition-colors focus-within:border-nau-line-strong">
         <textarea
           value={value}
           onChange={(e) => setValue(e.target.value)}
           onKeyDown={onKeyDown}
           rows={1}
           disabled={disabled}
-          placeholder="Sag mir, was du heute planen willst…"
-          className="min-h-[28px] flex-1 resize-none bg-transparent py-1 font-sans text-base leading-snug text-nau-fg placeholder:text-nau-fg-dim focus:outline-none disabled:opacity-50"
+          aria-label="Nachricht"
+          placeholder="Sag mir, was du planen willst …"
+          className="min-h-[28px] flex-1 resize-none self-center rounded-none bg-transparent py-1 font-sans text-base leading-snug text-nau-fg placeholder:text-nau-fg-dim focus:outline-none disabled:opacity-50"
         />
         <button
           type="button"
           onClick={submit}
           disabled={disabled || !hasContent}
+          aria-label="Senden"
           className={[
-            "shrink-0 cursor-pointer border-none px-4 py-2 font-mono text-[11px] uppercase tracking-mono-wide transition-colors",
+            "inline-flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center rounded-full border-none transition-colors",
             hasContent && !disabled
               ? "bg-nau-accent text-nau-bg hover:bg-yellow-300"
-              : "bg-white/[0.06] text-nau-fg-dim",
+              : "bg-white/[0.07] text-nau-fg-dim",
             disabled ? "cursor-not-allowed opacity-50" : "",
           ].join(" ")}
         >
-          SENDEN →
+          <ArrowUp size={18} strokeWidth={2.2} />
         </button>
       </div>
-      <div className="mt-2 font-mono text-[10px] tracking-mono text-nau-fg-dim">
+      <div className="mt-2 hidden px-2 font-mono text-[10px] tracking-mono text-nau-fg-dim lg:block">
         ↵ SENDEN · ⇧↵ ZEILENUMBRUCH · / COMMANDS
       </div>
     </div>

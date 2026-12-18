@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { SlotInfo } from "@/api/types";
 import { useChat } from "@/hooks/useChat";
 import { ChatBubble } from "./ChatBubble";
@@ -57,10 +57,29 @@ export function ChatView({ onNavigate }: ChatViewProps) {
   } = useChat();
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const bottomRef = useRef<HTMLDivElement | null>(null);
+  const composerRef = useRef<HTMLDivElement | null>(null);
+  // Die Eingabe schwebt als Glas-Fläche über dem Verlauf. Der Scroller polstert
+  // unten um ihre gemessene Höhe (inkl. Abstand zur Tab-Leiste), damit die
+  // letzte Nachricht nicht dahinter hängen bleibt.
+  const [composerSpace, setComposerSpace] = useState(180);
+
+  useLayoutEffect(() => {
+    const el = composerRef.current;
+    const parent = el?.offsetParent as HTMLElement | null;
+    if (!el || !parent) return;
+    const measure = () => setComposerSpace(parent.clientHeight - el.offsetTop + 16);
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    ro.observe(parent);
+    return () => ro.disconnect();
+  }, [historyPending]);
 
   useEffect(() => {
+    // Leerer Verlauf: Begrüßung von oben zeigen statt ans Ende zu springen.
+    if (bubbles.length === 0) return;
     bottomRef.current?.scrollIntoView({ behavior: "smooth" });
-  }, [bubbles, toolStatus]);
+  }, [bubbles, toolStatus, composerSpace]);
 
   const onPickSlot = (slot: SlotInfo) => {
     send(`Ich nehme den Slot ${formatSlot(slot)}.`);
@@ -68,7 +87,7 @@ export function ChatView({ onNavigate }: ChatViewProps) {
 
   if (historyPending) {
     return (
-      <main className="flex h-full min-h-0 flex-col">
+      <main className="nau-page-scroll flex h-full min-h-0 flex-col">
         <PageLoader />
       </main>
     );
@@ -90,11 +109,15 @@ export function ChatView({ onNavigate }: ChatViewProps) {
 
   return (
     <>
-      <main className="h-full min-h-0 px-0 py-0 lg:px-10 lg:py-8">
+      <main className="h-full min-h-0 lg:px-10 lg:pb-7 lg:pt-[calc(var(--nau-header-h)+1.5rem)]">
         <div className="mx-auto flex h-full w-full max-w-[1480px] gap-6">
           {/* ── Chat card ───────────────────────────────────── */}
-          <section className="flex min-w-0 flex-1 flex-col bg-nau-bg-alt lg:rounded-[4px] lg:border lg:border-nau-line">
-            <div ref={scrollRef} className="flex-1 overflow-y-auto px-5 py-6 lg:px-8">
+          <section className="relative flex min-w-0 flex-1 flex-col overflow-hidden bg-nau-bg-alt lg:rounded-[20px] lg:border lg:border-white/[0.07]">
+            <div
+              ref={scrollRef}
+              className="flex-1 overflow-y-auto px-[18px] pt-[calc(var(--nau-header-h)+1.5rem)] lg:px-9 lg:pt-8"
+              style={{ paddingBottom: composerSpace }}
+            >
               {bubbles.length === 0 && (
                 <WelcomeBlock onPickPrompt={(text) => send(text)} />
               )}
@@ -112,14 +135,17 @@ export function ChatView({ onNavigate }: ChatViewProps) {
               )}
               {liveLabel && <ThinkingTerminal label={liveLabel} />}
               {error && (
-                <div className="mt-4 border border-nau-danger bg-white/[0.02] p-4 font-mono text-sm leading-relaxed text-nau-danger">
+                <div className="mt-4 rounded-xl border border-nau-danger bg-white/[0.02] p-4 font-mono text-sm leading-relaxed text-nau-danger">
                   [ ! ] {error}
                 </div>
               )}
               <div ref={bottomRef} />
             </div>
 
-            <div className="border-t border-nau-line px-5 py-4 lg:px-8">
+            <div
+              ref={composerRef}
+              className="nau-glass absolute inset-x-3 bottom-[calc(var(--nau-tabbar-space)+0.5rem)] rounded-[26px] p-2.5 shadow-[0_10px_36px_rgba(0,0,0,0.5)] lg:inset-x-5 lg:bottom-5 lg:p-3"
+            >
               <MessageInput onSend={send} disabled={sending} />
             </div>
           </section>
@@ -174,8 +200,8 @@ function WelcomeBlock({ onPickPrompt }: WelcomeBlockProps) {
   ];
 
   return (
-    <div className="flex flex-col justify-center py-14">
-      <div className="mb-10 flex items-center gap-3.5">
+    <div className="flex flex-col justify-center py-6 lg:py-10">
+      <div className="mb-6 flex items-center gap-3.5 lg:mb-10">
         <span className="font-mono text-[15px] font-bold text-nau-accent">01</span>
         <span className="h-px w-10 bg-nau-line" />
         <span className="font-mono text-[12px] tracking-mono-wide text-nau-fg-dim">
@@ -183,13 +209,13 @@ function WelcomeBlock({ onPickPrompt }: WelcomeBlockProps) {
         </span>
       </div>
 
-      <h1 className="m-0 mb-5 font-sans text-4xl font-normal leading-[1.05] tracking-tight text-nau-fg lg:text-6xl">
+      <h1 className="m-0 mb-5 font-sans text-[34px] font-normal leading-[1.05] tracking-tight text-nau-fg lg:text-6xl">
         Was steht heute
         <br />
         auf{" "}
         <span className="font-mono font-bold text-nau-accent">deinem Plan</span>?
       </h1>
-      <p className="m-0 mb-10 max-w-[560px] font-sans text-lg leading-relaxed text-nau-fg-dim">
+      <p className="m-0 mb-8 max-w-[560px] font-sans text-base lg:mb-10 lg:text-lg leading-relaxed text-nau-fg-dim">
         Ich lese deine Kalender, finde freie Slots, mache dir Vorschläge — und verschiebe
         Termine, bevor sie kollidieren.
       </p>
@@ -203,9 +229,9 @@ function WelcomeBlock({ onPickPrompt }: WelcomeBlockProps) {
             key={p.text}
             type="button"
             onClick={() => onPickPrompt(p.text)}
-            className="flex cursor-pointer items-center gap-4 border border-nau-line bg-white/[0.02] px-5 py-4 text-left font-sans text-base text-nau-fg transition-colors hover:border-nau-accent hover:bg-white/[0.04]"
+            className="flex cursor-pointer items-center gap-4 rounded-2xl border border-nau-line bg-white/[0.03] px-5 py-4 text-left font-sans text-base text-nau-fg transition-colors hover:border-nau-accent hover:bg-white/[0.04]"
           >
-            <span className="w-[88px] font-mono text-[11px] tracking-mono text-nau-accent">
+            <span className="w-[92px] shrink-0 font-mono text-[11px] tracking-mono text-nau-accent">
               {p.cmd}
             </span>
             <span className="flex-1">{p.text}</span>

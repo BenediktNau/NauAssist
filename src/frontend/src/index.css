@@ -25,7 +25,11 @@
     --border: 0 0% 100% / 0.1;
     --input: 0 0% 100% / 0.1;
     --ring: 49 96% 53%;
-    --radius: 0px;
+    --radius: 12px;
+    /* Höhe des schwebenden Headers bzw. Platz für die schwebende Tab-Leiste —
+       Scroll-Container polstern damit, sodass Inhalt UNTER dem Glas durchläuft. */
+    --nau-header-h: 3.5rem;
+    --nau-tabbar-space: calc(5.25rem + env(safe-area-inset-bottom));
   }
 }
 
@@ -36,6 +40,42 @@
   body {
     @apply bg-nau-bg text-nau-fg font-sans;
   }
+  /* Weiche Grundform: Utilities (rounded-*) überschreiben das pro Element. */
+  button,
+  input,
+  select,
+  textarea {
+    border-radius: 10px;
+  }
+  button {
+    transition-duration: 200ms;
+    transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  @media (min-width: 1024px) {
+    :root {
+      --nau-header-h: 4rem;
+      --nau-tabbar-space: 0px;
+    }
+  }
+}
+
+/* ─── Glas-Flächen (alles, was über dem Inhalt schwebt) ─────────── */
+.nau-glass {
+  background: rgba(18, 18, 19, 0.62);
+  -webkit-backdrop-filter: blur(22px) saturate(160%);
+  backdrop-filter: blur(22px) saturate(160%);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+}
+/* Polster für Seiten-Scroller unter Header / über der mobilen Tab-Leiste. */
+.nau-page-scroll {
+  padding-top: var(--nau-header-h);
+  padding-bottom: var(--nau-tabbar-space);
+}
+.nau-no-scrollbar {
+  scrollbar-width: none;
+}
+.nau-no-scrollbar::-webkit-scrollbar {
+  display: none;
 }
 
 html,
@@ -130,6 +170,7 @@ body,
 }
 ::-webkit-scrollbar-thumb {
   background: rgba(255, 255, 255, 0.1);
+  border-radius: 9999px;
 }
 ::-webkit-scrollbar-thumb:hover {
   background: rgba(255, 255, 255, 0.2);

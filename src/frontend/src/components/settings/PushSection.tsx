@@ -123,12 +123,12 @@ export function PushSection({ anchor }: PushSectionProps) {
       </div>
 
       {error && (
-        <div className="mb-4 border border-nau-danger bg-white/[0.02] px-4 py-3 font-mono text-[11px] tracking-mono text-nau-danger">
+        <div className="mb-4 rounded-xl border border-nau-danger bg-white/[0.02] px-4 py-3 font-mono text-[11px] tracking-mono text-nau-danger">
           // {error}
         </div>
       )}
       {info && (
-        <div className="mb-4 border border-nau-line bg-white/[0.02] px-4 py-3 font-mono text-[11px] tracking-mono text-nau-fg-dim">
+        <div className="mb-4 rounded-xl border border-nau-line bg-white/[0.02] px-4 py-3 font-mono text-[11px] tracking-mono text-nau-fg-dim">
           // {info}
         </div>
       )}
@@ -138,13 +138,13 @@ export function PushSection({ anchor }: PushSectionProps) {
       )}
 
       {status === "unsupported" && (
-        <div className="border border-dashed border-nau-line px-4 py-6 font-mono text-[11px] tracking-mono-wide text-nau-fg-dim">
+        <div className="rounded-xl border border-dashed border-nau-line px-4 py-6 font-mono text-[11px] tracking-mono-wide text-nau-fg-dim">
           // Dieser Browser unterstützt keine Web-Push-Notifications.
         </div>
       )}
 
       {status === "denied" && (
-        <div className="border border-dashed border-nau-danger px-4 py-6 font-mono text-[11px] tracking-mono text-nau-danger">
+        <div className="rounded-xl border border-dashed border-nau-danger px-4 py-6 font-mono text-[11px] tracking-mono text-nau-danger">
           // Benachrichtigungen sind im Browser geblockt. Site-Settings öffnen und freigeben.
         </div>
       )}
@@ -169,7 +169,7 @@ export function PushSection({ anchor }: PushSectionProps) {
             type="button"
             onClick={test}
             disabled={busy}
-            className="min-h-11 cursor-pointer border border-nau-line bg-transparent px-4 py-2.5 font-mono text-[11px] tracking-mono-wide text-nau-fg transition-colors hover:border-nau-accent hover:text-nau-accent disabled:opacity-40"
+            className="min-h-11 cursor-pointer rounded-xl border border-nau-line bg-transparent px-4 py-2.5 font-mono text-[11px] tracking-mono-wide text-nau-fg transition-colors hover:border-nau-accent hover:text-nau-accent disabled:opacity-40"
           >
             {busy ? "SENDE …" : "TEST-PUSH"}
           </button>
@@ -177,7 +177,7 @@ export function PushSection({ anchor }: PushSectionProps) {
             type="button"
             onClick={disable}
             disabled={busy}
-            className="min-h-11 cursor-pointer border border-nau-line bg-transparent px-4 py-2.5 font-mono text-[11px] tracking-mono-wide text-nau-fg-dim transition-colors hover:border-nau-danger hover:text-nau-danger disabled:opacity-40"
+            className="min-h-11 cursor-pointer rounded-xl border border-nau-line bg-transparent px-4 py-2.5 font-mono text-[11px] tracking-mono-wide text-nau-fg-dim transition-colors hover:border-nau-danger hover:text-nau-danger disabled:opacity-40"
           >
             DEAKTIVIEREN
           </button>

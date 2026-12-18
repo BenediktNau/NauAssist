@@ -89,23 +89,24 @@ export function SlotSuggestions({ slots, onPick, disabled }: SlotSuggestionsProp
               onClick={() => !disabled && onPick(slot)}
               disabled={disabled}
               className={[
-                "flex flex-col gap-1 px-3.5 py-3 text-left transition-colors",
+                "flex flex-col gap-1 rounded-[14px] px-4 py-3 text-left transition-colors",
                 primary
-                  ? "border border-nau-accent bg-nau-accent text-nau-bg hover:bg-yellow-300"
-                  : "border border-nau-line bg-transparent text-nau-fg hover:bg-white/[0.04]",
+                  ? "border border-nau-accent/45 bg-nau-accent/[0.07] text-nau-fg hover:bg-nau-accent/[0.12]"
+                  : "border border-nau-line bg-white/[0.03] text-nau-fg hover:bg-white/[0.06]",
                 disabled ? "cursor-not-allowed opacity-50" : "cursor-pointer",
               ].join(" ")}
             >
               <span
-                className="font-mono text-[10px] tracking-mono"
-                style={{ opacity: primary ? 0.7 : 0.6 }}
+                className={
+                  "font-mono text-[10px] tracking-mono " +
+                  (primary ? "text-nau-accent" : "text-nau-fg-dim")
+                }
               >
                 {formatDay(slot)}
               </span>
               <span className="font-sans text-sm font-semibold">{formatTimeRange(slot)}</span>
               <span
-                className="font-mono text-[9px] tracking-mono"
-                style={{ opacity: primary ? 0.7 : 0.5 }}
+                className="font-mono text-[9px] tracking-mono text-nau-fg-dim"
               >
                 {durationLabel(slot)}
                 {slot.note ? ` · ${slot.note}` : ""}
