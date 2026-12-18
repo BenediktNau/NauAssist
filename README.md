@@ -106,7 +106,7 @@ passende freie Slots vorschlägt und sich per **Web-Push** auf dem Handy meldet.
 | Backend | .NET 11 Minimal API, Vertical Slice + Mediator-Handler, **EF Core** (SQLite als Standard, PostgreSQL optional) |
 | Frontend | React 19, Vite, TypeScript, Tailwind CSS v4, TanStack Query |
 | WhatsApp-Sidecar | Node (Alpine), Fastify, [Baileys](https://github.com/WhiskeySockets/Baileys), eigene SQLite |
-| LLM | Ollama (Modell frei konfigurierbar) |
+| LLM | Pro Nutzer wählbar: Ollama, ChatGPT (OpenAI) oder Claude (Anthropic) – über die OpenAI-kompatible API |
 | Integrationen | Google Calendar API (OAuth), IMAP/SMTP, Web-Push (VAPID), Keycloak (OIDC) |
 
 ## Architektur
@@ -177,7 +177,7 @@ Statt selbst zu bauen, kannst du das vorgebaute Image nutzen:
 
 ### Ersteinrichtung (in den Settings, nach dem ersten Start)
 
-1. **Ollama** verbinden — Base-URL + Modell.
+1. **Sprachmodell** wählen — Ollama (Base-URL), ChatGPT oder Claude, jeweils mit eigenem Key, dann Modell.
 2. **Google-Kalender** — OAuth-Credentials hinterlegen und den Flow durchlaufen.
 3. **System-Prompt** optional anpassen (nur Persona — die Tool-Regeln stecken fest
    im Backend, `AgentOperatingRules`).
@@ -214,10 +214,17 @@ Anleitung steht in [`docs/COOLIFY.md`](docs/COOLIFY.md) und im
 - Es gibt **keine eingebauten Secrets**: `AUTH_CLIENT_SECRET` und
   `KEYCLOAK_ADMIN_PASSWORD` musst du selbst setzen (`openssl rand -hex 32`).
 - Der Realm-Import legt **keine User** an — User in der Keycloak-Admin-Konsole anlegen.
-- **Admin-Rolle:** Instanzweite Einstellungen (LLM-Host/-Modell, System-Prompt,
-  Google-OAuth-Client) darf nur ändern, wer die Realm-Rolle `nauassist-admin` hat
-  (Keycloak → Users → Role mapping; danach neu einloggen). Alles andere — Kalender,
-  Regeln, Persona, Pushover, Quellen, Chats — ist pro User getrennt.
+- **Sprachmodell pro User:** Jeder User richtet sein eigenes Modell ein (Ollama, ChatGPT
+  oder Claude mit eigenem Key). Es gibt **keinen Rückgriff** auf ein Modell oder einen Key
+  des Betreibers: ohne eigenes Modell ist der Chat gesperrt, Hintergrund-Jobs überspringen
+  den User. Kalender, Einstellungen usw. bleiben nutzbar.
+- **Vertrauenswürdige Hosts:** Vom User eingetragene Adressen laufen über einen SSRF-Schutz
+  (keine privaten IPs). Interne Server (z. B. dein Ollama im LAN) gibst du frei mit
+  `Network__TrustedHosts__0=ollama.lan` (weitere: `__1`, `__2`, …). Für ein Ollama auf
+  dieser Liste verlangt NauAssist einen API-Key, damit niemand es ohne Key mitbenutzt.
+- **Admin-Rolle:** Nur der Google-OAuth-Client ist instanzweit und braucht die Realm-Rolle
+  `nauassist-admin` (Keycloak → Users → Role mapping; danach neu einloggen). Alles andere —
+  Sprachmodell, Kalender, Regeln, Persona, Pushover, Quellen, Chats — ist pro User getrennt.
 - Lokal ausprobieren (Dev-Zugangsdaten `admin/admin`, Testuser `test/test`,
   **nie produktiv**):
   `COMPOSE_PROFILES=auth docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d`
