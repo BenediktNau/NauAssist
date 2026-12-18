@@ -12,6 +12,14 @@ public sealed class FakeSettingsRepo : IAppSettingsRepository
             "primary", new TimeOnly(9, 0), new TimeOnly(18, 0), 60, searchHorizon);
     }
 
+    public Task<CalendarProviderKind> GetCalendarProviderAsync(CancellationToken ct) => Task.FromResult(CalendarProviderKind.Google);
+
+    public Task SetCalendarProviderAsync(CalendarProviderKind kind, CancellationToken ct) => Task.CompletedTask;
+
+    public Task<CalDavSettings?> GetCalDavAsync(CancellationToken ct) => Task.FromResult<CalDavSettings?>(null);
+
+    public Task SetCalDavAsync(CalDavSettings settings, CancellationToken ct) => Task.CompletedTask;
+
     public Task<CalendarUserSettings> GetCalendarAsync(CancellationToken ct) =>
         Task.FromResult(_calendar);
     public Task SetCalendarAsync(CalendarUserSettings s, CancellationToken ct) =>

@@ -191,6 +191,14 @@ public sealed class LlmClientFactoryTests
         public Task SetOllamaAsync(OllamaUserSettings settings, CancellationToken ct) =>
             Task.CompletedTask;
 
+        public Task<CalendarProviderKind> GetCalendarProviderAsync(CancellationToken ct) => Task.FromResult(CalendarProviderKind.Google);
+
+        public Task SetCalendarProviderAsync(CalendarProviderKind kind, CancellationToken ct) => Task.CompletedTask;
+
+        public Task<CalDavSettings?> GetCalDavAsync(CancellationToken ct) => Task.FromResult<CalDavSettings?>(null);
+
+        public Task SetCalDavAsync(CalDavSettings settings, CancellationToken ct) => Task.CompletedTask;
+
         public Task<CalendarUserSettings> GetCalendarAsync(CancellationToken ct) =>
             throw new NotImplementedException();
         public Task SetCalendarAsync(CalendarUserSettings settings, CancellationToken ct) =>
