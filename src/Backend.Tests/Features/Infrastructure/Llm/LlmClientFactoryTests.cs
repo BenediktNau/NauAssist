@@ -1,6 +1,7 @@
 using AwesomeAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
+using NauAssist.Backend.Features.Infrastructure.Auth;
 using NauAssist.Backend.Features.Infrastructure.Llm;
 using NauAssist.Backend.Features.Infrastructure.Llm.Ollama;
 using NauAssist.Backend.Features.Settings;
@@ -68,10 +69,38 @@ public sealed class LlmClientFactoryTests
         options.SystemPrompt.Should().Be("from-options");
     }
 
+    [Fact]
+    public async Task Create_FremderHost_NutztGehaertetenClient()
+    {
+        var httpFactory = new TestHttpClientFactory();
+        var factory = NewFactory(new LlmSettings("gpt-5"), httpFactory: httpFactory,
+            host: "https://api.openai.com", operatorHost: "http://ollama.lan:11434", authEnabled: true);
+
+        await factory.CreateInternalForTestAsync();
+
+        httpFactory.RequestedNames.Should().Equal(LlmHttp.GuardedClientName);
+    }
+
+    [Fact]
+    public async Task Create_BetreiberHost_NutztVertrautenClient()
+    {
+        var httpFactory = new TestHttpClientFactory();
+        var factory = NewFactory(new LlmSettings("gemma4:26b"), httpFactory: httpFactory,
+            host: "http://ollama.lan:11434", operatorHost: "http://ollama.lan:11434", authEnabled: true);
+
+        await factory.CreateInternalForTestAsync();
+
+        httpFactory.RequestedNames.Should().Equal(LlmHttp.TrustedClientName);
+    }
+
     private static LlmClientFactory NewFactory(
         LlmSettings settings,
         string? ollamaApiKey = null,
-        string? optionsSystemPrompt = "sys")
+        string? optionsSystemPrompt = "sys",
+        TestHttpClientFactory? httpFactory = null,
+        string host = "http://localhost:11434",
+        string? operatorHost = "http://localhost:11434",
+        bool authEnabled = false)
     {
         var ollama = Options.Create(new OllamaOptions
         {
@@ -83,11 +112,11 @@ public sealed class LlmClientFactoryTests
 
         var repo = new FakeSettingsRepo(
             settings,
-            new OllamaUserSettings("http://localhost:11434", ollamaApiKey, 16384, 0.3));
-        var httpFactory = new TestHttpClientFactory();
+            new OllamaUserSettings(host, ollamaApiKey, 16384, 0.3, operatorHost));
         var loggerFactory = NullLoggerFactory.Instance;
 
-        return new LlmClientFactory(httpFactory, repo, ollama, loggerFactory);
+        return new LlmClientFactory(httpFactory ?? new TestHttpClientFactory(), repo, ollama,
+            Options.Create(new AuthOptions { Enabled = authEnabled }), loggerFactory);
     }
 
     private sealed class FakeSettingsRepo : IAppSettingsRepository
@@ -108,6 +137,8 @@ public sealed class LlmClientFactoryTests
 
         public Task<OllamaUserSettings> GetOllamaAsync(CancellationToken ct) =>
             Task.FromResult(_ollama);
+
+        public async Task<string?> GetOwnOllamaApiKeyAsync(CancellationToken ct) => (await GetOllamaAsync(ct)).ApiKey;
         public Task SetOllamaAsync(OllamaUserSettings settings, CancellationToken ct) =>
             Task.CompletedTask;
 
@@ -131,6 +162,11 @@ public sealed class LlmClientFactoryTests
 
     private sealed class TestHttpClientFactory : IHttpClientFactory
     {
-        public HttpClient CreateClient(string name) => new HttpClient();
+        public List<string> RequestedNames { get; } = [];
+        public HttpClient CreateClient(string name)
+        {
+            RequestedNames.Add(name);
+            return new HttpClient();
+        }
     }
 }

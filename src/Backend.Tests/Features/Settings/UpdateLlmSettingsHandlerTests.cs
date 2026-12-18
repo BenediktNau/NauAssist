@@ -93,6 +93,8 @@ public sealed class UpdateLlmSettingsHandlerTests
         public Task<OllamaUserSettings> GetOllamaAsync(CancellationToken ct) =>
             Task.FromResult(new OllamaUserSettings("http://localhost:11434", null, 16384, 0.3));
 
+        public async Task<string?> GetOwnOllamaApiKeyAsync(CancellationToken ct) => (await GetOllamaAsync(ct)).ApiKey;
+
         public Task SetOllamaAsync(OllamaUserSettings settings, CancellationToken ct) =>
             Task.CompletedTask;
 

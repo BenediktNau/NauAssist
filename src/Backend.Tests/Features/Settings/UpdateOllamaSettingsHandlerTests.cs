@@ -105,6 +105,8 @@ public sealed class UpdateOllamaSettingsHandlerTests
 
         public Task<OllamaUserSettings> GetOllamaAsync(CancellationToken ct) =>
             Task.FromResult(Current);
+
+        public async Task<string?> GetOwnOllamaApiKeyAsync(CancellationToken ct) => (await GetOllamaAsync(ct)).ApiKey;
         public Task SetOllamaAsync(OllamaUserSettings s, CancellationToken ct)
         {
             Current = s;

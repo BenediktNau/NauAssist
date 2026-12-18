@@ -2,7 +2,9 @@ using System.Text.Json;
 using Mediator;
 using Microsoft.Extensions.Logging;
 using NauAssist.Backend.Features.Infrastructure.Audit;
+using Microsoft.Extensions.Options;
 using NauAssist.Backend.Features.Infrastructure.Auth;
+using NauAssist.Backend.Features.Infrastructure.Llm;
 using NauAssist.Backend.Features.Infrastructure.Security;
 using NauAssist.Backend.Features.Settings;
 using NauAssist.Backend.Features.Settings.GetCalendarSettings;
@@ -68,7 +70,7 @@ public static class SettingsEndpoints
             logger.LogInformation("LLM-Settings aktualisiert: {Args}", auditArgs);
 
             return Results.Ok(new { ok = true });
-        }).RequireAdmin(); // instanzweit: Modell + System-Prompt gelten für alle User
+        }); // pro User: jeder wählt sein eigenes Modell/Prompt
 
         app.MapGet("/api/settings/ollama", async (IMediator mediator, CancellationToken ct) =>
         {
@@ -104,11 +106,13 @@ public static class SettingsEndpoints
                 ct);
 
             return Results.Ok(new { ok = true });
-        }).RequireAdmin(); // instanzweit: LLM-Host/-Key — sonst könnte ein User fremde Prompts umleiten
+        }); // pro User: eigener Host/Key; Betreiber-Key gilt nur für den Betreiber-Host
 
         app.MapPost("/api/settings/ollama/test", async (
             TestOllamaPayload payload,
             IHttpClientFactory httpFactory,
+            IAppSettingsRepository settings,
+            IOptions<AuthOptions> auth,
             ILogger<TestOllamaPayload> logger,
             CancellationToken ct) =>
         {
@@ -118,7 +122,10 @@ public static class SettingsEndpoints
                 return Results.Ok(new TestOllamaResult(false, null, "Host muss absolute http(s)-URL sein."));
             }
 
-            var http = httpFactory.CreateClient("Ollama");
+            // Wie im Chat: nur der Betreiber-Host darf ins interne Netz, sonst SSRF-Schutz.
+            var operatorHost = (await settings.GetOllamaAsync(ct)).OperatorHost;
+            var http = httpFactory.CreateClient(
+                LlmHttp.ClientNameFor(payload.Host, operatorHost, auth.Value.Enabled));
             http.Timeout = TimeSpan.FromSeconds(5);
             var req = new HttpRequestMessage(HttpMethod.Get,
                 new Uri(new Uri(payload.Host.TrimEnd('/') + "/"), "api/tags"));
@@ -130,19 +137,14 @@ public static class SettingsEndpoints
 
             try
             {
-                using var res = await http.SendAsync(req, ct);
+                // Nur Header abwarten, Body begrenzt lesen (Host ist vom User gewählt).
+                using var res = await http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, ct);
                 if (!res.IsSuccessStatusCode)
                 {
                     return Results.Ok(new TestOllamaResult(false, null, $"HTTP {(int)res.StatusCode}"));
                 }
 
-                using var stream = await res.Content.ReadAsStreamAsync(ct);
-                using var doc = await JsonDocument.ParseAsync(stream, cancellationToken: ct);
-                var models = doc.RootElement.TryGetProperty("models", out var arr) && arr.ValueKind == JsonValueKind.Array
-                    ? arr.EnumerateArray()
-                         .Select(m => m.TryGetProperty("name", out var n) ? n.GetString() : null)
-                         .Where(n => n is not null).Cast<string>().ToArray()
-                    : Array.Empty<string>();
+                var models = await LlmHttp.ReadModelNamesAsync(res.Content, LlmHttp.MaxTagsResponseBytes, ct);
 
                 return Results.Ok(new TestOllamaResult(true, models, null));
             }
@@ -151,7 +153,7 @@ public static class SettingsEndpoints
                 logger.LogWarning(ex, "Ollama-Verbindungstest gegen {Host} fehlgeschlagen.", uri.GetLeftPart(UriPartial.Authority));
                 return Results.Ok(new TestOllamaResult(false, null, SafeError.Describe(ex)));
             }
-        }).RequireAdmin(); // ruft eine frei wählbare (auch interne) URL ab ⇒ nur für Admins
+        }); // fremde Hosts laufen über den SSRF-gehärteten Client (LlmHttp)
 
         app.MapGet("/api/settings/calendar", async (IMediator mediator, CancellationToken ct) =>
         {

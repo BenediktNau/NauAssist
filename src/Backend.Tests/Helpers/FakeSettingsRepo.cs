@@ -22,6 +22,7 @@ public sealed class FakeSettingsRepo : IAppSettingsRepository
     public Task SetLlmAsync(LlmSettings s, CancellationToken ct) => Task.CompletedTask;
     public Task<OllamaUserSettings> GetOllamaAsync(CancellationToken ct) =>
         Task.FromResult(new OllamaUserSettings("http://localhost:11434", null, 16384, 0.3));
+    public async Task<string?> GetOwnOllamaApiKeyAsync(CancellationToken ct) => (await GetOllamaAsync(ct)).ApiKey;
     public Task SetOllamaAsync(OllamaUserSettings s, CancellationToken ct) => Task.CompletedTask;
     public Task<GoogleCredentials?> GetGoogleCredentialsAsync(CancellationToken ct) =>
         Task.FromResult<GoogleCredentials?>(null);

@@ -70,7 +70,7 @@ public sealed class SecurityHardeningTests : IClassFixture<TestAppFactory>
         res.EnsureSuccessStatusCode();
 
         using var db = _factory.Services.GetRequiredService<AppDb>().CreateContext();
-        var raw = db.AppSettings.Single(x => x.Key == "ollama.api_key").Value;
+        var raw = db.UserSettings.Single(x => x.Key == "ollama.api_key").Value;
         raw.Should().StartWith(SecretProtector.Prefix);
         raw.Should().NotContain("super-geheimer-key");
     }

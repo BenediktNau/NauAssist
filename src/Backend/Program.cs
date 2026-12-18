@@ -102,7 +102,10 @@ builder.Services.AddScoped<CalendarContextBuilder>();
 
 // LLM
 builder.Services.Configure<OllamaOptions>(builder.Configuration.GetSection("Ollama"));
-builder.Services.AddHttpClient("Ollama");
+builder.Services.AddHttpClient(LlmHttp.TrustedClientName);
+// LLM-Hosts, die ein User selbst eingetragen hat ⇒ SSRF-gehärtet (kein Zugriff ins interne Netz).
+builder.Services.AddHttpClient(LlmHttp.GuardedClientName)
+    .ConfigurePrimaryHttpMessageHandler(SsrfGuard.CreateGuardedHandler);
 builder.Services.AddScoped<IAppSettingsRepository, AppSettingsRepository>();
 builder.Services.AddScoped<ILlmClientFactory, LlmClientFactory>();
 builder.Services.AddScoped<ILlmClient>(sp =>

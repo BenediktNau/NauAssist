@@ -5,9 +5,8 @@ using Microsoft.Extensions.Options;
 namespace NauAssist.Backend.Features.Infrastructure.Auth;
 
 /// <summary>
-/// Admin-Prüfung für instanzweite Einstellungen (LLM-Host/-Key, System-Prompt,
-/// Google-OAuth-Client). Diese Werte wirken auf ALLE User — ein normaler User könnte sonst
-/// z.B. den LLM-Host auf einen eigenen Server umbiegen und fremde Prompts mitlesen.
+/// Admin-Prüfung für instanzweite Einstellungen (z.B. Google-OAuth-Client). Diese Werte wirken
+/// auf ALLE User. LLM-Einstellungen sind dagegen pro User und brauchen kein Admin-Recht.
 /// <list type="bullet">
 ///   <item>Auth aus (Single-User): jeder Request ist Admin.</item>
 ///   <item>Auth an: der User braucht die Keycloak-Realm-Rolle <see cref="AuthOptions.AdminRole"/>.</item>
