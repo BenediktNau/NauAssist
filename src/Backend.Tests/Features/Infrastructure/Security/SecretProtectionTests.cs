@@ -115,7 +115,7 @@ public sealed class SecretProtectionTests
 
         using (var db = temp.AppDb.CreateContext())
         {
-            db.AppSettings.Single(x => x.Key == "ollama.api_key").Value
+            db.UserSettings.Single(x => x.Key == "ollama.api_key").Value
                 .Should().StartWith(SecretProtector.Prefix);
             db.UserSettings.Single(x => x.Key == "push.pushover_token").Value
                 .Should().StartWith(SecretProtector.Prefix);
@@ -124,7 +124,7 @@ public sealed class SecretProtectionTests
             Encoding.UTF8.GetString(db.GoogleOAuth.Single().Value)
                 .Should().StartWith(SecretProtector.Prefix);
             // Nicht-geheime Settings bleiben unangetastet.
-            db.AppSettings.Single(x => x.Key == "ollama.host").Value.Should().Be("http://x");
+            db.UserSettings.Single(x => x.Key == "ollama.host").Value.Should().Be("http://x");
         }
 
         var settings = new AppSettingsRepository(temp.AppDb, user, protector);

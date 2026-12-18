@@ -100,9 +100,27 @@ public sealed class AppSettingsRepository : IAppSettingsRepository
         await db.SaveChangesAsync(ct);
     }
 
+    // --- Helfer: User-Wert mit Fallback auf die globale Vorgabe ---
+
+    /// <summary>
+    /// Liest <paramref name="keys"/> global (app_settings) und überlagert sie mit den Zeilen
+    /// des aktuellen Users (user_settings). <c>UserKeys</c> nennt die Keys, die der User selbst
+    /// gesetzt hat.
+    /// </summary>
+    private async Task<(Dictionary<string, string> Values, HashSet<string> UserKeys)> ReadWithUserOverrideAsync(
+        CancellationToken ct, params string[] keys)
+    {
+        var values = await ReadAsync(ct, keys);
+        var userRows = await ReadUserAsync(ct, keys);
+        foreach (var (key, value) in userRows) values[key] = value;
+        return (values, userRows.Keys.ToHashSet());
+    }
+
+    // LLM-/Ollama-Einstellungen sind user-scoped: Lesen = User-Wert, sonst globale Vorgabe
+    // des Betreibers; Schreiben nur in user_settings.
     public async Task<LlmSettings> GetLlmAsync(CancellationToken ct)
     {
-        var map = await ReadAsync(ct, KeyOllamaModel, KeyOllamaSystemPrompt);
+        var (map, _) = await ReadWithUserOverrideAsync(ct, KeyOllamaModel, KeyOllamaSystemPrompt);
 
         var model = map.GetValueOrDefault(KeyOllamaModel) ?? "gemma4:26b";
         var promptRaw = map.GetValueOrDefault(KeyOllamaSystemPrompt);
@@ -111,15 +129,21 @@ public sealed class AppSettingsRepository : IAppSettingsRepository
         return new LlmSettings(model, systemPrompt);
     }
 
-    public Task SetLlmAsync(LlmSettings settings, CancellationToken ct) => WriteAsync(ct,
+    public Task SetLlmAsync(LlmSettings settings, CancellationToken ct) => WriteUserAsync(ct,
         (KeyOllamaModel, settings.OllamaModel),
         (KeyOllamaSystemPrompt, settings.SystemPrompt ?? ""));
 
     public async Task<OllamaUserSettings> GetOllamaAsync(CancellationToken ct)
     {
-        var map = await ReadAsync(ct, KeyOllamaHost, KeyOllamaApiKey, KeyOllamaNumCtx, KeyOllamaTemperature);
+        var (map, userKeys) = await ReadWithUserOverrideAsync(
+            ct, KeyOllamaHost, KeyOllamaApiKey, KeyOllamaNumCtx, KeyOllamaTemperature);
 
-        var apiKeyRaw = _secrets.Unprotect(map.GetValueOrDefault(KeyOllamaApiKey, ""));
+        // Host und Key sind eine Einheit: Hat der User einen eigenen Host, gilt nur sein
+        // eigener Key – der Betreiber-Key darf nie an einen fremden Host gehen.
+        var apiKeyStored = userKeys.Contains(KeyOllamaHost) && !userKeys.Contains(KeyOllamaApiKey)
+            ? ""
+            : map.GetValueOrDefault(KeyOllamaApiKey, "");
+        var apiKeyRaw = _secrets.Unprotect(apiKeyStored);
         return new OllamaUserSettings(
             Host: map.GetValueOrDefault(KeyOllamaHost, "http://localhost:11434"),
             ApiKey: string.IsNullOrEmpty(apiKeyRaw) ? null : apiKeyRaw,
@@ -129,7 +153,7 @@ public sealed class AppSettingsRepository : IAppSettingsRepository
                 System.Globalization.CultureInfo.InvariantCulture));
     }
 
-    public Task SetOllamaAsync(OllamaUserSettings settings, CancellationToken ct) => WriteAsync(ct,
+    public Task SetOllamaAsync(OllamaUserSettings settings, CancellationToken ct) => WriteUserAsync(ct,
         (KeyOllamaHost, settings.Host),
         (KeyOllamaApiKey, _secrets.Protect(settings.ApiKey ?? "")),
         (KeyOllamaNumCtx, settings.NumCtx.ToString()),
@@ -141,17 +165,7 @@ public sealed class AppSettingsRepository : IAppSettingsRepository
     public async Task<CalendarUserSettings> GetCalendarAsync(CancellationToken ct)
     {
         string[] keys = [KeyCalendarId, KeyWorkingStart, KeyWorkingEnd, KeyDefaultDuration, KeySearchHorizon];
-        var map = await ReadAsync(ct, keys);
-
-        await using var db = _db.CreateContext();
-        var userId = _user.UserId;
-        var userRows = await db.UserSettings.AsNoTracking()
-            .Where(s => s.UserId == userId && keys.Contains(s.Key))
-            .ToListAsync(ct);
-        foreach (var row in userRows)
-        {
-            map[row.Key] = row.Value;
-        }
+        var (map, _) = await ReadWithUserOverrideAsync(ct, keys);
 
         return new CalendarUserSettings(
             CalendarId: map.GetValueOrDefault(KeyCalendarId, "primary"),
