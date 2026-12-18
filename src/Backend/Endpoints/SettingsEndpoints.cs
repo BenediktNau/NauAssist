@@ -137,19 +137,14 @@ public static class SettingsEndpoints
 
             try
             {
-                using var res = await http.SendAsync(req, ct);
+                // Nur Header abwarten, Body begrenzt lesen (Host ist vom User gewählt).
+                using var res = await http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, ct);
                 if (!res.IsSuccessStatusCode)
                 {
                     return Results.Ok(new TestOllamaResult(false, null, $"HTTP {(int)res.StatusCode}"));
                 }
 
-                using var stream = await res.Content.ReadAsStreamAsync(ct);
-                using var doc = await JsonDocument.ParseAsync(stream, cancellationToken: ct);
-                var models = doc.RootElement.TryGetProperty("models", out var arr) && arr.ValueKind == JsonValueKind.Array
-                    ? arr.EnumerateArray()
-                         .Select(m => m.TryGetProperty("name", out var n) ? n.GetString() : null)
-                         .Where(n => n is not null).Cast<string>().ToArray()
-                    : Array.Empty<string>();
+                var models = await LlmHttp.ReadModelNamesAsync(res.Content, LlmHttp.MaxTagsResponseBytes, ct);
 
                 return Results.Ok(new TestOllamaResult(true, models, null));
             }

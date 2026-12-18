@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using NauAssist.Backend.Features.Infrastructure.Auth;
+using NauAssist.Backend.Features.Infrastructure.Llm;
 using NauAssist.Backend.Features.Infrastructure.Persistence;
 using NauAssist.Backend.Features.Infrastructure.Security;
 
@@ -147,7 +148,7 @@ public sealed class AppSettingsRepository : IAppSettingsRepository
         var ownKey = _secrets.Unprotect(own.GetValueOrDefault(KeyOllamaApiKey, ""));
         var apiKey = !string.IsNullOrEmpty(ownKey)
             ? ownKey
-            : host == global.GetValueOrDefault(KeyOllamaHost)
+            : LlmHttp.SameHost(host, global.GetValueOrDefault(KeyOllamaHost))
                 ? _secrets.Unprotect(global.GetValueOrDefault(KeyOllamaApiKey, ""))
                 : "";
 

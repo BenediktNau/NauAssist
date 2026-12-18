@@ -182,6 +182,17 @@ public sealed class GlobalDataIsolationTests
     }
 
     [Fact]
+    public async Task OllamaApiKey_BetreiberHostMitSchraegstrich_BehaeltBetreiberKey()
+    {
+        using var temp = new TempSqliteDb();
+        await SetGlobalAsync(temp, ("ollama.host", "http://ollama.lan:11434"), ("ollama.api_key", "operator-key"));
+        var alice = new AppSettingsRepository(temp.AppDb, User("alice"));
+        await alice.SetOllamaAsync(new OllamaUserSettings("http://ollama.lan:11434/", null, 16384, 0.3), CancellationToken.None);
+
+        (await alice.GetOllamaAsync(CancellationToken.None)).ApiKey.Should().Be("operator-key");
+    }
+
+    [Fact]
     public async Task OllamaSettings_NennenDenBetreiberHost()
     {
         using var temp = new TempSqliteDb();

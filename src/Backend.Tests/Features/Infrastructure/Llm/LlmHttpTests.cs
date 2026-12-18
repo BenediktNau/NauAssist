@@ -21,6 +21,26 @@ public sealed class LlmHttpTests
     {
         LlmHttp.ClientNameFor(host, operatorHost, authEnabled).Should().Be(expected);
     }
+
+    [Fact]
+    public async Task ReadModelNames_LiestModellnamen()
+    {
+        using var content = new StringContent("""{"models":[{"name":"gemma4:26b"},{"name":"qwen3:8b"}]}""");
+
+        var names = await LlmHttp.ReadModelNamesAsync(content, maxBytes: 1024, CancellationToken.None);
+
+        names.Should().Equal("gemma4:26b", "qwen3:8b");
+    }
+
+    [Fact]
+    public async Task ReadModelNames_ZuGrosseAntwort_WirdAbgebrochen()
+    {
+        using var content = new StringContent("{\"models\":[{\"name\":\"" + new string('x', 5000) + "\"}]}");
+
+        var act = () => LlmHttp.ReadModelNamesAsync(content, maxBytes: 1024, CancellationToken.None);
+
+        await act.Should().ThrowAsync<InvalidDataException>();
+    }
 }
 
 public sealed class LlmHttpGuardedClientTests : IClassFixture<NauAssist.Backend.Tests.Helpers.TestAppFactory>
