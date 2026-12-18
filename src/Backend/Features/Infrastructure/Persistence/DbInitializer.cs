@@ -40,6 +40,12 @@ public sealed class DbInitializer
         }
 
         db.Database.Migrate();
+
+        if (_db.Provider == DbProvider.Sqlite)
+        {
+            EnableWriteAheadLog(db);
+        }
+
         HardenPermissions();
     }
 
@@ -136,6 +142,32 @@ public sealed class DbInitializer
         p.ParameterName = name;
         p.Value = value;
         cmd.Parameters.Add(p);
+    }
+
+    /// <summary>
+    /// WAL-Modus (bleibt in der Datei gespeichert). Im Standard-Journal blockiert jeder Leser das
+    /// Commit eines Schreibers; bei <c>INSERT … RETURNING</c> hat EF die neue ID dann schon gelesen,
+    /// das Commit scheitert mit SQLITE_BUSY und der Fehler geht verloren – die Zeile ist still weg.
+    /// Mit WAL blockieren Leser keine Schreiber mehr.
+    /// </summary>
+    private void EnableWriteAheadLog(NauAssistDbContext db)
+    {
+        var conn = db.Database.GetDbConnection();
+        db.Database.OpenConnection();
+        try
+        {
+            using var cmd = conn.CreateCommand();
+            cmd.CommandText = "PRAGMA journal_mode=WAL;";
+            var mode = cmd.ExecuteScalar() as string;
+            if (!string.Equals(mode, "wal", StringComparison.OrdinalIgnoreCase))
+            {
+                _logger.LogWarning("SQLite-WAL-Modus nicht aktiv (journal_mode={Mode}).", mode);
+            }
+        }
+        finally
+        {
+            db.Database.CloseConnection();
+        }
     }
 
     private void HardenPermissions()
