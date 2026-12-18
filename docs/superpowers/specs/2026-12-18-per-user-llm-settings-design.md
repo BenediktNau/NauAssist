@@ -22,6 +22,11 @@ Leitlinie: einfach, aber effektiv.
   die er braucht“): `RequireAdmin` entfällt für PUT `/api/settings/llm`, `/ollama` und
   `/ollama/test`; der „Nur für Admins“-Hinweis in der LLM-Sektion entfällt. Der Verbindungstest
   ruft nur die URL ab, die der User ohnehin als Host für seinen Chat setzen kann.
+- **SSRF-Schutz für User-Hosts** (Wunsch Benedikt): Chat und Verbindungstest nutzen für jeden
+  Host außer dem Betreiber-Host (globale Vorgabe) den gehärteten Client `LlmGuarded`
+  (`SsrfGuard.CreateGuardedHandler`, Prüfung beim Connect). Ohne Auth (Single-User) kein Filter.
+  Auswahl: `LlmHttp.ClientNameFor(host, operatorHost, authEnabled)`. Folge: Ein User kann kein
+  eigenes Ollama im LAN eintragen, nur öffentlich erreichbare Hosts.
   Admin-Rolle (`nauassist-admin`) bleibt für wirklich instanzweite Werte (Google-OAuth-App).
 - Modell, System-Prompt, num_ctx, Temperatur fallen einzeln zurück.
 - DTOs unverändert (Keys bleiben maskiert: `HasApiKey`).

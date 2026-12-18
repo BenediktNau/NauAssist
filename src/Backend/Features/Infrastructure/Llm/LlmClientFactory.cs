@@ -1,6 +1,7 @@
 using System.Net.Http.Headers;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
+using NauAssist.Backend.Features.Infrastructure.Auth;
 using NauAssist.Backend.Features.Infrastructure.Llm.Ollama;
 using NauAssist.Backend.Features.Settings;
 
@@ -16,14 +17,17 @@ public sealed class LlmClientFactory : ILlmClientFactory
     private readonly IHttpClientFactory _httpFactory;
     private readonly IAppSettingsRepository _settings;
     private readonly OllamaOptions _ollamaDefaults;
+    private readonly bool _authEnabled;
     private readonly ILoggerFactory _loggerFactory;
 
     public LlmClientFactory(
         IHttpClientFactory httpFactory,
         IAppSettingsRepository settings,
         IOptions<OllamaOptions> ollamaDefaults,
+        IOptions<AuthOptions> auth,
         ILoggerFactory loggerFactory)
     {
+        _authEnabled = auth.Value.Enabled;
         _httpFactory = httpFactory;
         _settings = settings;
         _ollamaDefaults = ollamaDefaults.Value;
@@ -55,7 +59,9 @@ public sealed class LlmClientFactory : ILlmClientFactory
         var s = await _settings.GetLlmAsync(ct);
         var ollamaUser = await _settings.GetOllamaAsync(ct);
 
-        var http = _httpFactory.CreateClient("Ollama");
+        // Vom User eingetragene Hosts laufen über den SSRF-gehärteten Client.
+        var http = _httpFactory.CreateClient(
+            LlmHttp.ClientNameFor(ollamaUser.Host, ollamaUser.OperatorHost, _authEnabled));
         http.BaseAddress = new Uri(ollamaUser.Host.TrimEnd('/') + "/v1/");
 
         if (!string.IsNullOrWhiteSpace(ollamaUser.ApiKey))

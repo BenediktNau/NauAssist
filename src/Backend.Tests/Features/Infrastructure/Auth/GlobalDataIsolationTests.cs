@@ -182,6 +182,17 @@ public sealed class GlobalDataIsolationTests
     }
 
     [Fact]
+    public async Task OllamaSettings_NennenDenBetreiberHost()
+    {
+        using var temp = new TempSqliteDb();
+        await SetGlobalAsync(temp, ("ollama.host", "http://ollama.lan:11434"));
+        var alice = new AppSettingsRepository(temp.AppDb, User("alice"));
+        await alice.SetOllamaAsync(new OllamaUserSettings("https://api.openai.com", null, 8192, 0.3), CancellationToken.None);
+
+        (await alice.GetOllamaAsync(CancellationToken.None)).OperatorHost.Should().Be("http://ollama.lan:11434");
+    }
+
+    [Fact]
     public async Task WhatsAppSession_GehoertNurDemErstenUser()
     {
         using var temp = new TempSqliteDb();

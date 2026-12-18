@@ -155,7 +155,8 @@ public sealed class AppSettingsRepository : IAppSettingsRepository
             Host: host,
             ApiKey: string.IsNullOrEmpty(apiKey) ? null : apiKey,
             NumCtx: int.Parse(Get(KeyOllamaNumCtx, "16384")),
-            Temperature: double.Parse(Get(KeyOllamaTemperature, "0.3"), System.Globalization.CultureInfo.InvariantCulture));
+            Temperature: double.Parse(Get(KeyOllamaTemperature, "0.3"), System.Globalization.CultureInfo.InvariantCulture),
+            OperatorHost: global.GetValueOrDefault(KeyOllamaHost, "http://localhost:11434"));
     }
 
     public async Task<string?> GetOwnOllamaApiKeyAsync(CancellationToken ct)
