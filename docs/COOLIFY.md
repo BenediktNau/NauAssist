@@ -9,6 +9,9 @@ Anleitung, worauf beim Deployment auf Coolify zu achten ist.
   ein Container.
 - **SQLite-DB unter `/app/data/nauassist.db`** hält **alles**: Settings, User, Chats,
   Kalender-Config **und die auto-generierten VAPID-Push-Keys**.
+- **Key-Ring unter `/app/data/keys`**: damit werden Geheimnisse in der DB (IMAP-Passwörter,
+  Google-Tokens, API-Keys) verschlüsselt und Login-Sessions signiert. Gehört ins Backup —
+  ohne ihn sind die verschlüsselten Werte nicht mehr lesbar.
 - Läuft als **Non-Root (UID 10001)**, hat einen **`/health`-Healthcheck**.
 - Keycloak (Auth) und WhatsApp-Sidecar sind **opt-in** über Compose-Profile + Env.
 
@@ -27,9 +30,15 @@ Nur die Haupt-App, ohne Auth/WhatsApp:
 | **HTTPS** | Coolify/Traefik TLS aktivieren — **Pflicht** für PWA-Installation + Web-Push + Secure-Cookies |
 | **Env** | `Time__Zone=Europe/Berlin` (Default ist schon gesetzt) |
 
-> Die App liest bereits `X-Forwarded-Proto/Host` (ForwardedHeaders) und setzt
-> Secure-Cookies `SameAsRequest` — hinter dem Coolify-Proxy funktioniert HTTPS damit
-> out-of-the-box.
+> Die App liest `X-Forwarded-For/Proto/Host`, aber nur von Proxys aus privaten Netzen
+> (Loopback, 10/8, 172.16/12, 192.168/16, fc00::/7 — der Coolify/Traefik-Proxy liegt im
+> Docker-Netz und passt damit). Abweichende Proxy-Netze per
+> `Security__TrustedProxyNetworks__0=203.0.113.0/24` usw. setzen. Session-Cookies sind
+> immer `Secure` — die App muss also über HTTPS erreichbar sein.
+>
+> **Ohne Auth gibt es kein Login.** Die Coolify-Domain ist dann für jeden offen, der die
+> URL kennt — entweder Auth aktivieren (Abschnitt 3) oder den Zugriff am Proxy absichern
+> (Basic-Auth/IP-Allowlist/VPN).
 
 ---
 
@@ -62,7 +71,12 @@ Auth__ClientId=nauassist-web
 Auth__ClientSecret=<secret>                    # als Coolify-Secret
 Auth__InternalUrl=http://keycloak:8080         # internes Compose-Netz (Backchannel, kein TLS-Hairpin)
 Auth__RequireHttpsMetadata=true
+Auth__AdminRole=nauassist-admin                # optional, das ist der Default
 ```
+
+> Bekannte Entwicklungs-Secrets (z. B. das frühere `nauassist-dev-secret`) lehnt die App
+> beim Start ab. Eigenes Secret erzeugen: `openssl rand -hex 32` — in Keycloak
+> (`NAUASSIST_OIDC_SECRET`) und in der App (`Auth__ClientSecret`) identisch.
 
 **Keycloak (eigene Domain `auth.example.com`, eigener Service):**
 
@@ -89,6 +103,13 @@ Fallstricke hier:
   statt H2. Das **`keycloak-data`-Volume muss persistent** sein, sonst sind nach
   Redeploy alle User weg.
 - Profil aktivieren: `COMPOSE_PROFILES=auth` (bzw. `auth,whatsapp`).
+- **Kein Default-Admin, keine Default-User:** `KEYCLOAK_ADMIN_PASSWORD` setzen, sonst
+  legt Keycloak keinen Admin an. Der Realm-Import enthält keine User — diese in der
+  Admin-Konsole anlegen.
+- **Admin-Rolle vergeben:** Wer LLM-Host/-Modell, System-Prompt oder den
+  Google-OAuth-Client ändern darf, braucht die Realm-Rolle `nauassist-admin`
+  (Users → *User* → Role mapping → Assign role). Danach einmal aus- und einloggen.
+  Bei einem bereits importierten Realm die Rolle zuerst unter *Realm roles* anlegen.
 
 ---
 
@@ -102,6 +123,8 @@ WHATSAPP_SHARED_SECRET=<secret>
 
 - Eigener Container, **nur intern** (`expose: 3000`, kein Host-Port) — nicht nach außen
   geben.
+- `WHATSAPP_SHARED_SECRET` ist **Pflicht**: ohne Token starten weder Sidecar noch (bei
+  `WHATSAPP_ENABLED=true`) die App.
 - Braucht **persistentes `/data`-Volume** (Baileys-Session), sonst QR-Login bei jedem
   Deploy neu.
 
@@ -128,11 +151,14 @@ davon ins Repo.
 
 ## Quick-Checkliste
 
-- [ ] `/app/data` persistent gemountet (sonst Datenverlust + tote Push-Keys)
+- [ ] `/app/data` persistent gemountet (sonst Datenverlust + tote Push-Keys) — inkl.
+      `/app/data/keys` im Backup
 - [ ] HTTPS/TLS aktiv (PWA + Push + Cookies)
 - [ ] Port 8080, Healthcheck `/health`
 - [ ] Auth: zwei Domains, `NAUASSIST_PUBLIC_URL` == App-Domain, `keycloak-data`
-      persistent, `RequireHttpsMetadata=true`
+      persistent, `RequireHttpsMetadata=true`, eigenes Client-Secret, Rolle
+      `nauassist-admin` vergeben
+- [ ] Ohne Auth: Zugriff am Proxy absichern
 - [ ] Profile via `COMPOSE_PROFILES`
 - [ ] Secrets als Coolify-Secrets
 - [ ] Build-Ressourcen ausreichend (oder Prebuilt-Image)

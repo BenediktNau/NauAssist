@@ -1,5 +1,5 @@
 using System.Text.Json;
-using Dapper;
+using Microsoft.EntityFrameworkCore;
 using NauAssist.Backend.Features.Infrastructure.Auth;
 using NauAssist.Backend.Features.Infrastructure.Persistence;
 
@@ -7,6 +7,8 @@ namespace NauAssist.Backend.Features.AutonomousAgent;
 
 public sealed class SuggestionRepository
 {
+    private const string Pending = "pending";
+
     private static readonly JsonSerializerOptions JsonOpts = new()
     {
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
@@ -34,37 +36,28 @@ public sealed class SuggestionRepository
         DateTimeOffset now,
         CancellationToken ct)
     {
-        var slotsJson = JsonSerializer.Serialize(slots, JsonOpts);
-        var metaJson = replyMetadata is null ? null : JsonSerializer.Serialize(replyMetadata, JsonOpts);
-        using var conn = _db.OpenConnection();
-        var id = await conn.ExecuteScalarAsync<long>(new CommandDefinition(
-            """
-            INSERT INTO suggestions(
-                user_id, source, source_ref, intent, topic, requester, quoted_text,
-                slots_json, draft_reply, reply_metadata_json, status, created_at, updated_at)
-            VALUES(
-                @userId, @source, @sourceRef, @intent, @topic, @requester, @quotedText,
-                @slotsJson, @draftReply, @metaJson, 'pending', @now, @now);
-            SELECT last_insert_rowid();
-            """,
-            new
-            {
-                userId = _user.UserId,
-                source,
-                sourceRef,
-                intent,
-                topic,
-                requester,
-                quotedText,
-                slotsJson,
-                draftReply,
-                metaJson,
-                now = now.ToString("O"),
-            },
-            cancellationToken: ct));
+        await using var db = _db.CreateContext();
+        var row = new SuggestionRow
+        {
+            UserId = _user.UserId,
+            Source = source,
+            SourceRef = sourceRef,
+            Intent = intent,
+            Topic = topic,
+            Requester = requester,
+            QuotedText = quotedText,
+            SlotsJson = JsonSerializer.Serialize(slots, JsonOpts),
+            DraftReply = draftReply,
+            ReplyMetadataJson = replyMetadata is null ? null : JsonSerializer.Serialize(replyMetadata, JsonOpts),
+            Status = Pending,
+            CreatedAt = now,
+            UpdatedAt = now,
+        };
+        db.Suggestions.Add(row);
+        await db.SaveChangesAsync(ct);
 
         return new Suggestion(
-            Id: id,
+            Id: row.Id,
             Source: source,
             SourceRef: sourceRef,
             Intent: intent,
@@ -83,11 +76,9 @@ public sealed class SuggestionRepository
 
     public async Task<Suggestion?> GetAsync(long id, CancellationToken ct)
     {
-        using var conn = _db.OpenConnection();
-        var row = await conn.QuerySingleOrDefaultAsync<SuggestionRow>(new CommandDefinition(
-            "SELECT id, source, source_ref, intent, topic, requester, quoted_text, slots_json, draft_reply, reply_metadata_json, status, picked_slot, created_at, updated_at, responded_at FROM suggestions WHERE id = @id AND user_id = @userId;",
-            new { id, userId = _user.UserId },
-            cancellationToken: ct));
+        await using var db = _db.CreateContext();
+        var userId = _user.UserId;
+        var row = await db.Suggestions.AsNoTracking().FirstOrDefaultAsync(s => s.Id == id && s.UserId == userId, ct);
         return row is null ? null : MapToDomain(row);
     }
 
@@ -96,16 +87,15 @@ public sealed class SuggestionRepository
         int take,
         CancellationToken ct)
     {
-        using var conn = _db.OpenConnection();
-        var rows = statusFilter is null
-            ? await conn.QueryAsync<SuggestionRow>(new CommandDefinition(
-                "SELECT id, source, source_ref, intent, topic, requester, quoted_text, slots_json, draft_reply, reply_metadata_json, status, picked_slot, created_at, updated_at, responded_at FROM suggestions WHERE user_id = @userId ORDER BY id DESC LIMIT @take;",
-                new { userId = _user.UserId, take },
-                cancellationToken: ct))
-            : await conn.QueryAsync<SuggestionRow>(new CommandDefinition(
-                "SELECT id, source, source_ref, intent, topic, requester, quoted_text, slots_json, draft_reply, reply_metadata_json, status, picked_slot, created_at, updated_at, responded_at FROM suggestions WHERE user_id = @userId AND status = @status ORDER BY id DESC LIMIT @take;",
-                new { userId = _user.UserId, status = statusFilter.Value.ToWire(), take },
-                cancellationToken: ct));
+        await using var db = _db.CreateContext();
+        var userId = _user.UserId;
+        var query = db.Suggestions.AsNoTracking().Where(s => s.UserId == userId);
+        if (statusFilter is not null)
+        {
+            var status = statusFilter.Value.ToWire();
+            query = query.Where(s => s.Status == status);
+        }
+        var rows = await query.OrderByDescending(s => s.Id).Take(take).ToListAsync(ct);
         return rows.Select(MapToDomain).ToList();
     }
 
@@ -115,35 +105,28 @@ public sealed class SuggestionRepository
         DateTimeOffset notOlderThan,
         CancellationToken ct)
     {
-        using var conn = _db.OpenConnection();
-        var row = await conn.QuerySingleOrDefaultAsync<SuggestionRow>(new CommandDefinition(
-            """
-            SELECT id, source, source_ref, intent, topic, requester, quoted_text, slots_json, draft_reply, reply_metadata_json, status, picked_slot, created_at, updated_at, responded_at FROM suggestions
-            WHERE user_id = @userId
-              AND source = @source
-              AND source_ref = @sourceRef
-              AND status = 'pending'
-              AND created_at >= @notOlderThan
-            ORDER BY id DESC
-            LIMIT 1;
-            """,
-            new { userId = _user.UserId, source, sourceRef, notOlderThan = notOlderThan.ToString("O") },
-            cancellationToken: ct));
+        await using var db = _db.CreateContext();
+        var userId = _user.UserId;
+        var row = await db.Suggestions.AsNoTracking()
+            .Where(s => s.UserId == userId
+                && s.Source == source
+                && s.SourceRef == sourceRef
+                && s.Status == Pending
+                && s.CreatedAt >= notOlderThan)
+            .OrderByDescending(s => s.Id)
+            .FirstOrDefaultAsync(ct);
         return row is null ? null : MapToDomain(row);
     }
 
     public async Task<bool> PickAsync(long id, int slotIndex, DateTimeOffset now, CancellationToken ct)
     {
-        using var conn = _db.OpenConnection();
-        var affected = await conn.ExecuteAsync(new CommandDefinition(
-            """
-            UPDATE suggestions
-            SET picked_slot = @slotIndex, updated_at = @now
-            WHERE id = @id AND user_id = @userId AND status = 'pending';
-            """,
-            new { id, userId = _user.UserId, slotIndex, now = now.ToString("O") },
-            cancellationToken: ct));
-        return affected > 0;
+        await using var db = _db.CreateContext();
+        var userId = _user.UserId;
+        return await db.Suggestions
+            .Where(s => s.Id == id && s.UserId == userId && s.Status == Pending)
+            .ExecuteUpdateAsync(s => s
+                .SetProperty(x => x.PickedSlot, (int?)slotIndex)
+                .SetProperty(x => x.UpdatedAt, now), ct) > 0;
     }
 
     /// <summary>
@@ -163,37 +146,30 @@ public sealed class SuggestionRepository
     {
         var slotsJson = JsonSerializer.Serialize(slots, JsonOpts);
         var metaJson = replyMetadata is null ? null : JsonSerializer.Serialize(replyMetadata, JsonOpts);
-        using var conn = _db.OpenConnection();
-        var affected = await conn.ExecuteAsync(new CommandDefinition(
-            """
-            UPDATE suggestions
-            SET topic = @topic,
-                requester = @requester,
-                quoted_text = @quotedText,
-                slots_json = @slotsJson,
-                draft_reply = @draftReply,
-                reply_metadata_json = COALESCE(@metaJson, reply_metadata_json),
-                picked_slot = NULL,
-                updated_at = @now
-            WHERE id = @id AND user_id = @userId AND status = 'pending';
-            """,
-            new { id, userId = _user.UserId, topic, requester, quotedText, slotsJson, draftReply, metaJson, now = now.ToString("O") },
-            cancellationToken: ct));
-        return affected > 0;
+        await using var db = _db.CreateContext();
+        var userId = _user.UserId;
+        return await db.Suggestions
+            .Where(s => s.Id == id && s.UserId == userId && s.Status == Pending)
+            .ExecuteUpdateAsync(s => s
+                .SetProperty(x => x.Topic, topic)
+                .SetProperty(x => x.Requester, requester)
+                .SetProperty(x => x.QuotedText, quotedText)
+                .SetProperty(x => x.SlotsJson, slotsJson)
+                .SetProperty(x => x.DraftReply, draftReply)
+                .SetProperty(x => x.ReplyMetadataJson, x => metaJson ?? x.ReplyMetadataJson)
+                .SetProperty(x => x.PickedSlot, (int?)null)
+                .SetProperty(x => x.UpdatedAt, now), ct) > 0;
     }
 
     public async Task<bool> UpdateDraftAsync(long id, string draftReply, DateTimeOffset now, CancellationToken ct)
     {
-        using var conn = _db.OpenConnection();
-        var affected = await conn.ExecuteAsync(new CommandDefinition(
-            """
-            UPDATE suggestions
-            SET draft_reply = @draftReply, updated_at = @now
-            WHERE id = @id AND user_id = @userId AND status = 'pending';
-            """,
-            new { id, userId = _user.UserId, draftReply, now = now.ToString("O") },
-            cancellationToken: ct));
-        return affected > 0;
+        await using var db = _db.CreateContext();
+        var userId = _user.UserId;
+        return await db.Suggestions
+            .Where(s => s.Id == id && s.UserId == userId && s.Status == Pending)
+            .ExecuteUpdateAsync(s => s
+                .SetProperty(x => x.DraftReply, draftReply)
+                .SetProperty(x => x.UpdatedAt, now), ct) > 0;
     }
 
     public async Task<bool> SetStatusAsync(
@@ -202,89 +178,63 @@ public sealed class SuggestionRepository
         DateTimeOffset now,
         CancellationToken ct)
     {
-        using var conn = _db.OpenConnection();
-        var respondedAt = newStatus == SuggestionStatus.Responded ? now.ToString("O") : (string?)null;
-        var affected = await conn.ExecuteAsync(new CommandDefinition(
-            """
-            UPDATE suggestions
-            SET status = @status,
-                responded_at = COALESCE(@respondedAt, responded_at),
-                updated_at = @now
-            WHERE id = @id AND user_id = @userId;
-            """,
-            new
-            {
-                id,
-                userId = _user.UserId,
-                status = newStatus.ToWire(),
-                respondedAt,
-                now = now.ToString("O"),
-            },
-            cancellationToken: ct));
+        await using var db = _db.CreateContext();
+        var userId = _user.UserId;
+        var status = newStatus.ToWire();
+        var query = db.Suggestions.Where(s => s.Id == id && s.UserId == userId);
+
+        // responded_at wird nur beim Wechsel auf "responded" gesetzt und sonst nicht angefasst.
+        var affected = newStatus == SuggestionStatus.Responded
+            ? await query.ExecuteUpdateAsync(s => s
+                .SetProperty(x => x.Status, status)
+                .SetProperty(x => x.RespondedAt, (DateTimeOffset?)now)
+                .SetProperty(x => x.UpdatedAt, now), ct)
+            : await query.ExecuteUpdateAsync(s => s
+                .SetProperty(x => x.Status, status)
+                .SetProperty(x => x.UpdatedAt, now), ct);
         return affected > 0;
     }
 
     /// <summary>Setzt alle <c>pending</c>-Einträge, die älter als <paramref name="cutoff"/> sind, auf <c>dismissed</c>.</summary>
     public async Task<int> ExpirePendingAsync(DateTimeOffset cutoff, DateTimeOffset now, CancellationToken ct)
     {
-        using var conn = _db.OpenConnection();
-        return await conn.ExecuteAsync(new CommandDefinition(
-            """
-            UPDATE suggestions
-            SET status = 'dismissed', updated_at = @now
-            WHERE user_id = @userId AND status = 'pending' AND created_at < @cutoff;
-            """,
-            new { userId = _user.UserId, cutoff = cutoff.ToString("O"), now = now.ToString("O") },
-            cancellationToken: ct));
+        await using var db = _db.CreateContext();
+        var userId = _user.UserId;
+        return await db.Suggestions
+            .Where(s => s.UserId == userId && s.Status == Pending && s.CreatedAt < cutoff)
+            .ExecuteUpdateAsync(s => s
+                .SetProperty(x => x.Status, "dismissed")
+                .SetProperty(x => x.UpdatedAt, now), ct);
     }
 
     private static Suggestion MapToDomain(SuggestionRow r)
     {
-        var slots = string.IsNullOrEmpty(r.slots_json)
+        var slots = string.IsNullOrEmpty(r.SlotsJson)
             ? Array.Empty<SuggestionSlot>()
-            : JsonSerializer.Deserialize<SuggestionSlot[]>(r.slots_json, JsonOpts)
+            : JsonSerializer.Deserialize<SuggestionSlot[]>(r.SlotsJson, JsonOpts)
               ?? Array.Empty<SuggestionSlot>();
 
         IReadOnlyDictionary<string, string>? meta = null;
-        if (!string.IsNullOrEmpty(r.reply_metadata_json))
+        if (!string.IsNullOrEmpty(r.ReplyMetadataJson))
         {
-            meta = JsonSerializer.Deserialize<Dictionary<string, string>>(r.reply_metadata_json, JsonOpts);
+            meta = JsonSerializer.Deserialize<Dictionary<string, string>>(r.ReplyMetadataJson, JsonOpts);
         }
 
         return new Suggestion(
-            Id: r.id,
-            Source: r.source,
-            SourceRef: r.source_ref,
-            Intent: r.intent,
-            Topic: r.topic,
-            Requester: r.requester,
-            QuotedText: r.quoted_text,
+            Id: r.Id,
+            Source: r.Source,
+            SourceRef: r.SourceRef,
+            Intent: r.Intent,
+            Topic: r.Topic,
+            Requester: r.Requester,
+            QuotedText: r.QuotedText,
             Slots: slots,
-            DraftReply: r.draft_reply,
-            Status: SuggestionStatusExtensions.ParseWire(r.status),
-            PickedSlot: r.picked_slot.HasValue ? (int)r.picked_slot.Value : null,
-            CreatedAt: DateTimeOffset.Parse(r.created_at),
-            UpdatedAt: DateTimeOffset.Parse(r.updated_at),
-            RespondedAt: string.IsNullOrEmpty(r.responded_at)
-                ? null
-                : DateTimeOffset.Parse(r.responded_at),
+            DraftReply: r.DraftReply,
+            Status: SuggestionStatusExtensions.ParseWire(r.Status),
+            PickedSlot: r.PickedSlot,
+            CreatedAt: r.CreatedAt,
+            UpdatedAt: r.UpdatedAt,
+            RespondedAt: r.RespondedAt,
             ReplyMetadata: meta);
     }
-
-    private sealed record SuggestionRow(
-        long id,
-        string source,
-        string source_ref,
-        string intent,
-        string? topic,
-        string? requester,
-        string? quoted_text,
-        string slots_json,
-        string draft_reply,
-        string? reply_metadata_json,
-        string status,
-        long? picked_slot,
-        string created_at,
-        string updated_at,
-        string? responded_at);
 }

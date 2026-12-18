@@ -32,7 +32,21 @@ public static class PushEndpoints
                 return Results.BadRequest(new { error = "subscription_incomplete" });
             }
 
+            // Der Server POSTet später an diese URL — nur echte Push-Dienste (https, öffentlich)
+            // zulassen, sonst wäre das ein SSRF-Hebel ins interne Netz. Der eigentliche IP-Block
+            // sitzt zusätzlich im SSRF-gehärteten HttpClient des WebPushSender.
+            if (body.Endpoint.Length > MaxEndpointLength
+                || !Uri.TryCreate(body.Endpoint, UriKind.Absolute, out var endpointUri)
+                || endpointUri.Scheme != Uri.UriSchemeHttps
+                || !endpointUri.IsDefaultPort
+                || body.Keys.P256dh.Length > MaxKeyLength
+                || body.Keys.Auth.Length > MaxKeyLength)
+            {
+                return Results.BadRequest(new { error = "subscription_invalid" });
+            }
+
             var ua = http.Request.Headers.UserAgent.ToString();
+            if (ua.Length > 300) ua = ua[..300];
             var sub = await repo.UpsertAsync(
                 body.Endpoint, body.Keys.P256dh, body.Keys.Auth,
                 string.IsNullOrEmpty(ua) ? null : ua,
@@ -69,6 +83,9 @@ public static class PushEndpoints
 
         return app;
     }
+
+    private const int MaxEndpointLength = 2048;
+    private const int MaxKeyLength = 512;
 
     private sealed record SubscribePayload(string Endpoint, SubscriptionKeys Keys);
     private sealed record SubscriptionKeys(string P256dh, string Auth);

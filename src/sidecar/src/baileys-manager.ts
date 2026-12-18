@@ -25,6 +25,16 @@ interface Session {
 const RECONNECT_DELAY_MS = 2000;
 
 /**
+ * Session-IDs landen als Verzeichnisname unter <dataDir>/sessions — nur ein harmloses
+ * Alphabet zulassen, damit `../` & Co. nie außerhalb davon lesen/schreiben/löschen können.
+ */
+const SESSION_ID_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
+
+export function isValidSessionId(id: unknown): id is string {
+  return typeof id === "string" && SESSION_ID_PATTERN.test(id);
+}
+
+/**
  * Verwaltet pro `sessionId` eine persistente WhatsApp-Web-Verbindung (Baileys).
  * Auth-State liegt je Session unter <dataDir>/sessions/<id> und überlebt Restarts.
  * Eingehende Text-Nachrichten (nur Live, type="notify") landen im MessageBuffer.
@@ -43,6 +53,10 @@ export class BaileysManager {
   }
 
   private authDir(id: string): string {
+    // Zweite Verteidigungslinie hinter der Validierung im HTTP-Layer.
+    if (!isValidSessionId(id)) {
+      throw new Error("invalid session id");
+    }
     return path.join(this.sessionsDir(), id);
   }
 
@@ -51,6 +65,7 @@ export class BaileysManager {
     const dir = this.sessionsDir();
     if (!fs.existsSync(dir)) return;
     for (const id of fs.readdirSync(dir)) {
+      if (!isValidSessionId(id)) continue;
       if (!fs.statSync(path.join(dir, id)).isDirectory()) continue;
       this.logger.info({ id }, "restoring session");
       try {

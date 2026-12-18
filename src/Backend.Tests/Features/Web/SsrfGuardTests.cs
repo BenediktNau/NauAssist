@@ -14,6 +14,10 @@ public sealed class SsrfGuardTests
     [InlineData("/relative/path", false)]
     [InlineData("not a url", false)]
     [InlineData("", false)]
+    [InlineData("https://example.com:8443/x", true)]
+    [InlineData("http://example.com:6379/", false)]      // Redis-Port
+    [InlineData("http://example.com:22/", false)]        // SSH-Port
+    [InlineData("https://user:pw@example.com/", false)]  // eingebettete Zugangsdaten
     public void IsAllowedUrl_AcceptsOnlyAbsoluteHttp(string url, bool expected)
     {
         SsrfGuard.IsAllowedUrl(url, out _).Should().Be(expected);
@@ -35,6 +39,11 @@ public sealed class SsrfGuardTests
     [InlineData("::10.0.0.1")]      // IPv4-kompatibel privat
     [InlineData("::192.168.1.1")]   // IPv4-kompatibel privat
     [InlineData("::127.0.0.1")]     // IPv4-kompatibel loopback
+    [InlineData("192.0.0.1")]       // IETF-Protokoll-Zuweisungen
+    [InlineData("198.18.0.1")]      // Benchmarking
+    [InlineData("64:ff9b::a00:1")]  // NAT64 → 10.0.0.1
+    [InlineData("2002:a00:1::1")]   // 6to4 → 10.0.0.1
+    [InlineData("2001:0:1::1")]     // Teredo
     public void IsBlockedAddress_BlocksInternalAndPrivate(string ip)
     {
         SsrfGuard.IsBlockedAddress(IPAddress.Parse(ip)).Should().BeTrue();

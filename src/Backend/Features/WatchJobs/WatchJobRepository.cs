@@ -1,24 +1,19 @@
-using System.Globalization;
 using System.Text.Json;
-using Dapper;
+using Microsoft.EntityFrameworkCore;
 using NauAssist.Backend.Features.Infrastructure.Auth;
 using NauAssist.Backend.Features.Infrastructure.Persistence;
 
 namespace NauAssist.Backend.Features.WatchJobs;
 
 /// <summary>
-/// Dapper-CRUD auf <c>watch_jobs</c>, user-getrennt über <see cref="IUserContext"/>
+/// CRUD auf <c>watch_jobs</c>, user-getrennt über <see cref="IUserContext"/>
 /// (Vorbild: <c>SuggestionRepository</c>). JSON-Spalten (Spec/Schedule/Notify/Budget)
-/// werden mit denselben CamelCase-<see cref="JsonOpts"/> serialisiert. Zeitstempel werden
-/// als UTC im ISO-8601-"O"-Format abgelegt, damit der lexikografische Vergleich in
-/// <see cref="ListDueAsync"/> über <c>next_due_at</c> zuverlässig ist.
+/// werden mit denselben CamelCase-<see cref="JsonOpts"/> serialisiert. Zeitstempel legt der
+/// Datenbank-Kontext einheitlich in UTC ab, damit der Vergleich in <see cref="ListDueAsync"/>
+/// über <c>next_due_at</c> zuverlässig ist.
 /// </summary>
 public sealed class WatchJobRepository
 {
-    private const string SelectColumns =
-        "id, title, goal, kind, spec_json, schedule_json, notify_json, budget_json, status, " +
-        "last_checked_at, next_due_at, check_count, consecutive_errors, last_result_json, fired_hash, created_at";
-
     private static readonly JsonSerializerOptions JsonOpts = new()
     {
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
@@ -45,34 +40,26 @@ public sealed class WatchJobRepository
         DateTimeOffset now,
         CancellationToken ct)
     {
-        using var conn = _db.OpenConnection();
-        var id = await conn.ExecuteScalarAsync<long>(new CommandDefinition(
-            """
-            INSERT INTO watch_jobs(
-                user_id, title, goal, kind, spec_json, schedule_json, notify_json, budget_json,
-                status, next_due_at, check_count, consecutive_errors, created_at)
-            VALUES(
-                @userId, @title, @goal, @kind, @specJson, @scheduleJson, @notifyJson, @budgetJson,
-                'active', @nextDueAt, 0, 0, @createdAt);
-            SELECT last_insert_rowid();
-            """,
-            new
-            {
-                userId = _user.UserId,
-                title,
-                goal,
-                kind = kind.ToWire(),
-                specJson = JsonSerializer.Serialize(spec, JsonOpts),
-                scheduleJson = JsonSerializer.Serialize(schedule, JsonOpts),
-                notifyJson = JsonSerializer.Serialize(notify, JsonOpts),
-                budgetJson = JsonSerializer.Serialize(budget, JsonOpts),
-                nextDueAt = Iso(nextDueAt),
-                createdAt = Iso(now),
-            },
-            cancellationToken: ct));
+        await using var db = _db.CreateContext();
+        var row = new WatchJobRow
+        {
+            UserId = _user.UserId,
+            Title = title,
+            Goal = goal,
+            Kind = kind.ToWire(),
+            SpecJson = JsonSerializer.Serialize(spec, JsonOpts),
+            ScheduleJson = JsonSerializer.Serialize(schedule, JsonOpts),
+            NotifyJson = JsonSerializer.Serialize(notify, JsonOpts),
+            BudgetJson = JsonSerializer.Serialize(budget, JsonOpts),
+            Status = WatchJobStatus.Active.ToWire(),
+            NextDueAt = nextDueAt,
+            CreatedAt = now,
+        };
+        db.WatchJobs.Add(row);
+        await db.SaveChangesAsync(ct);
 
         return new WatchJob(
-            Id: id,
+            Id: row.Id,
             Title: title,
             Goal: goal,
             Kind: kind,
@@ -92,36 +79,37 @@ public sealed class WatchJobRepository
 
     public async Task<IReadOnlyList<WatchJob>> ListActiveByUserAsync(CancellationToken ct)
     {
-        using var conn = _db.OpenConnection();
-        var rows = await conn.QueryAsync<WatchJobRow>(new CommandDefinition(
-            $"SELECT {SelectColumns} FROM watch_jobs " +
-            "WHERE user_id = @userId AND status IN ('active', 'paused') ORDER BY id DESC;",
-            new { userId = _user.UserId },
-            cancellationToken: ct));
+        await using var db = _db.CreateContext();
+        var userId = _user.UserId;
+        var rows = await db.WatchJobs.AsNoTracking()
+            .Where(j => j.UserId == userId && (j.Status == "active" || j.Status == "paused"))
+            .OrderByDescending(j => j.Id)
+            .ToListAsync(ct);
         return rows.Select(MapToDomain).ToList();
     }
 
     /// <summary>Alle Jobs des Users (alle Status), neueste zuerst — Grundlage der Watcher-UI.</summary>
     public async Task<IReadOnlyList<WatchJob>> ListByUserAsync(int limit, CancellationToken ct)
     {
-        using var conn = _db.OpenConnection();
-        var rows = await conn.QueryAsync<WatchJobRow>(new CommandDefinition(
-            $"SELECT {SelectColumns} FROM watch_jobs " +
-            "WHERE user_id = @userId ORDER BY created_at DESC, id DESC LIMIT @limit;",
-            new { userId = _user.UserId, limit },
-            cancellationToken: ct));
+        await using var db = _db.CreateContext();
+        var userId = _user.UserId;
+        var rows = await db.WatchJobs.AsNoTracking()
+            .Where(j => j.UserId == userId)
+            .OrderByDescending(j => j.CreatedAt).ThenByDescending(j => j.Id)
+            .Take(limit)
+            .ToListAsync(ct);
         return rows.Select(MapToDomain).ToList();
     }
 
     public async Task<IReadOnlyList<WatchJob>> ListDueAsync(DateTimeOffset now, int limit, CancellationToken ct)
     {
-        using var conn = _db.OpenConnection();
-        var rows = await conn.QueryAsync<WatchJobRow>(new CommandDefinition(
-            $"SELECT {SelectColumns} FROM watch_jobs " +
-            "WHERE user_id = @userId AND status = 'active' AND next_due_at <= @now " +
-            "ORDER BY next_due_at ASC LIMIT @limit;",
-            new { userId = _user.UserId, now = Iso(now), limit },
-            cancellationToken: ct));
+        await using var db = _db.CreateContext();
+        var userId = _user.UserId;
+        var rows = await db.WatchJobs.AsNoTracking()
+            .Where(j => j.UserId == userId && j.Status == "active" && j.NextDueAt <= now)
+            .OrderBy(j => j.NextDueAt)
+            .Take(limit)
+            .ToListAsync(ct);
         return rows.Select(MapToDomain).ToList();
     }
 
@@ -134,28 +122,15 @@ public sealed class WatchJobRepository
         string? lastResultJson,
         CancellationToken ct)
     {
-        using var conn = _db.OpenConnection();
-        await conn.ExecuteAsync(new CommandDefinition(
-            """
-            UPDATE watch_jobs
-            SET next_due_at = @nextDueAt,
-                last_checked_at = @lastCheckedAt,
-                check_count = @checkCount,
-                consecutive_errors = @consecutiveErrors,
-                last_result_json = @lastResultJson
-            WHERE id = @id AND user_id = @userId;
-            """,
-            new
-            {
-                id,
-                userId = _user.UserId,
-                nextDueAt = Iso(nextDueAt),
-                lastCheckedAt = Iso(lastCheckedAt),
-                checkCount,
-                consecutiveErrors,
-                lastResultJson,
-            },
-            cancellationToken: ct));
+        await using var db = _db.CreateContext();
+        var userId = _user.UserId;
+        await db.WatchJobs.Where(j => j.Id == id && j.UserId == userId)
+            .ExecuteUpdateAsync(s => s
+                .SetProperty(j => j.NextDueAt, nextDueAt)
+                .SetProperty(j => j.LastCheckedAt, (DateTimeOffset?)lastCheckedAt)
+                .SetProperty(j => j.CheckCount, checkCount)
+                .SetProperty(j => j.ConsecutiveErrors, consecutiveErrors)
+                .SetProperty(j => j.LastResultJson, lastResultJson), ct);
     }
 
     /// <summary>
@@ -173,32 +148,18 @@ public sealed class WatchJobRepository
         string? lastResultJson,
         CancellationToken ct)
     {
-        using var conn = _db.OpenConnection();
-        await conn.ExecuteAsync(new CommandDefinition(
-            """
-            UPDATE watch_jobs
-            SET status = @status,
-                fired_hash = COALESCE(@firedHash, fired_hash),
-                next_due_at = @nextDueAt,
-                last_checked_at = @lastCheckedAt,
-                check_count = @checkCount,
-                consecutive_errors = @consecutiveErrors,
-                last_result_json = @lastResultJson
-            WHERE id = @id AND user_id = @userId;
-            """,
-            new
-            {
-                id,
-                userId = _user.UserId,
-                status = status.ToWire(),
-                firedHash,
-                nextDueAt = Iso(nextDueAt),
-                lastCheckedAt = Iso(lastCheckedAt),
-                checkCount,
-                consecutiveErrors,
-                lastResultJson,
-            },
-            cancellationToken: ct));
+        await using var db = _db.CreateContext();
+        var userId = _user.UserId;
+        var wire = status.ToWire();
+        await db.WatchJobs.Where(j => j.Id == id && j.UserId == userId)
+            .ExecuteUpdateAsync(s => s
+                .SetProperty(j => j.Status, wire)
+                .SetProperty(j => j.FiredHash, j => firedHash ?? j.FiredHash)
+                .SetProperty(j => j.NextDueAt, nextDueAt)
+                .SetProperty(j => j.LastCheckedAt, (DateTimeOffset?)lastCheckedAt)
+                .SetProperty(j => j.CheckCount, checkCount)
+                .SetProperty(j => j.ConsecutiveErrors, consecutiveErrors)
+                .SetProperty(j => j.LastResultJson, lastResultJson), ct);
     }
 
     /// <summary>
@@ -215,67 +176,35 @@ public sealed class WatchJobRepository
         CancellationToken ct,
         IReadOnlyCollection<WatchJobStatus>? allowedFrom = null)
     {
-        using var conn = _db.OpenConnection();
-        var sql = """
-            UPDATE watch_jobs
-            SET status = @status,
-                fired_hash = COALESCE(@firedHash, fired_hash)
-            WHERE id = @id AND user_id = @userId
-            """
-            + (allowedFrom is null ? "" : " AND status IN @allowedStatuses")
-            + ";";
-        var affected = await conn.ExecuteAsync(new CommandDefinition(
-            sql,
-            new
-            {
-                id,
-                userId = _user.UserId,
-                status = status.ToWire(),
-                firedHash,
-                allowedStatuses = allowedFrom?.Select(s => s.ToWire()).ToArray(),
-            },
-            cancellationToken: ct));
-        return affected > 0;
+        await using var db = _db.CreateContext();
+        var userId = _user.UserId;
+        var wire = status.ToWire();
+        var query = db.WatchJobs.Where(j => j.Id == id && j.UserId == userId);
+        if (allowedFrom is not null)
+        {
+            var allowed = allowedFrom.Select(s => s.ToWire()).ToList();
+            query = query.Where(j => allowed.Contains(j.Status));
+        }
+        return await query.ExecuteUpdateAsync(s => s
+            .SetProperty(j => j.Status, wire)
+            .SetProperty(j => j.FiredHash, j => firedHash ?? j.FiredHash), ct) > 0;
     }
 
-    private static string Iso(DateTimeOffset value) => value.ToUniversalTime().ToString("O");
-
     private static WatchJob MapToDomain(WatchJobRow r) => new(
-        Id: r.id,
-        Title: r.title,
-        Goal: r.goal,
-        Kind: WatchJobKindExtensions.ParseWire(r.kind),
-        Spec: JsonSerializer.Deserialize<WatchJobSpec>(r.spec_json, JsonOpts)!,
-        Schedule: JsonSerializer.Deserialize<WatchJobSchedule>(r.schedule_json, JsonOpts)!,
-        Notify: JsonSerializer.Deserialize<WatchJobNotify>(r.notify_json, JsonOpts)!,
-        Budget: JsonSerializer.Deserialize<WatchJobBudget>(r.budget_json, JsonOpts)!,
-        Status: WatchJobStatusExtensions.ParseWire(r.status),
-        LastCheckedAt: string.IsNullOrEmpty(r.last_checked_at) ? null : ParseIso(r.last_checked_at),
-        NextDueAt: ParseIso(r.next_due_at),
-        CheckCount: (int)r.check_count,
-        ConsecutiveErrors: (int)r.consecutive_errors,
-        LastResultJson: r.last_result_json,
-        FiredHash: r.fired_hash,
-        CreatedAt: ParseIso(r.created_at));
-
-    private static DateTimeOffset ParseIso(string value) =>
-        DateTimeOffset.Parse(value, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind);
-
-    private sealed record WatchJobRow(
-        long id,
-        string title,
-        string goal,
-        string kind,
-        string spec_json,
-        string schedule_json,
-        string notify_json,
-        string budget_json,
-        string status,
-        string? last_checked_at,
-        string next_due_at,
-        long check_count,
-        long consecutive_errors,
-        string? last_result_json,
-        string? fired_hash,
-        string created_at);
+        Id: r.Id,
+        Title: r.Title,
+        Goal: r.Goal,
+        Kind: WatchJobKindExtensions.ParseWire(r.Kind),
+        Spec: JsonSerializer.Deserialize<WatchJobSpec>(r.SpecJson, JsonOpts)!,
+        Schedule: JsonSerializer.Deserialize<WatchJobSchedule>(r.ScheduleJson, JsonOpts)!,
+        Notify: JsonSerializer.Deserialize<WatchJobNotify>(r.NotifyJson, JsonOpts)!,
+        Budget: JsonSerializer.Deserialize<WatchJobBudget>(r.BudgetJson, JsonOpts)!,
+        Status: WatchJobStatusExtensions.ParseWire(r.Status),
+        LastCheckedAt: r.LastCheckedAt,
+        NextDueAt: r.NextDueAt,
+        CheckCount: r.CheckCount,
+        ConsecutiveErrors: r.ConsecutiveErrors,
+        LastResultJson: r.LastResultJson,
+        FiredHash: r.FiredHash,
+        CreatedAt: r.CreatedAt);
 }

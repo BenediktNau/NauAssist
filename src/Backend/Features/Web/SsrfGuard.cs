@@ -15,13 +15,24 @@ namespace NauAssist.Backend.Features.Web;
 /// </summary>
 internal static class SsrfGuard
 {
-    /// <summary>Erlaubt nur absolute http(s)-URLs. Frühe Validierung beim Anlegen eines Jobs.</summary>
+    /// <summary>
+    /// Übliche Web-Ports. Alles andere (22, 25, 3306, 6379, …) ist für "eine Webseite lesen"
+    /// nicht nötig und würde den Fetch zum Port-Scanner/Protokoll-Schmuggler machen.
+    /// </summary>
+    private static readonly HashSet<int> AllowedPorts = [80, 443, 8080, 8443];
+
+    /// <summary>
+    /// Erlaubt nur absolute http(s)-URLs auf üblichen Web-Ports und ohne eingebettete
+    /// Zugangsdaten. Frühe Validierung beim Anlegen eines Jobs und vor jedem Fetch.
+    /// </summary>
     public static bool IsAllowedUrl(string url, out Uri? uri)
     {
         uri = null;
         if (string.IsNullOrWhiteSpace(url)) return false;
         if (!Uri.TryCreate(url, UriKind.Absolute, out var parsed)) return false;
         if (parsed.Scheme != Uri.UriSchemeHttp && parsed.Scheme != Uri.UriSchemeHttps) return false;
+        if (!AllowedPorts.Contains(parsed.Port)) return false;
+        if (!string.IsNullOrEmpty(parsed.UserInfo)) return false;
         uri = parsed;
         return true;
     }
@@ -49,6 +60,8 @@ internal static class SsrfGuard
                 169 when b[1] == 254 => true,               // 169.254.0.0/16 (link-local, Cloud-Metadaten)
                 172 when b[1] is >= 16 and <= 31 => true,   // 172.16.0.0/12 (privat)
                 192 when b[1] == 168 => true,               // 192.168.0.0/16 (privat)
+                192 when b[1] == 0 && b[2] == 0 => true,    // 192.0.0.0/24 (IETF-Protokoll-Zuweisungen)
+                198 when b[1] is 18 or 19 => true,          // 198.18.0.0/15 (Benchmarking)
                 100 when b[1] is >= 64 and <= 127 => true,  // 100.64.0.0/10 (CGNAT)
                 >= 224 => true,                             // 224.0.0.0/4 Multicast + 240.0.0.0/4 reserviert
                 _ => false,
@@ -60,6 +73,22 @@ internal static class SsrfGuard
             if (ip.IsIPv6LinkLocal || ip.IsIPv6SiteLocal || ip.IsIPv6Multicast) return true;
             var b = ip.GetAddressBytes();
             if ((b[0] & 0xFE) == 0xFC) return true;         // fc00::/7 (unique local)
+
+            // Übergangs-Präfixe, die eine IPv4-Adresse einbetten: die eingebettete Adresse
+            // prüfen, sonst wäre z.B. 64:ff9b::10.0.0.1 ein Umweg ins interne Netz.
+            if (b[0] == 0x00 && b[1] == 0x64 && b[2] == 0xFF && b[3] == 0x9B)   // 64:ff9b::/96 (NAT64)
+            {
+                return IsBlockedAddress(new IPAddress(new[] { b[12], b[13], b[14], b[15] }));
+            }
+            if (b[0] == 0x20 && b[1] == 0x02)                                   // 2002::/16 (6to4)
+            {
+                return IsBlockedAddress(new IPAddress(new[] { b[2], b[3], b[4], b[5] }));
+            }
+            if (b[0] == 0x20 && b[1] == 0x01 && b[2] == 0x00 && b[3] == 0x00)   // 2001::/32 (Teredo)
+            {
+                return true;
+            }
+
             return false;
         }
 
@@ -84,6 +113,8 @@ internal static class SsrfGuard
     /// <summary>HTTP-Handler, der Verbindungen zu internen/privaten Adressen verweigert (auch bei Redirects).</summary>
     public static HttpMessageHandler CreateGuardedHandler() => new SocketsHttpHandler
     {
+        // Redirect-Ketten kurz halten; jeder Hop läuft erneut durch den ConnectCallback.
+        MaxAutomaticRedirections = 5,
         ConnectCallback = async (context, ct) =>
         {
             var host = context.DnsEndPoint.Host;

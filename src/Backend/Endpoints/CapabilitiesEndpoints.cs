@@ -1,6 +1,7 @@
 using Microsoft.Extensions.Options;
 using NauAssist.Backend.Features.AutonomousAgent.Sources.WhatsApp;
 using NauAssist.Backend.Features.Infrastructure.Auth;
+using NauAssist.Backend.Features.Mail;
 using NauAssist.Backend.Features.WatchJobs;
 
 namespace NauAssist.Backend.Endpoints;
@@ -18,17 +19,19 @@ public static class CapabilitiesEndpoints
         app.MapGet("/api/capabilities", (
                 IOptions<WhatsAppOptions> whatsApp,
                 IOptions<AuthOptions> auth,
-                IOptions<WatchJobOptions> watchJobs) =>
+                IOptions<WatchJobOptions> watchJobs,
+                IOptions<MailOptions> mail) =>
             Results.Ok(new CapabilitiesDto(
                 whatsApp.Value.Enabled,
                 new AuthCapabilitiesDto(auth.Value.Enabled, AuthEndpoints.LoginPath),
-                watchJobs.Value.Enabled)))
+                watchJobs.Value.Enabled,
+                mail.Value.Enabled)))
             .AllowAnonymous();
 
         return app;
     }
 
-    private sealed record CapabilitiesDto(bool WhatsApp, AuthCapabilitiesDto Auth, bool WatchJobs);
+    private sealed record CapabilitiesDto(bool WhatsApp, AuthCapabilitiesDto Auth, bool WatchJobs, bool Mail);
 
     private sealed record AuthCapabilitiesDto(bool Enabled, string LoginUrl);
 }

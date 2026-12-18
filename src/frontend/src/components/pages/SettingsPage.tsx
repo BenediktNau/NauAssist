@@ -80,6 +80,15 @@ interface SectionHeadProps {
   kicker?: string;
 }
 
+/** Hinweis für Nicht-Admins: instanzweite Einstellungen sind nur lesbar. */
+function AdminOnlyNotice() {
+  return (
+    <div className="my-4 border border-nau-line bg-white/[0.015] px-4 py-3 font-mono text-[11px] tracking-mono text-nau-fg-dim">
+      // NUR FÜR ADMINS ÄNDERBAR — DIESE EINSTELLUNGEN GELTEN FÜR ALLE NUTZER
+    </div>
+  );
+}
+
 function SectionHead({ n, label, title, kicker }: SectionHeadProps) {
   return (
     <div className="mb-6 pt-2">
@@ -580,6 +589,7 @@ function LlmSection({
   ollama: OllamaSettings;
   setOllama: (o: OllamaSettings) => void;
 }) {
+  const { isAdmin } = useAuth();
   const [llmError, setLlmError] = useState<string | null>(null);
   const [savedFlash, setSavedFlash] = useState(false);
   const [systemPromptDraft, setSystemPromptDraft] = useState(llm.systemPrompt ?? "");
@@ -597,6 +607,7 @@ function LlmSection({
 
   useEffect(() => {
     let cancelled = false;
+    if (!isAdmin) return; // Verbindungstest ist admin-only
     testOllamaConnection(ollama.host, null)
       .then((r) => {
         if (cancelled) return;
@@ -608,7 +619,7 @@ function LlmSection({
     return () => {
       cancelled = true;
     };
-  }, [ollama.host]);
+  }, [ollama.host, isAdmin]);
 
   const ollamaDirty =
     hostDraft !== ollama.host ||
@@ -678,6 +689,7 @@ function LlmSection({
   return (
     <div id="section-llm">
       <SectionHead n={1} label="SPRACHMODELL" title="Wie Nau denkt." />
+      {!isAdmin && <AdminOnlyNotice />}
 
       <Row label="Modell" hint="Vorschläge — oder eigenes lokal gepulltes Modell eintippen.">
         <ModelCombobox
@@ -840,6 +852,7 @@ function CalendarSection({
   calendar: CalendarSettings;
   setCalendar: (c: CalendarSettings) => void;
 }) {
+  const { isAdmin } = useAuth();
   const [calendarId, setCalendarId] = useState(calendar.calendarId);
   const [whStart, setWhStart] = useState(calendar.workingHoursStart);
   const [whEnd, setWhEnd] = useState(calendar.workingHoursEnd);
@@ -1005,6 +1018,7 @@ function CalendarSection({
         </div>
       )}
 
+      {!isAdmin && <AdminOnlyNotice />}
       <Row label="Google Client-ID" hint="Aus Google Cloud Console → OAuth-Client (Desktop App).">
         {calendar.hasGoogleCredentials && !editingCreds ? (
           <div className="flex flex-col gap-3 lg:flex-row lg:items-center">

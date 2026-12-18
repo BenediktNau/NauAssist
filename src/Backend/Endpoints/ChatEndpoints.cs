@@ -10,6 +10,12 @@ public static class ChatEndpoints
 {
     private const string DefaultSessionId = ChatSessions.Default;
 
+    /// <summary>Obergrenze pro Chat-Nachricht — schützt LLM-Kontext und -Kosten vor Riesen-Eingaben.</summary>
+    public const int MaxMessageChars = 8_000;
+
+    /// <summary>Name der Rate-Limit-Policy für LLM-auslösende Endpoints (siehe Program.cs).</summary>
+    public const string LlmRateLimitPolicy = "llm";
+
     public static IEndpointRouteBuilder MapChatEndpoints(this IEndpointRouteBuilder app)
     {
         app.MapPost("/api/chat", async (
@@ -18,6 +24,19 @@ public static class ChatEndpoints
             HttpContext ctx,
             CancellationToken ct) =>
         {
+            if (string.IsNullOrWhiteSpace(payload.Message))
+            {
+                ctx.Response.StatusCode = StatusCodes.Status400BadRequest;
+                await ctx.Response.WriteAsJsonAsync(new { error = "message_required" }, ct);
+                return;
+            }
+            if (payload.Message.Length > MaxMessageChars)
+            {
+                ctx.Response.StatusCode = StatusCodes.Status400BadRequest;
+                await ctx.Response.WriteAsJsonAsync(new { error = "message_too_long", maxLength = MaxMessageChars }, ct);
+                return;
+            }
+
             ctx.Response.Headers.ContentType = "text/event-stream";
             ctx.Response.Headers.CacheControl = "no-cache";
             ctx.Response.Headers["X-Accel-Buffering"] = "no";
@@ -29,7 +48,7 @@ public static class ChatEndpoints
             {
                 await writer.WriteAsync(ev, ct);
             }
-        });
+        }).RequireRateLimiting(LlmRateLimitPolicy);
 
         app.MapPost("/api/chat/clear", async (IMediator mediator, CancellationToken ct) =>
         {

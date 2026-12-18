@@ -20,7 +20,10 @@ using NauAssist.Backend.Features.Infrastructure.Audit;
 using NauAssist.Backend.Features.Infrastructure.Llm;
 using NauAssist.Backend.Features.Infrastructure.Llm.Ollama;
 using NauAssist.Backend.Features.Infrastructure.Persistence;
+using NauAssist.Backend.Features.Infrastructure.Security;
 using NauAssist.Backend.Features.Infrastructure.Time;
+using NauAssist.Backend.Features.Mail;
+using NauAssist.Backend.Features.Mail.Tools;
 using NauAssist.Backend.Features.Rules;
 using NauAssist.Backend.Features.Settings;
 using NauAssist.Backend.Features.WatchJobs;
@@ -39,6 +42,9 @@ builder.Services.Configure<TimeOptions>(builder.Configuration.GetSection("Time")
 
 builder.Services.AddSingleton<AppDb>();
 builder.Services.AddSingleton<DbInitializer>();
+
+// Key-Ring, Secret-Verschlüsselung, Forwarded-Header-Vertrauen, Rate-Limits.
+builder.AddSecurityHardening();
 
 // Live-Events an die offene PWA (SSE unter /api/events) — Singleton, damit Publisher
 // (z.B. WatchJobNotifier) und Subscriber (Endpoint) dieselbe Instanz teilen.
@@ -120,6 +126,7 @@ builder.Services.AddScoped<AgentRunner>();
 
 // Chat & Audit
 builder.Services.AddScoped<MessageRepository>();
+builder.Services.AddScoped<ChatTurnContext>();
 builder.Services.AddScoped<ChatClearMarkerRepository>();
 builder.Services.AddScoped<IChatClearMarkerSource>(sp => sp.GetRequiredService<ChatClearMarkerRepository>());
 builder.Services.AddScoped<ChatContextCutoff>(sp => new ChatContextCutoff(
@@ -142,8 +149,19 @@ builder.Services.Configure<WhatsAppOptions>(
     builder.Configuration.GetSection("AutonomousAgent:WhatsApp"));
 var whatsAppOptions = builder.Configuration
     .GetSection("AutonomousAgent:WhatsApp").Get<WhatsAppOptions>() ?? new WhatsAppOptions();
+// Besitzer-Zuordnung der Sidecar-Sessions — immer registriert (der Account-Endpoint prüft damit).
+builder.Services.AddScoped<WhatsAppSessionRepository>();
 if (whatsAppOptions.Enabled)
 {
+    // Der Sidecar hält die komplette WhatsApp-Session: ohne Shared-Secret wäre er für
+    // jeden Container im Netz offen. Deshalb hier hart abbrechen statt still weiterlaufen.
+    if (string.IsNullOrWhiteSpace(whatsAppOptions.SharedSecret))
+    {
+        throw new InvalidOperationException(
+            "AutonomousAgent__WhatsApp__SharedSecret fehlt. WhatsApp ist aktiviert, aber ohne Shared-Secret " +
+            "wäre der Sidecar ungeschützt. Bitte WHATSAPP_SHARED_SECRET setzen (z.B. `openssl rand -hex 24`).");
+    }
+
     builder.Services.AddHttpClient("WhatsApp", client =>
     {
         client.BaseAddress = new Uri(whatsAppOptions.SidecarBaseUrl.TrimEnd('/') + "/");
@@ -162,6 +180,9 @@ builder.Services.AddScoped<IntentClassifier>();
 builder.Services.AddScoped<DraftReplyGenerator>();
 builder.Services.AddScoped<AutonomousReasoner>();
 builder.Services.AddScoped<PushSubscriptionRepository>();
+// Push-Endpoints kommen vom Browser und sind damit untrusted ⇒ SSRF-gehärteter Client.
+builder.Services.AddHttpClient(WebPushSender.HttpClientName, c => c.Timeout = TimeSpan.FromSeconds(15))
+    .ConfigurePrimaryHttpMessageHandler(SsrfGuard.CreateGuardedHandler);
 builder.Services.AddScoped<WebPushSender>();
 builder.Services.AddScoped<VapidBootstrapper>();
 builder.Services.AddSingleton<AutonomousAgentScheduler>();
@@ -211,6 +232,30 @@ if (watchJobOptions.Enabled)
     builder.Services.AddHostedService(sp => sp.GetRequiredService<WatchJobScheduler>());
 }
 
+// Mail-Assistent (opt-in): Postfach-Spiegel, Einstufung, Hinweise auf unbeantwortete Mails.
+// Bausteine werden immer registriert (Capabilities, Tests); der Abgleich im Tick und die
+// Chat-Tools nur, wenn das Feature aktiv ist.
+builder.Services.Configure<MailOptions>(builder.Configuration.GetSection("AutonomousAgent:Mail"));
+var mailOptions = builder.Configuration.GetSection("AutonomousAgent:Mail").Get<MailOptions>() ?? new MailOptions();
+builder.Services.AddScoped<IMailGateway, ImapMailGateway>();
+builder.Services.AddScoped<MailRepository>();
+builder.Services.AddScoped<MailDeletionRepository>();
+builder.Services.AddScoped<MailTriageClassifier>();
+builder.Services.AddScoped<UnansweredMailNudger>();
+builder.Services.AddScoped<MailAssistant>();
+if (mailOptions.Enabled)
+{
+    builder.Services.AddScoped<ITool, ListUnansweredMailsTool>();
+    builder.Services.AddScoped<ITool, SearchMailTool>();
+    builder.Services.AddScoped<ITool, ReadMailTool>();
+    builder.Services.AddScoped<ITool, ListMailFoldersTool>();
+    builder.Services.AddScoped<ITool, MoveMailTool>();
+    builder.Services.AddScoped<ITool, DismissMailReminderTool>();
+    builder.Services.AddScoped<ITool, ProposeMailDeletionTool>();
+    builder.Services.AddScoped<ITool, ExecuteMailDeletionTool>();
+    builder.Services.AddScoped<ITool, RestoreMailTool>();
+}
+
 builder.Services.AddMediator(options =>
 {
     options.ServiceLifetime = ServiceLifetime.Scoped;
@@ -224,6 +269,9 @@ using (var scope = app.Services.CreateScope())
     var initializer = scope.ServiceProvider.GetRequiredService<DbInitializer>();
     initializer.Initialize();
 
+    // Klartext-Bestand (Passwörter, Tokens, API-Keys) nachverschlüsseln — idempotent.
+    scope.ServiceProvider.GetRequiredService<SecretMigrator>().EncryptExisting();
+
     var vapid = scope.ServiceProvider.GetRequiredService<VapidBootstrapper>();
     await vapid.EnsureKeysAsync(CancellationToken.None);
 }
@@ -234,6 +282,16 @@ if (args.Contains("auth"))
     return await GoogleAuthCommand.RunAsync(app.Services, CancellationToken.None);
 }
 
+if (!authOptions.Enabled && !app.Environment.IsDevelopment() && !app.Environment.IsEnvironment("Testing"))
+{
+    app.Logger.LogWarning(
+        "Auth ist DEAKTIVIERT (Auth__Enabled=false): die gesamte API ist ohne Login erreichbar. " +
+        "Den Port nur an localhost binden oder hinter einem Proxy mit Zugriffsschutz betreiben — " +
+        "oder Auth aktivieren (siehe README, Abschnitt Multi-User).");
+}
+
+app.UseSecurityHardening();
+
 app.UseDefaultFiles();
 app.UseStaticFiles();
 
@@ -242,6 +300,9 @@ if (authOptions.Enabled)
     app.UseBffAuth();
     app.MapAuthEndpoints();
 }
+
+// Nach der Authentifizierung, damit pro User (statt nur pro IP) limitiert wird.
+app.UseRateLimiter();
 
 app.MapHealthEndpoints();
 app.MapRulesEndpoints();

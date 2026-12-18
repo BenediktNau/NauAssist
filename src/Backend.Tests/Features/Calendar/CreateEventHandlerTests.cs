@@ -1,3 +1,4 @@
+using Microsoft.EntityFrameworkCore;
 using NauAssist.Backend.Features.Infrastructure.Auth;
 using AwesomeAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -83,14 +84,11 @@ public sealed class CreateEventHandlerTests
 
         var entries = await audit.GetByMessageIdAsync(0, CancellationToken.None); // FK = null → keine Treffer
         entries.Should().BeEmpty(); // weil TriggeringMessageId = null, nicht 0
-        // Tool-Name + Provider-ID prüfen wir via SQL direkt
-        using var conn = db.AppDb.OpenConnection();
-        var toolName = await Dapper.SqlMapper.ExecuteScalarAsync<string>(conn,
-            "SELECT tool_name FROM audit_log LIMIT 1");
-        toolName.Should().Be("create_event");
-        var providerEventId = await Dapper.SqlMapper.ExecuteScalarAsync<string>(conn,
-            "SELECT provider_event_id FROM audit_log LIMIT 1");
-        providerEventId.Should().Be(response.EventId);
+        // Tool-Name + Provider-ID prüfen wir direkt in der Tabelle
+        await using var ctx = db.AppDb.CreateContext();
+        var entry = await ctx.AuditLog.AsNoTracking().FirstAsync();
+        entry.ToolName.Should().Be("create_event");
+        entry.ProviderEventId.Should().Be(response.EventId);
     }
 
     [Fact]

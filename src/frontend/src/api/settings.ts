@@ -1,3 +1,4 @@
+import { describeApiError } from "@/lib/utils";
 export interface LlmSettings {
   ollamaModel: string;
   systemPrompt: string | null;
@@ -33,7 +34,7 @@ export async function updateLlmSettings(
   });
   if (!res.ok) {
     const body = await res.json().catch(() => ({ error: "Unbekannter Fehler" }));
-    throw new Error(body.error ?? `PUT /api/settings/llm failed: ${res.status}`);
+    throw new Error(describeApiError(body.error, `PUT /api/settings/llm failed: ${res.status}`));
   }
 }
 
@@ -67,7 +68,7 @@ export async function updateOllamaSettings(
   });
   if (!res.ok) {
     const body = await res.json().catch(() => ({ error: "Unbekannter Fehler" }));
-    throw new Error(body.error ?? `PUT /api/settings/ollama failed: ${res.status}`);
+    throw new Error(describeApiError(body.error, `PUT /api/settings/ollama failed: ${res.status}`));
   }
 }
 
@@ -86,6 +87,9 @@ export async function testOllamaConnection(
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ host, apiKey }),
   });
+  if (res.status === 403) {
+    return { ok: false, error: describeApiError("admin_required", "Nicht erlaubt") };
+  }
   return res.json();
 }
 
