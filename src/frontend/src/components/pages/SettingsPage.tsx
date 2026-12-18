@@ -21,10 +21,11 @@ import {
   updateLlmSettings,
   getOllamaSettings,
   updateOllamaSettings,
-  testOllamaConnection,
+  testLlmConnection,
   OLLAMA_MODELS,
   type LlmSettings,
   type OllamaSettings,
+  type LlmProvider,
 } from "@/api/settings";
 import {
   getCalendarSettings,
@@ -578,6 +579,18 @@ function AccountFooter() {
   );
 }
 
+const PROVIDERS: { key: LlmProvider; label: string; hint: string }[] = [
+  { key: "ollama", label: "OLLAMA", hint: "Eigener Server" },
+  { key: "openai", label: "CHATGPT", hint: "OpenAI-API-Key" },
+  { key: "anthropic", label: "CLAUDE", hint: "Anthropic-API-Key" },
+];
+
+const MODEL_SUGGESTIONS: Record<LlmProvider, readonly string[]> = {
+  ollama: OLLAMA_MODELS,
+  openai: ["gpt-5", "gpt-5-mini"],
+  anthropic: ["claude-sonnet-5-5", "claude-haiku-5-5", "claude-opus-5-5"],
+};
+
 function LlmSection({
   llm,
   setLlm,
@@ -589,12 +602,14 @@ function LlmSection({
   ollama: OllamaSettings;
   setOllama: (o: OllamaSettings) => void;
 }) {
+  const queryClient = useQueryClient();
   const [llmError, setLlmError] = useState<string | null>(null);
   const [savedFlash, setSavedFlash] = useState(false);
   const [systemPromptDraft, setSystemPromptDraft] = useState(llm.systemPrompt ?? "");
 
+  const [providerDraft, setProviderDraft] = useState<LlmProvider>(ollama.provider);
   const [showAdvanced, setShowAdvanced] = useState(false);
-  const [hostDraft, setHostDraft] = useState(ollama.host);
+  const [hostDraft, setHostDraft] = useState(ollama.provider === "ollama" ? ollama.host : "");
   const [apiKeyDraft, setApiKeyDraft] = useState("");
   const [numCtxDraft, setNumCtxDraft] = useState(String(ollama.numCtx));
   const [tempDraft, setTempDraft] = useState(String(ollama.temperature));
@@ -604,9 +619,15 @@ function LlmSection({
   const [testResult, setTestResult] = useState<string | null>(null);
   const [availableModels, setAvailableModels] = useState<string[] | null>(null);
 
+  const isOllama = providerDraft === "ollama";
+  const providerChanged = providerDraft !== ollama.provider;
+  // Ein gespeicherter Key gilt nur für den gespeicherten Anbieter.
+  const keyStored = ollama.hasApiKey && !providerChanged;
+
   useEffect(() => {
+    if (!ollama.configured) return;
     let cancelled = false;
-    testOllamaConnection(ollama.host, null)
+    testLlmConnection(ollama.provider, ollama.host, null)
       .then((r) => {
         if (cancelled) return;
         if (r.ok && r.models && r.models.length > 0) {
@@ -617,10 +638,11 @@ function LlmSection({
     return () => {
       cancelled = true;
     };
-  }, [ollama.host]);
+  }, [ollama.provider, ollama.host, ollama.configured]);
 
   const ollamaDirty =
-    hostDraft !== ollama.host ||
+    providerChanged ||
+    (isOllama && hostDraft !== ollama.host) ||
     numCtxDraft !== String(ollama.numCtx) ||
     tempDraft !== String(ollama.temperature) ||
     editingOllamaKey;
@@ -628,6 +650,9 @@ function LlmSection({
   const systemPromptDirty =
     (systemPromptDraft.trim() === "" ? null : systemPromptDraft.trim()) !==
     (llm.systemPrompt ?? null);
+
+  const refreshStatus = () =>
+    void queryClient.invalidateQueries({ queryKey: queryKeys.setupStatus });
 
   const saveLlm = async (patch: { ollamaModel?: string; systemPrompt?: string | null }) => {
     setLlmError(null);
@@ -639,11 +664,22 @@ function LlmSection({
       const fresh = await getLlmSettings();
       setLlm(fresh);
       setSystemPromptDraft(fresh.systemPrompt ?? "");
+      setOllama(await getOllamaSettings());
+      refreshStatus();
       setSavedFlash(true);
       setTimeout(() => setSavedFlash(false), 2500);
     } catch (e) {
       setLlmError(String((e as Error).message ?? e));
     }
+  };
+
+  const selectProvider = (p: LlmProvider) => {
+    setProviderDraft(p);
+    setTestResult(null);
+    setAvailableModels(null);
+    setApiKeyDraft("");
+    setEditingOllamaKey(p !== ollama.provider);
+    if (p === "ollama" && ollama.provider !== "ollama") setHostDraft("");
   };
 
   const saveOllama = async () => {
@@ -652,18 +688,21 @@ function LlmSection({
     try {
       const apiKey = editingOllamaKey ? apiKeyDraft : null;
       await updateOllamaSettings({
-        host: hostDraft,
+        provider: providerDraft,
+        host: isOllama ? hostDraft : "",
         apiKey,
         numCtx: parseInt(numCtxDraft, 10),
         temperature: parseFloat(tempDraft),
       });
       const fresh = await getOllamaSettings();
       setOllama(fresh);
-      setHostDraft(fresh.host);
+      setProviderDraft(fresh.provider);
+      setHostDraft(fresh.provider === "ollama" ? fresh.host : "");
       setNumCtxDraft(String(fresh.numCtx));
       setTempDraft(String(fresh.temperature));
       setApiKeyDraft("");
       setEditingOllamaKey(false);
+      refreshStatus();
     } catch (e) {
       setOllamaError(String((e as Error).message ?? e));
     } finally {
@@ -673,7 +712,11 @@ function LlmSection({
 
   const runTest = async () => {
     setTestResult("// TESTE …");
-    const r = await testOllamaConnection(hostDraft, editingOllamaKey ? apiKeyDraft : null);
+    const r = await testLlmConnection(
+      providerDraft,
+      isOllama ? hostDraft : "",
+      editingOllamaKey ? apiKeyDraft : null,
+    );
     if (r.ok) {
       if (r.models && r.models.length > 0) {
         setAvailableModels(r.models);
@@ -686,14 +729,129 @@ function LlmSection({
 
   return (
     <div id="section-llm">
-      <SectionHead n={1} label="SPRACHMODELL" title="Wie Nau denkt." />
+      <SectionHead
+        n={1}
+        label="SPRACHMODELL"
+        title="Wie Nau denkt."
+        kicker="Du nutzt dein eigenes Modell mit deinem eigenen Key – Ollama auf deinem Server, ChatGPT oder Claude."
+      />
 
-      <Row label="Modell" hint="Vorschläge — oder eigenes lokal gepulltes Modell eintippen.">
+      {!ollama.configured && (
+        <div className="mb-2 rounded-xl border border-nau-accent/60 bg-white/[0.02] px-4 py-3 font-mono text-[11px] tracking-mono text-nau-accent">
+          // NOCH KEIN EIGENES MODELL — ANBIETER WÄHLEN, KEY EINTRAGEN, VERBINDUNG SPEICHERN, MODELL WÄHLEN.
+        </div>
+      )}
+
+      <Row label="Anbieter" hint="Wo dein Modell läuft.">
+        <div className="grid w-full grid-cols-3 gap-2 lg:max-w-[480px]">
+          {PROVIDERS.map((p) => {
+            const active = p.key === providerDraft;
+            return (
+              <button
+                key={p.key}
+                type="button"
+                onClick={() => selectProvider(p.key)}
+                aria-pressed={active}
+                className={
+                  "flex min-h-16 cursor-pointer flex-col items-start justify-center gap-1 rounded-xl border px-3 py-2.5 text-left transition-colors " +
+                  (active
+                    ? "border-nau-accent bg-nau-accent/10 text-nau-accent"
+                    : "border-nau-line bg-white/[0.02] text-nau-fg hover:border-nau-accent hover:text-nau-accent")
+                }
+              >
+                <span className="font-mono text-[11px] tracking-mono-wide">{p.label}</span>
+                <span className="font-sans text-[11px] text-nau-fg-dim">{p.hint}</span>
+              </button>
+            );
+          })}
+        </div>
+      </Row>
+
+      {isOllama && (
+        <Row label="Ollama-Host" hint="Z.B. http://mein-server:11434 oder hinter einem Reverse-Proxy.">
+          <TextInput value={hostDraft} onChange={setHostDraft} placeholder="http://mein-server:11434" />
+        </Row>
+      )}
+
+      <Row
+        label="API-Key"
+        hint={isOllama ? "Optional – nötig, wenn dein Server einen Key verlangt." : "Pflicht. Bleibt verschlüsselt gespeichert."}
+      >
+        {keyStored && !editingOllamaKey ? (
+          <div className="flex flex-col gap-3 lg:flex-row lg:items-center">
+            <span className="font-mono text-[12px] tracking-mono text-nau-fg-dim">•••••• GESPEICHERT</span>
+            <SecondaryButton onClick={() => setEditingOllamaKey(true)}>ÄNDERN</SecondaryButton>
+          </div>
+        ) : (
+          <div className="flex flex-col gap-3 lg:flex-row lg:items-center">
+            <input
+              type="password"
+              value={apiKeyDraft}
+              onChange={(e) => {
+                setApiKeyDraft(e.target.value);
+                setEditingOllamaKey(true);
+              }}
+              placeholder={isOllama ? "optional" : providerDraft === "openai" ? "sk-…" : "sk-ant-…"}
+              className="min-h-11 w-full rounded-xl border border-nau-line bg-white/[0.03] px-3.5 py-3 font-sans text-sm text-nau-fg lg:max-w-[360px] lg:flex-1"
+            />
+            {keyStored && (
+              <SecondaryButton
+                onClick={() => {
+                  setEditingOllamaKey(false);
+                  setApiKeyDraft("");
+                }}
+              >
+                ABBRECHEN
+              </SecondaryButton>
+            )}
+          </div>
+        )}
+      </Row>
+
+      {isOllama && (
+        <Row label="Erweitert" hint="Kontext-Größe und Temperatur.">
+          <button
+            type="button"
+            onClick={() => setShowAdvanced(!showAdvanced)}
+            className="cursor-pointer bg-transparent font-mono text-[11px] tracking-mono-wide text-nau-fg-dim"
+          >
+            {showAdvanced ? "▼ EINKLAPPEN" : "▶ AUSKLAPPEN"}
+          </button>
+        </Row>
+      )}
+
+      {isOllama && showAdvanced && (
+        <>
+          <Row label="NumCtx" hint="Kontextfenster in Tokens (8192 / 16384 / …).">
+            <TextInput type="number" value={numCtxDraft} onChange={setNumCtxDraft} />
+          </Row>
+          <Row label="Temperature" hint="0.0 = deterministisch, 1.0 = kreativ.">
+            <TextInput type="number" value={tempDraft} onChange={setTempDraft} />
+          </Row>
+        </>
+      )}
+
+      <div className="flex flex-col gap-3 border-b border-nau-line py-4 lg:flex-row lg:items-center">
+        <SecondaryButton onClick={runTest}>VERBINDUNG TESTEN</SecondaryButton>
+        <PrimaryButton onClick={saveOllama} disabled={!ollamaDirty || ollamaSaving}>
+          VERBINDUNG SPEICHERN ↵
+        </PrimaryButton>
+        {testResult && (
+          <span className="font-mono text-[10px] tracking-mono-wide text-nau-fg-dim">{testResult}</span>
+        )}
+        {ollamaError && (
+          <span className="font-mono text-[10px] tracking-mono-wide text-nau-danger">
+            // FEHLER: {ollamaError}
+          </span>
+        )}
+      </div>
+
+      <Row label="Modell" hint="Vorschläge aus dem Verbindungstest – oder Namen selbst eintippen.">
         <ModelCombobox
           value={llm.ollamaModel}
           onCommit={(v) => saveLlm({ ollamaModel: v })}
-          suggestions={availableModels ?? OLLAMA_MODELS}
-          placeholder="z.B. gemma4:26b"
+          suggestions={availableModels ?? MODEL_SUGGESTIONS[providerDraft]}
+          placeholder={MODEL_SUGGESTIONS[providerDraft][0]}
         />
       </Row>
 
@@ -739,94 +897,6 @@ function LlmSection({
           </div>
         </div>
       </Row>
-
-      <Row label="Ollama erweitert" hint="Host, API-Key, Kontext-Größe, Temperatur.">
-        <button
-          type="button"
-          onClick={() => setShowAdvanced(!showAdvanced)}
-          className="cursor-pointer bg-transparent font-mono text-[11px] tracking-mono-wide text-nau-fg-dim"
-        >
-          {showAdvanced ? "▼ EINKLAPPEN" : "▶ AUSKLAPPEN"}
-        </button>
-      </Row>
-
-      {showAdvanced && (
-        <>
-          <Row
-            label="Ollama-Host"
-            hint="Z.B. http://localhost:11434 oder hinter einem Reverse-Proxy."
-          >
-            <div className="flex w-full flex-col gap-2 lg:max-w-[480px]">
-              <div className="flex flex-col gap-3 lg:flex-row lg:items-center">
-                <TextInput
-                  value={hostDraft}
-                  onChange={setHostDraft}
-                  placeholder="http://localhost:11434"
-                />
-                <SecondaryButton onClick={runTest}>TESTEN</SecondaryButton>
-              </div>
-              {testResult && (
-                <div className="font-mono text-[10px] tracking-mono-wide text-nau-fg-dim">
-                  {testResult}
-                </div>
-              )}
-            </div>
-          </Row>
-
-          <Row label="Ollama API-Key" hint="Optional. Bearer-Token für Reverse-Proxy-Endpoints.">
-            {ollama.hasApiKey && !editingOllamaKey ? (
-              <div className="flex flex-col gap-3 lg:flex-row lg:items-center">
-                <span className="font-mono text-[12px] tracking-mono text-nau-fg-dim">
-                  •••••• GESPEICHERT
-                </span>
-                <SecondaryButton onClick={() => setEditingOllamaKey(true)}>ÄNDERN</SecondaryButton>
-              </div>
-            ) : (
-              <div className="flex flex-col gap-3 lg:flex-row lg:items-center">
-                <input
-                  type="password"
-                  value={apiKeyDraft}
-                  onChange={(e) => {
-                    setApiKeyDraft(e.target.value);
-                    setEditingOllamaKey(true);
-                  }}
-                  placeholder="optional"
-                  className="min-h-11 w-full rounded-xl border border-nau-line bg-white/[0.03] px-3.5 py-3 font-sans text-sm text-nau-fg lg:max-w-[360px] lg:flex-1"
-                />
-                {ollama.hasApiKey && (
-                  <SecondaryButton
-                    onClick={() => {
-                      setEditingOllamaKey(false);
-                      setApiKeyDraft("");
-                    }}
-                  >
-                    ABBRECHEN
-                  </SecondaryButton>
-                )}
-              </div>
-            )}
-          </Row>
-
-          <Row label="NumCtx" hint="Kontextfenster in Tokens (8192 / 16384 / …).">
-            <TextInput type="number" value={numCtxDraft} onChange={setNumCtxDraft} />
-          </Row>
-
-          <Row label="Temperature" hint="0.0 = deterministisch, 1.0 = kreativ.">
-            <TextInput type="number" value={tempDraft} onChange={setTempDraft} />
-          </Row>
-
-          <div className="flex flex-col gap-3 border-b border-nau-line py-4 lg:flex-row lg:items-center">
-            <PrimaryButton onClick={saveOllama} disabled={!ollamaDirty || ollamaSaving}>
-              OLLAMA SPEICHERN ↵
-            </PrimaryButton>
-            {ollamaError && (
-              <span className="font-mono text-[10px] tracking-mono-wide text-nau-danger">
-                // FEHLER: {ollamaError}
-              </span>
-            )}
-          </div>
-        </>
-      )}
 
       {savedFlash && (
         <div className="border-b border-nau-line py-3 font-mono text-[10px] tracking-mono-wide text-nau-accent">

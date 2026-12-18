@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { SlotInfo } from "@/api/types";
 import { useChat } from "@/hooks/useChat";
+import { useSetupStatusQuery } from "@/hooks/queries";
 import { ChatBubble } from "./ChatBubble";
 import { ClearDivider } from "./ClearDivider";
 import { MessageInput } from "./MessageInput";
@@ -55,6 +56,8 @@ export function ChatView({ onNavigate }: ChatViewProps) {
     closeMoveEventsModal,
     bumpCalendarReload,
   } = useChat();
+  const setupStatus = useSetupStatusQuery();
+  const llmMissing = setupStatus.data?.llmConfigured === false;
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const bottomRef = useRef<HTMLDivElement | null>(null);
   const composerRef = useRef<HTMLDivElement | null>(null);
@@ -146,7 +149,11 @@ export function ChatView({ onNavigate }: ChatViewProps) {
               ref={composerRef}
               className="nau-glass absolute inset-x-3 bottom-[calc(var(--nau-tabbar-space)+0.5rem)] rounded-[26px] p-2.5 shadow-[0_10px_36px_rgba(0,0,0,0.5)] lg:inset-x-5 lg:bottom-5 lg:p-3"
             >
-              <MessageInput onSend={send} disabled={sending} />
+              {llmMissing ? (
+                <LlmMissingNotice onSetup={() => onNavigate("settings")} />
+              ) : (
+                <MessageInput onSend={send} disabled={sending} />
+              )}
             </div>
           </section>
 
@@ -239,6 +246,27 @@ function WelcomeBlock({ onPickPrompt }: WelcomeBlockProps) {
           </button>
         ))}
       </div>
+    </div>
+  );
+}
+
+/** Ersetzt die Eingabe, solange der Nutzer kein eigenes Sprachmodell hat. */
+function LlmMissingNotice({ onSetup }: { onSetup: () => void }) {
+  return (
+    <div className="flex flex-col gap-3 px-3 py-2 lg:flex-row lg:items-center lg:justify-between">
+      <div className="min-w-0">
+        <div className="font-mono text-[10px] tracking-mono-wide text-nau-accent">// SPRACHMODELL FEHLT</div>
+        <p className="m-0 mt-1 font-sans text-sm leading-relaxed text-nau-fg">
+          Bevor Nau antworten kann, brauchst du ein eigenes Sprachmodell.
+        </p>
+      </div>
+      <button
+        type="button"
+        onClick={onSetup}
+        className="min-h-11 shrink-0 cursor-pointer rounded-xl border border-nau-accent bg-nau-accent px-4 py-2.5 font-mono text-[11px] tracking-mono-wide text-nau-bg transition-opacity hover:opacity-90"
+      >
+        MODELL EINRICHTEN →
+      </button>
     </div>
   );
 }
