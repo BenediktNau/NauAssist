@@ -1,5 +1,5 @@
 using System.Text.Json;
-using Dapper;
+using Microsoft.EntityFrameworkCore;
 using NauAssist.Backend.Features.Infrastructure.Auth;
 using NauAssist.Backend.Features.Infrastructure.Persistence;
 
@@ -35,90 +35,80 @@ public sealed class MailDeletionRepository
     public async Task<MailDeletionRequest> CreateAsync(
         IReadOnlyList<MailDeletionItem> items, string reason, DateTimeOffset now, CancellationToken ct)
     {
-        using var conn = _db.OpenConnection();
-        var id = await conn.ExecuteScalarAsync<long>(new CommandDefinition(
-            """
-            INSERT INTO mail_deletion_requests(user_id, items_json, reason, status, created_at)
-            VALUES(@userId, @itemsJson, @reason, 'pending', @now);
-            SELECT last_insert_rowid();
-            """,
-            new { userId = _user.UserId, itemsJson = JsonSerializer.Serialize(items, JsonOpts), reason, now = now.ToString("O") },
-            cancellationToken: ct));
-        return new MailDeletionRequest(id, items, reason, false, now);
+        await using var db = _db.CreateContext();
+        var row = new MailDeletionRequestRow
+        {
+            UserId = _user.UserId,
+            ItemsJson = JsonSerializer.Serialize(items, JsonOpts),
+            Reason = reason,
+            Status = "pending",
+            CreatedAt = now,
+        };
+        db.MailDeletionRequests.Add(row);
+        await db.SaveChangesAsync(ct);
+        return new MailDeletionRequest(row.Id, items, reason, false, now);
     }
 
     public async Task<MailDeletionRequest?> GetAsync(long id, CancellationToken ct)
     {
-        using var conn = _db.OpenConnection();
-        var row = await conn.QuerySingleOrDefaultAsync<(long id, string items_json, string reason, string status, string created_at)?>(
-            new CommandDefinition(
-                "SELECT id, items_json, reason, status, created_at FROM mail_deletion_requests WHERE id = @id AND user_id = @userId;",
-                new { id, userId = _user.UserId },
-                cancellationToken: ct));
-        if (row is null) return null;
-        var r = row.Value;
+        await using var db = _db.CreateContext();
+        var userId = _user.UserId;
+        var r = await db.MailDeletionRequests.AsNoTracking()
+            .FirstOrDefaultAsync(x => x.Id == id && x.UserId == userId, ct);
+        if (r is null) return null;
         return new MailDeletionRequest(
-            r.id,
-            JsonSerializer.Deserialize<List<MailDeletionItem>>(r.items_json, JsonOpts) ?? [],
-            r.reason,
-            r.status == "executed",
-            DateTimeOffset.Parse(r.created_at));
+            r.Id,
+            JsonSerializer.Deserialize<List<MailDeletionItem>>(r.ItemsJson, JsonOpts) ?? [],
+            r.Reason,
+            r.Status == "executed",
+            r.CreatedAt);
     }
 
     public async Task MarkExecutedAsync(long id, DateTimeOffset now, CancellationToken ct)
     {
-        using var conn = _db.OpenConnection();
-        await conn.ExecuteAsync(new CommandDefinition(
-            "UPDATE mail_deletion_requests SET status = 'executed', executed_at = @now WHERE id = @id AND user_id = @userId;",
-            new { id, userId = _user.UserId, now = now.ToString("O") },
-            cancellationToken: ct));
+        await using var db = _db.CreateContext();
+        var userId = _user.UserId;
+        await db.MailDeletionRequests.Where(x => x.Id == id && x.UserId == userId)
+            .ExecuteUpdateAsync(s => s
+                .SetProperty(x => x.Status, "executed")
+                .SetProperty(x => x.ExecutedAt, (DateTimeOffset?)now), ct);
     }
 
     public async Task LogTrashedAsync(
         long accountId, MailMoveResult moved, DateTimeOffset now, CancellationToken ct)
     {
-        using var conn = _db.OpenConnection();
-        await conn.ExecuteAsync(new CommandDefinition(
-            """
-            INSERT INTO mail_trash_log(user_id, account_id, message_id, subject, from_address, original_folder, trashed_at)
-            VALUES(@userId, @accountId, @messageId, @subject, @from, @originalFolder, @now);
-            """,
-            new
-            {
-                userId = _user.UserId,
-                accountId,
-                messageId = moved.MessageId,
-                subject = moved.Subject,
-                from = moved.FromAddress,
-                originalFolder = moved.SourceFolder,
-                now = now.ToString("O"),
-            },
-            cancellationToken: ct));
+        await using var db = _db.CreateContext();
+        db.MailTrashLog.Add(new MailTrashLogRow
+        {
+            UserId = _user.UserId,
+            AccountId = accountId,
+            MessageId = moved.MessageId,
+            Subject = moved.Subject,
+            FromAddress = moved.FromAddress,
+            OriginalFolder = moved.SourceFolder,
+            TrashedAt = now,
+        });
+        await db.SaveChangesAsync(ct);
     }
 
     /// <summary>Jüngster, noch nicht wiederhergestellter Papierkorb-Eintrag zu einer Message-ID.</summary>
     public async Task<MailTrashEntry?> FindTrashedAsync(long accountId, string? messageId, CancellationToken ct)
     {
         if (string.IsNullOrEmpty(messageId)) return null;
-        using var conn = _db.OpenConnection();
-        var row = await conn.QuerySingleOrDefaultAsync<(long id, long account_id, string? message_id, string original_folder)?>(
-            new CommandDefinition(
-                """
-                SELECT id, account_id, message_id, original_folder FROM mail_trash_log
-                WHERE user_id = @userId AND account_id = @accountId AND message_id = @messageId AND restored_at IS NULL
-                ORDER BY id DESC LIMIT 1;
-                """,
-                new { userId = _user.UserId, accountId, messageId },
-                cancellationToken: ct));
-        return row is null ? null : new MailTrashEntry(row.Value.id, row.Value.account_id, row.Value.message_id, row.Value.original_folder);
+        await using var db = _db.CreateContext();
+        var userId = _user.UserId;
+        var r = await db.MailTrashLog.AsNoTracking()
+            .Where(x => x.UserId == userId && x.AccountId == accountId && x.MessageId == messageId && x.RestoredAt == null)
+            .OrderByDescending(x => x.Id)
+            .FirstOrDefaultAsync(ct);
+        return r is null ? null : new MailTrashEntry(r.Id, r.AccountId, r.MessageId, r.OriginalFolder);
     }
 
     public async Task MarkRestoredAsync(long trashEntryId, DateTimeOffset now, CancellationToken ct)
     {
-        using var conn = _db.OpenConnection();
-        await conn.ExecuteAsync(new CommandDefinition(
-            "UPDATE mail_trash_log SET restored_at = @now WHERE id = @id AND user_id = @userId;",
-            new { id = trashEntryId, userId = _user.UserId, now = now.ToString("O") },
-            cancellationToken: ct));
+        await using var db = _db.CreateContext();
+        var userId = _user.UserId;
+        await db.MailTrashLog.Where(x => x.Id == trashEntryId && x.UserId == userId)
+            .ExecuteUpdateAsync(s => s.SetProperty(x => x.RestoredAt, (DateTimeOffset?)now), ct);
     }
 }

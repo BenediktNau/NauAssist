@@ -7,6 +7,7 @@ namespace NauAssist.Backend.Tests.Helpers;
 public class TestAppFactory : WebApplicationFactory<Program>
 {
     private readonly string _dbPath;
+    private readonly (string Database, string ConnectionString)? _postgres = TestPostgres.CreateDatabase();
 
     public TestAppFactory()
     {
@@ -20,10 +21,16 @@ public class TestAppFactory : WebApplicationFactory<Program>
         builder.UseEnvironment("Testing");
         builder.ConfigureAppConfiguration(cfg =>
         {
-            cfg.AddInMemoryCollection(new Dictionary<string, string?>
-            {
-                ["Persistence:DatabasePath"] = _dbPath,
-            });
+            cfg.AddInMemoryCollection(_postgres is null
+                ? new Dictionary<string, string?>
+                {
+                    ["Persistence:DatabasePath"] = _dbPath,
+                }
+                : new Dictionary<string, string?>
+                {
+                    ["Persistence:Provider"] = "postgres",
+                    ["Persistence:ConnectionString"] = _postgres.Value.ConnectionString,
+                });
         });
     }
 
@@ -32,6 +39,7 @@ public class TestAppFactory : WebApplicationFactory<Program>
         base.Dispose(disposing);
         try
         {
+            if (_postgres is not null) TestPostgres.DropDatabase(_postgres.Value.Database);
             Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
             if (File.Exists(_dbPath)) File.Delete(_dbPath);
         }

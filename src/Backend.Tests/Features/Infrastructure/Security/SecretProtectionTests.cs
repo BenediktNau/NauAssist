@@ -1,6 +1,5 @@
 using System.Text;
 using AwesomeAssertions;
-using Dapper;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.Extensions.Logging.Abstractions;
 using NauAssist.Backend.Features.AutonomousAgent.Sources;
@@ -68,13 +67,13 @@ public sealed class SecretProtectionTests
         await oauth.StoreAsync("user", new Dictionary<string, string> { ["refresh_token"] = "refresh-123" });
 
         // Rohdaten: keines der Geheimnisse darf im Klartext auftauchen.
-        using (var conn = temp.AppDb.OpenConnection())
+        using (var db = temp.AppDb.CreateContext())
         {
             var raw = string.Join("\n",
-                conn.Query<string>("SELECT value FROM app_settings;")
-                    .Concat(conn.Query<string>("SELECT value FROM user_settings;"))
-                    .Concat(conn.Query<string>("SELECT credentials_json FROM source_accounts;"))
-                    .Concat(conn.Query<byte[]>("SELECT value FROM google_oauth;").Select(Encoding.UTF8.GetString)));
+                db.AppSettings.Select(s => s.Value).ToList()
+                    .Concat(db.UserSettings.Select(s => s.Value).ToList())
+                    .Concat(db.SourceAccounts.Select(a => a.CredentialsJson).ToList())
+                    .Concat(db.GoogleOAuth.Select(o => o.Value).ToList().Select(Encoding.UTF8.GetString)));
 
             foreach (var secret in new[]
                      {
@@ -114,18 +113,18 @@ public sealed class SecretProtectionTests
         migrator.EncryptExisting();
         migrator.EncryptExisting(); // zweiter Lauf darf nichts doppelt verschlüsseln
 
-        using (var conn = temp.AppDb.OpenConnection())
+        using (var db = temp.AppDb.CreateContext())
         {
-            conn.QuerySingle<string>("SELECT value FROM app_settings WHERE key = 'ollama.api_key';")
+            db.AppSettings.Single(x => x.Key == "ollama.api_key").Value
                 .Should().StartWith(SecretProtector.Prefix);
-            conn.QuerySingle<string>("SELECT value FROM user_settings WHERE key = 'push.pushover_token';")
+            db.UserSettings.Single(x => x.Key == "push.pushover_token").Value
                 .Should().StartWith(SecretProtector.Prefix);
-            conn.QuerySingle<string>("SELECT credentials_json FROM source_accounts;")
+            db.SourceAccounts.Single().CredentialsJson
                 .Should().StartWith(SecretProtector.Prefix);
-            Encoding.UTF8.GetString(conn.QuerySingle<byte[]>("SELECT value FROM google_oauth;"))
+            Encoding.UTF8.GetString(db.GoogleOAuth.Single().Value)
                 .Should().StartWith(SecretProtector.Prefix);
             // Nicht-geheime Settings bleiben unangetastet.
-            conn.QuerySingle<string>("SELECT value FROM app_settings WHERE key = 'ollama.host';").Should().Be("http://x");
+            db.AppSettings.Single(x => x.Key == "ollama.host").Value.Should().Be("http://x");
         }
 
         var settings = new AppSettingsRepository(temp.AppDb, user, protector);

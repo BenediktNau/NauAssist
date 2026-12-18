@@ -1,5 +1,6 @@
+using Microsoft.EntityFrameworkCore;
+using NauAssist.Backend.Features.Infrastructure.Persistence;
 using NauAssist.Backend.Features.Infrastructure.Auth;
-using Dapper;
 using AwesomeAssertions;
 using NauAssist.Backend.Features.Settings;
 using NauAssist.Backend.Tests.Helpers;
@@ -42,23 +43,19 @@ public sealed class AppSettingsRepositoryGoogleCredentialsTests
         using var db = new TempSqliteDb();
         var repo = new AppSettingsRepository(db.AppDb, new UserContextHolder());
 
-        using (var conn = db.AppDb.OpenConnection())
+        await using (var ctx = db.AppDb.CreateContext())
         {
-            await conn.ExecuteAsync(
-                @"INSERT INTO google_oauth(key, value, updated_at)
-                  VALUES('test-key', X'00', @ts);",
-                new { ts = DateTimeOffset.UtcNow.ToString("O") });
+            ctx.GoogleOAuth.Add(new GoogleOAuthRow { Key = "test-key", Value = [0], UpdatedAt = DateTimeOffset.UtcNow });
+            await ctx.SaveChangesAsync();
         }
 
         await repo.SetGoogleCredentialsAsync(
             new GoogleCredentials("new-id", "new-secret"),
             CancellationToken.None);
 
-        using (var conn = db.AppDb.OpenConnection())
+        await using (var ctx = db.AppDb.CreateContext())
         {
-            var count = await conn.ExecuteScalarAsync<long>(
-                "SELECT COUNT(*) FROM google_oauth;");
-            count.Should().Be(0);
+            (await ctx.GoogleOAuth.CountAsync()).Should().Be(0);
         }
     }
 }
