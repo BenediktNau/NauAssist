@@ -4,23 +4,35 @@ using NauAssist.Backend.Features.Infrastructure.Llm;
 namespace NauAssist.Backend.Tests.Features.Infrastructure.Llm;
 
 /// <summary>
-/// SSRF-Schutz für LLM-Hosts: nur der Betreiber-Host (und Single-User ohne Auth) darf ins
-/// interne Netz, jeder vom User eingetragene Host läuft über den gehärteten Client.
+/// SSRF-Schutz für LLM-Hosts: nur Hosts auf <c>Network:TrustedHosts</c> (und Single-User ohne Auth)
+/// dürfen ins interne Netz, jeder andere vom User eingetragene Host läuft über den gehärteten Client.
 /// </summary>
 public sealed class LlmHttpTests
 {
+    private static readonly NetworkOptions Lan = new() { TrustedHosts = ["ollama.lan"] };
+
     [Theory]
-    [InlineData("http://ollama.lan:11434", "http://ollama.lan:11434", true, LlmHttp.TrustedClientName)]
-    [InlineData("http://ollama.lan:11434/", "http://OLLAMA.lan:11434", true, LlmHttp.TrustedClientName)]
-    [InlineData("http://192.168.1.5:11434", "http://ollama.lan:11434", true, LlmHttp.GuardedClientName)]
-    [InlineData("https://api.openai.com/v1", "http://ollama.lan:11434", true, LlmHttp.GuardedClientName)]
-    [InlineData("http://192.168.1.5:11434", null, true, LlmHttp.GuardedClientName)]
-    [InlineData("http://192.168.1.5:11434", "http://ollama.lan:11434", false, LlmHttp.TrustedClientName)]
-    public void ClientNameFor_NurBetreiberHostOderSingleUserIstVertraut(
-        string host, string? operatorHost, bool authEnabled, string expected)
+    [InlineData("HTTP://Ollama.LAN:11434/v1/", true)]
+    [InlineData("http://ollama.lan", true)]
+    [InlineData("http://evil.lan", false)]
+    [InlineData("kein url", false)]
+    [InlineData(null, false)]
+    public void IsTrusted_VergleichtNurHostname(string? url, bool expected)
     {
-        LlmHttp.ClientNameFor(host, operatorHost, authEnabled).Should().Be(expected);
+        Lan.IsTrusted(url).Should().Be(expected);
     }
+
+    [Fact]
+    public void ClientNameFor_TrustedHost_Trusted() =>
+        LlmHttp.ClientNameFor("http://ollama.lan:11434", Lan, authEnabled: true).Should().Be(LlmHttp.TrustedClientName);
+
+    [Fact]
+    public void ClientNameFor_FremderHost_Guarded() =>
+        LlmHttp.ClientNameFor("http://192.168.1.5:11434", Lan, authEnabled: true).Should().Be(LlmHttp.GuardedClientName);
+
+    [Fact]
+    public void ClientNameFor_OhneAuth_ImmerTrusted() =>
+        LlmHttp.ClientNameFor("http://192.168.1.5:11434", Lan, authEnabled: false).Should().Be(LlmHttp.TrustedClientName);
 
     [Fact]
     public async Task ReadModelNames_LiestModellnamen()

@@ -4,8 +4,8 @@ namespace NauAssist.Backend.Features.Infrastructure.Llm;
 
 /// <summary>
 /// Auswahl des HTTP-Clients für LLM-Aufrufe (Chat und Verbindungstest).
-/// Der Betreiber-Host (globale Vorgabe, typischerweise ein Ollama im LAN) ist vertraut.
-/// Jeder vom User eingetragene Host läuft über den SSRF-gehärteten Client
+/// Hosts auf <see cref="NetworkOptions.TrustedHosts"/> (typischerweise das Ollama im LAN) sind vertraut.
+/// Jeder andere vom User eingetragene Host läuft über den SSRF-gehärteten Client
 /// (<see cref="NauAssist.Backend.Features.Web.SsrfGuard"/>), damit ein User den Server nicht als Türöffner ins interne
 /// Netz nutzen kann. Ohne Auth (Single-User) gibt es keine fremden User ⇒ kein Filter.
 /// </summary>
@@ -14,10 +14,10 @@ public static class LlmHttp
     public const string TrustedClientName = "Ollama";
     public const string GuardedClientName = "LlmGuarded";
 
-    public static string ClientNameFor(string host, string? operatorHost, bool authEnabled)
+    public static string ClientNameFor(string url, NetworkOptions network, bool authEnabled)
     {
         if (!authEnabled) return TrustedClientName;
-        return SameHost(host, operatorHost) ? TrustedClientName : GuardedClientName;
+        return network.IsTrusted(url) ? TrustedClientName : GuardedClientName;
     }
 
     /// <summary>Gleicher Host, unabhängig von Groß-/Kleinschreibung und abschließendem Schrägstrich.</summary>

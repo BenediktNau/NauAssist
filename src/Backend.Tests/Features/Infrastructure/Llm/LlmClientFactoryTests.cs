@@ -74,7 +74,7 @@ public sealed class LlmClientFactoryTests
     {
         var httpFactory = new TestHttpClientFactory();
         var factory = NewFactory(new LlmSettings("gpt-5"), httpFactory: httpFactory,
-            host: "https://api.openai.com", operatorHost: "http://ollama.lan:11434", authEnabled: true);
+            host: "https://api.openai.com", trustedHost: "ollama.lan", authEnabled: true);
 
         await factory.CreateInternalForTestAsync();
 
@@ -86,7 +86,7 @@ public sealed class LlmClientFactoryTests
     {
         var httpFactory = new TestHttpClientFactory();
         var factory = NewFactory(new LlmSettings("gemma4:26b"), httpFactory: httpFactory,
-            host: "http://ollama.lan:11434", operatorHost: "http://ollama.lan:11434", authEnabled: true);
+            host: "http://ollama.lan:11434", trustedHost: "ollama.lan", authEnabled: true);
 
         await factory.CreateInternalForTestAsync();
 
@@ -99,7 +99,7 @@ public sealed class LlmClientFactoryTests
         string? optionsSystemPrompt = "sys",
         TestHttpClientFactory? httpFactory = null,
         string host = "http://localhost:11434",
-        string? operatorHost = "http://localhost:11434",
+        string trustedHost = "localhost",
         bool authEnabled = false)
     {
         var ollama = Options.Create(new OllamaOptions
@@ -112,11 +112,12 @@ public sealed class LlmClientFactoryTests
 
         var repo = new FakeSettingsRepo(
             settings,
-            new OllamaUserSettings(host, ollamaApiKey, 16384, 0.3, operatorHost));
+            new OllamaUserSettings(host, ollamaApiKey, 16384, 0.3));
         var loggerFactory = NullLoggerFactory.Instance;
 
         return new LlmClientFactory(httpFactory ?? new TestHttpClientFactory(), repo, ollama,
-            Options.Create(new AuthOptions { Enabled = authEnabled }), loggerFactory);
+            Options.Create(new AuthOptions { Enabled = authEnabled }),
+            Options.Create(new NetworkOptions { TrustedHosts = [trustedHost] }), loggerFactory);
     }
 
     private sealed class FakeSettingsRepo : IAppSettingsRepository

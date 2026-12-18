@@ -18,6 +18,7 @@ public sealed class LlmClientFactory : ILlmClientFactory
     private readonly IAppSettingsRepository _settings;
     private readonly OllamaOptions _ollamaDefaults;
     private readonly bool _authEnabled;
+    private readonly NetworkOptions _network;
     private readonly ILoggerFactory _loggerFactory;
 
     public LlmClientFactory(
@@ -25,8 +26,10 @@ public sealed class LlmClientFactory : ILlmClientFactory
         IAppSettingsRepository settings,
         IOptions<OllamaOptions> ollamaDefaults,
         IOptions<AuthOptions> auth,
+        IOptions<NetworkOptions> network,
         ILoggerFactory loggerFactory)
     {
+        _network = network.Value;
         _authEnabled = auth.Value.Enabled;
         _httpFactory = httpFactory;
         _settings = settings;
@@ -61,7 +64,7 @@ public sealed class LlmClientFactory : ILlmClientFactory
 
         // Vom User eingetragene Hosts laufen über den SSRF-gehärteten Client.
         var http = _httpFactory.CreateClient(
-            LlmHttp.ClientNameFor(ollamaUser.Host, ollamaUser.OperatorHost, _authEnabled));
+            LlmHttp.ClientNameFor(ollamaUser.Host, _network, _authEnabled));
         http.BaseAddress = new Uri(ollamaUser.Host.TrimEnd('/') + "/v1/");
 
         if (!string.IsNullOrWhiteSpace(ollamaUser.ApiKey))

@@ -113,6 +113,7 @@ public static class SettingsEndpoints
             IHttpClientFactory httpFactory,
             IAppSettingsRepository settings,
             IOptions<AuthOptions> auth,
+            IOptions<NetworkOptions> network,
             ILogger<TestOllamaPayload> logger,
             CancellationToken ct) =>
         {
@@ -122,10 +123,9 @@ public static class SettingsEndpoints
                 return Results.Ok(new TestOllamaResult(false, null, "Host muss absolute http(s)-URL sein."));
             }
 
-            // Wie im Chat: nur der Betreiber-Host darf ins interne Netz, sonst SSRF-Schutz.
-            var operatorHost = (await settings.GetOllamaAsync(ct)).OperatorHost;
+            // Wie im Chat: nur vertrauenswürdige Hosts dürfen ins interne Netz, sonst SSRF-Schutz.
             var http = httpFactory.CreateClient(
-                LlmHttp.ClientNameFor(payload.Host, operatorHost, auth.Value.Enabled));
+                LlmHttp.ClientNameFor(payload.Host, network.Value, auth.Value.Enabled));
             http.Timeout = TimeSpan.FromSeconds(5);
             var req = new HttpRequestMessage(HttpMethod.Get,
                 new Uri(new Uri(payload.Host.TrimEnd('/') + "/"), "api/tags"));
