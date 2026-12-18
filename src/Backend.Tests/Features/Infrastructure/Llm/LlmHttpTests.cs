@@ -45,6 +45,16 @@ public sealed class LlmHttpTests
     }
 
     [Fact]
+    public async Task ReadModelNames_OpenAiFormat()
+    {
+        using var content = new StringContent("""{"object":"list","data":[{"id":"gpt-5"},{"id":"gpt-5-mini"}]}""");
+
+        var names = await LlmHttp.ReadModelNamesAsync(content, maxBytes: 1024, CancellationToken.None);
+
+        names.Should().Equal("gpt-5", "gpt-5-mini");
+    }
+
+    [Fact]
     public async Task ReadModelNames_ZuGrosseAntwort_WirdAbgebrochen()
     {
         using var content = new StringContent("{\"models\":[{\"name\":\"" + new string('x', 5000) + "\"}]}");

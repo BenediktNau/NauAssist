@@ -75,7 +75,7 @@ public static class SettingsEndpoints
         app.MapGet("/api/settings/ollama", async (IMediator mediator, CancellationToken ct) =>
         {
             var r = await mediator.Send(new GetOllamaSettingsRequest(), ct);
-            return Results.Ok(new OllamaSettingsDto(r.Host, r.HasApiKey, r.NumCtx, r.Temperature));
+            return Results.Ok(new OllamaSettingsDto(r.Host, r.HasApiKey, r.NumCtx, r.Temperature, r.Provider, r.Configured));
         });
 
         app.MapPut("/api/settings/ollama", async (
@@ -89,13 +89,15 @@ public static class SettingsEndpoints
                 Host: payload.Host ?? "",
                 ApiKey: payload.ApiKey,
                 NumCtx: payload.NumCtx,
-                Temperature: payload.Temperature);
+                Temperature: payload.Temperature,
+                Provider: payload.Provider ?? "ollama");
 
             var result = await mediator.Send(request, ct);
             if (!result.Ok) return Results.BadRequest(new { error = result.Error });
 
             var args = JsonSerializer.Serialize(new
             {
+                provider = payload.Provider ?? "ollama",
                 host = payload.Host,
                 numCtx = payload.NumCtx,
                 temperature = payload.Temperature,
@@ -106,33 +108,63 @@ public static class SettingsEndpoints
                 ct);
 
             return Results.Ok(new { ok = true });
-        }); // pro User: eigener Host/Key; Betreiber-Key gilt nur für den Betreiber-Host
+        }); // pro User: eigener Anbieter/Host/Key, kein Rückgriff auf den Betreiber
 
-        app.MapPost("/api/settings/ollama/test", async (
-            TestOllamaPayload payload,
+        app.MapPost("/api/settings/llm/test", async (
+            TestLlmPayload payload,
             IHttpClientFactory httpFactory,
             IAppSettingsRepository settings,
             IOptions<AuthOptions> auth,
             IOptions<NetworkOptions> network,
-            ILogger<TestOllamaPayload> logger,
+            ILogger<TestLlmPayload> logger,
             CancellationToken ct) =>
         {
-            if (!Uri.TryCreate(payload.Host, UriKind.Absolute, out var uri) ||
+            if (!LlmProviderPresets.TryParse(payload.Provider ?? "ollama", out var provider))
+            {
+                return Results.Ok(new TestLlmResult(false, null, "Unbekannter Anbieter."));
+            }
+
+            var preset = LlmProviderPresets.For(provider);
+            var host = preset.FixedBaseUrl ?? payload.Host ?? "";
+            if (!Uri.TryCreate(host, UriKind.Absolute, out var uri) ||
                 (uri.Scheme != "http" && uri.Scheme != "https"))
             {
-                return Results.Ok(new TestOllamaResult(false, null, "Host muss absolute http(s)-URL sein."));
+                return Results.Ok(new TestLlmResult(false, null, "Host muss absolute http(s)-URL sein."));
             }
+
+            // Leeres Key-Feld = gespeicherten eigenen Key nutzen, aber nur für denselben Anbieter
+            // (und bei Ollama denselben Host). So geht ein Key nie an einen anderen Dienst.
+            var apiKey = payload.ApiKey;
+            if (string.IsNullOrWhiteSpace(apiKey))
+            {
+                var stored = await settings.GetOllamaAsync(ct);
+                var sameTarget = stored.Provider == provider &&
+                    (preset.FixedBaseUrl is not null ||
+                     string.Equals(stored.Host.Trim().TrimEnd('/'), host.Trim().TrimEnd('/'), StringComparison.OrdinalIgnoreCase));
+                apiKey = sameTarget ? await settings.GetOwnOllamaApiKeyAsync(ct) : null;
+            }
+
+            // Ollama: native Modell-Liste; OpenAI/Anthropic: /v1/models.
+            var modelsUrl = preset.FixedBaseUrl is not null
+                ? new Uri(new Uri(preset.FixedBaseUrl), "models")
+                : new Uri(new Uri(host.TrimEnd('/') + "/"), "api/tags");
 
             // Wie im Chat: nur vertrauenswürdige Hosts dürfen ins interne Netz, sonst SSRF-Schutz.
             var http = httpFactory.CreateClient(
-                LlmHttp.ClientNameFor(payload.Host, network.Value, auth.Value.Enabled));
+                LlmHttp.ClientNameFor(modelsUrl.AbsoluteUri, network.Value, auth.Value.Enabled));
             http.Timeout = TimeSpan.FromSeconds(5);
-            var req = new HttpRequestMessage(HttpMethod.Get,
-                new Uri(new Uri(payload.Host.TrimEnd('/') + "/"), "api/tags"));
-            if (!string.IsNullOrWhiteSpace(payload.ApiKey))
+            var req = new HttpRequestMessage(HttpMethod.Get, modelsUrl);
+            if (!string.IsNullOrWhiteSpace(apiKey))
             {
-                req.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue(
-                    "Bearer", payload.ApiKey);
+                req.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", apiKey);
+                if (provider == LlmProvider.Anthropic)
+                {
+                    req.Headers.Add("x-api-key", apiKey);
+                }
+            }
+            if (provider == LlmProvider.Anthropic)
+            {
+                req.Headers.Add("anthropic-version", "2023-06-01");
             }
 
             try
@@ -141,17 +173,16 @@ public static class SettingsEndpoints
                 using var res = await http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, ct);
                 if (!res.IsSuccessStatusCode)
                 {
-                    return Results.Ok(new TestOllamaResult(false, null, $"HTTP {(int)res.StatusCode}"));
+                    return Results.Ok(new TestLlmResult(false, null, $"HTTP {(int)res.StatusCode}"));
                 }
 
                 var models = await LlmHttp.ReadModelNamesAsync(res.Content, LlmHttp.MaxTagsResponseBytes, ct);
-
-                return Results.Ok(new TestOllamaResult(true, models, null));
+                return Results.Ok(new TestLlmResult(true, models, null));
             }
             catch (Exception ex)
             {
-                logger.LogWarning(ex, "Ollama-Verbindungstest gegen {Host} fehlgeschlagen.", uri.GetLeftPart(UriPartial.Authority));
-                return Results.Ok(new TestOllamaResult(false, null, SafeError.Describe(ex)));
+                logger.LogWarning(ex, "LLM-Verbindungstest gegen {Host} fehlgeschlagen.", uri.GetLeftPart(UriPartial.Authority));
+                return Results.Ok(new TestLlmResult(false, null, SafeError.Describe(ex)));
             }
         }); // fremde Hosts laufen über den SSRF-gehärteten Client (LlmHttp)
 
@@ -276,16 +307,19 @@ public static class SettingsEndpoints
         string? Host,
         string? ApiKey,
         int NumCtx,
-        double Temperature);
+        double Temperature,
+        string? Provider = null);
 
     private sealed record OllamaSettingsDto(
         string Host,
         bool HasApiKey,
         int NumCtx,
-        double Temperature);
+        double Temperature,
+        string Provider,
+        bool Configured);
 
-    public sealed record TestOllamaPayload(string Host, string? ApiKey);
-    private sealed record TestOllamaResult(bool Ok, string[]? Models, string? Error);
+    public sealed record TestLlmPayload(string? Provider, string? Host, string? ApiKey);
+    private sealed record TestLlmResult(bool Ok, string[]? Models, string? Error);
 
     public sealed record UpdateCalendarSettingsPayload(
         string? CalendarId,

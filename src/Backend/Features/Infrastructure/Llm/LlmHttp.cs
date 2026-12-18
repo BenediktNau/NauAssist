@@ -20,7 +20,7 @@ public static class LlmHttp
         return network.IsTrusted(url) ? TrustedClientName : GuardedClientName;
     }
 
-    /// <summary>Obergrenze für die Antwort des Verbindungstests (<c>/api/tags</c>).</summary>
+    /// <summary>Obergrenze für die Antwort des Verbindungstests (Modell-Liste).</summary>
     public const int MaxTagsResponseBytes = 1024 * 1024;
 
     /// <summary>
@@ -43,10 +43,16 @@ public static class LlmHttp
 
         buffer.Position = 0;
         using var doc = await JsonDocument.ParseAsync(buffer, cancellationToken: ct);
-        return doc.RootElement.TryGetProperty("models", out var arr) && arr.ValueKind == JsonValueKind.Array
-            ? arr.EnumerateArray()
-                .Select(m => m.TryGetProperty("name", out var n) ? n.GetString() : null)
-                .Where(n => n is not null).Cast<string>().ToArray()
-            : [];
+        // Ollama: {"models":[{"name":…}]}; OpenAI/Anthropic: {"data":[{"id":…}]}
+        var root = doc.RootElement;
+        if (root.TryGetProperty("models", out var arr) && arr.ValueKind == JsonValueKind.Array)
+            return Names(arr, "name");
+        if (root.TryGetProperty("data", out var data) && data.ValueKind == JsonValueKind.Array)
+            return Names(data, "id");
+        return [];
+
+        static string[] Names(JsonElement array, string prop) => array.EnumerateArray()
+            .Select(m => m.ValueKind == JsonValueKind.Object && m.TryGetProperty(prop, out var n) ? n.GetString() : null)
+            .Where(n => n is not null).Cast<string>().ToArray();
     }
 }
