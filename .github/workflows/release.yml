@@ -85,7 +85,7 @@ jobs:
           cache-from: type=gha,scope=wa
           cache-to: type=gha,mode=max,scope=wa
 
-  # ── Deploy: Image-Tag im docker-compose-Repo bumpen ───────────────────────
+  # ── Deploy: Image-Tags im docker-compose-Repo bumpen ───────────────────────
   # Der Docker-Host (NVEICDOC00) pullt das Repo per Cron (scripts/update.sh) und
   # startet den Stack neu, sobald sich nauassist/NVEICDOC00.env ändert.
   deploy:
@@ -100,20 +100,29 @@ jobs:
       ENV_FILE: nauassist/NVEICDOC00.env
     steps:
       - name: Checkout docker-compose repo
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           repository: nausseite/docker-compose
           ssh-key: ${{ secrets.DOCKER_COMPOSE_DEPLOY_KEY }}
 
-      - name: Bump image tag
+      - name: Bump image tags
         run: |
           set -euo pipefail
           # Gleiches Format wie metadata-action (type=sha,prefix=sha-,format=short)
           tag="sha-${GITHUB_SHA::7}"
-          image="ghcr.io/benediktnau/nauassist:${tag}"
 
-          grep -q '^NAUASSIST_IMAGE=' "$ENV_FILE"
-          sed -i "s|^NAUASSIST_IMAGE=.*|NAUASSIST_IMAGE=${image}|" "$ENV_FILE"
+          # Backend und WhatsApp-Sidecar stammen aus demselben Commit und werden
+          # in einem Commit gebumpt, damit der Host nie gemischte Stände zieht.
+          set_image() {
+            local var="$1" image="$2"
+            if ! grep -q "^${var}=" "$ENV_FILE"; then
+              echo "${var} fehlt in ${ENV_FILE}" >&2
+              exit 1
+            fi
+            sed -i "s|^${var}=.*|${var}=${image}|" "$ENV_FILE"
+          }
+          set_image NAUASSIST_IMAGE    "ghcr.io/benediktnau/nauassist:${tag}"
+          set_image NAUASSIST_WA_IMAGE "ghcr.io/benediktnau/nauassist-wa:${tag}"
 
           if git diff --quiet; then
             echo "Tag ist bereits ${tag}, nichts zu tun"
