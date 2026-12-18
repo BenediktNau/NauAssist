@@ -13,13 +13,22 @@ Leitlinie: einfach, aber effektiv.
   die globalen `app_settings` (Muster wie `GetCalendarAsync`). `SetLlmAsync` / `SetOllamaAsync`
   schreiben nur noch `user_settings`.
 - Keine Datenmigration: bisherige globale Werte bleiben als Vorgabe für alle stehen.
-- **Host und API-Key sind eine Einheit:** Hat der User eine eigene `ollama.host`-Zeile, gilt nur
-  sein eigener Key (auch leer). Der globale Key geht nie an einen fremden Host.
+- **Betreiber-Key ist an den Betreiber-Host gebunden:** Eigener Key des Users hat Vorrang. Sonst
+  gilt der globale Key nur, wenn der effektive Host gleich dem globalen Host ist. Er wird nie in
+  `user_settings` kopiert: `apiKey = null` („unverändert“) im Update behält nur den eigenen Key
+  (`GetOwnOllamaApiKeyAsync`). (Nachgeschärft nach Review: der Handler hatte den Betreiber-Key
+  sonst beim Speichern in die User-Zeilen kopiert.)
+- **Kein Admin für LLM-Settings** (Entscheidung Benedikt: „jeder nutzt den Agent mit den Tokens,
+  die er braucht“): `RequireAdmin` entfällt für PUT `/api/settings/llm`, `/ollama` und
+  `/ollama/test`; der „Nur für Admins“-Hinweis in der LLM-Sektion entfällt. Der Verbindungstest
+  ruft nur die URL ab, die der User ohnehin als Host für seinen Chat setzen kann.
+  Admin-Rolle (`nauassist-admin`) bleibt für wirklich instanzweite Werte (Google-OAuth-App).
 - Modell, System-Prompt, num_ctx, Temperatur fallen einzeln zurück.
-- API, DTOs, UI unverändert (Keys bleiben maskiert: `HasApiKey`).
+- DTOs unverändert (Keys bleiben maskiert: `HasApiKey`).
 
 ## Nicht-Ziele
-LLM-Presets, CalDAV, Wizard (Schritte 2/3). Rechte auf globale Google-App/VAPID (offener Punkt).
+LLM-Presets, CalDAV, Wizard (Schritte 2/3). Die globale Vorgabe ist nicht per UI änderbar
+(bisherige Werte bleiben; Änderung per DB) – bewusst, weil es keinen LLM-Admin mehr gibt.
 
 ## Ansätze
 A (gewählt, Roadmap): Fallback-Muster wie Kalender. Verworfen: Werte beim ersten Login in

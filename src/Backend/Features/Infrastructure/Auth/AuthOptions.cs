@@ -27,8 +27,7 @@ public sealed class AuthOptions
     public bool RequireHttpsMetadata { get; set; } = true;
 
     /// <summary>
-    /// Keycloak-Realm-Rolle, die instanzweite Einstellungen ändern darf (LLM-Host/-Key,
-    /// System-Prompt, Google-OAuth-Client). Alle anderen User dürfen nur ihre eigenen Daten ändern.
+    /// Keycloak-Realm-Rolle, die instanzweite Einstellungen ändern darf (z.B. Google-OAuth-Client). Alle anderen User dürfen nur ihre eigenen Daten ändern.
     /// </summary>
     public string AdminRole { get; set; } = "nauassist-admin";
 

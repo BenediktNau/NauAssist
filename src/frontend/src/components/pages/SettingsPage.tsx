@@ -589,7 +589,6 @@ function LlmSection({
   ollama: OllamaSettings;
   setOllama: (o: OllamaSettings) => void;
 }) {
-  const { isAdmin } = useAuth();
   const [llmError, setLlmError] = useState<string | null>(null);
   const [savedFlash, setSavedFlash] = useState(false);
   const [systemPromptDraft, setSystemPromptDraft] = useState(llm.systemPrompt ?? "");
@@ -607,7 +606,6 @@ function LlmSection({
 
   useEffect(() => {
     let cancelled = false;
-    if (!isAdmin) return; // Verbindungstest ist admin-only
     testOllamaConnection(ollama.host, null)
       .then((r) => {
         if (cancelled) return;
@@ -619,7 +617,7 @@ function LlmSection({
     return () => {
       cancelled = true;
     };
-  }, [ollama.host, isAdmin]);
+  }, [ollama.host]);
 
   const ollamaDirty =
     hostDraft !== ollama.host ||
@@ -689,7 +687,6 @@ function LlmSection({
   return (
     <div id="section-llm">
       <SectionHead n={1} label="SPRACHMODELL" title="Wie Nau denkt." />
-      {!isAdmin && <AdminOnlyNotice />}
 
       <Row label="Modell" hint="Vorschläge — oder eigenes lokal gepulltes Modell eintippen.">
         <ModelCombobox

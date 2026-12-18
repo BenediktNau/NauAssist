@@ -35,11 +35,11 @@ public sealed class UpdateOllamaSettingsHandler
                 "Temperature muss zwischen 0.0 und 2.0 liegen.");
         }
 
-        var existing = await _settings.GetOllamaAsync(ct);
-
+        // null = "unverändert": nur der eigene Key des Users bleibt erhalten, nie der
+        // Betreiber-Key (der würde sonst in die User-Settings kopiert und mit an fremde Hosts gehen).
         string? newKey = request.ApiKey switch
         {
-            null => existing.ApiKey,
+            null => await _settings.GetOwnOllamaApiKeyAsync(ct),
             ""   => null,
             _    => request.ApiKey,
         };

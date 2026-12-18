@@ -68,7 +68,7 @@ public static class SettingsEndpoints
             logger.LogInformation("LLM-Settings aktualisiert: {Args}", auditArgs);
 
             return Results.Ok(new { ok = true });
-        }).RequireAdmin(); // instanzweit: Modell + System-Prompt gelten für alle User
+        }); // pro User: jeder wählt sein eigenes Modell/Prompt
 
         app.MapGet("/api/settings/ollama", async (IMediator mediator, CancellationToken ct) =>
         {
@@ -104,7 +104,7 @@ public static class SettingsEndpoints
                 ct);
 
             return Results.Ok(new { ok = true });
-        }).RequireAdmin(); // instanzweit: LLM-Host/-Key — sonst könnte ein User fremde Prompts umleiten
+        }); // pro User: eigener Host/Key; Betreiber-Key gilt nur für den Betreiber-Host
 
         app.MapPost("/api/settings/ollama/test", async (
             TestOllamaPayload payload,
@@ -151,7 +151,7 @@ public static class SettingsEndpoints
                 logger.LogWarning(ex, "Ollama-Verbindungstest gegen {Host} fehlgeschlagen.", uri.GetLeftPart(UriPartial.Authority));
                 return Results.Ok(new TestOllamaResult(false, null, SafeError.Describe(ex)));
             }
-        }).RequireAdmin(); // ruft eine frei wählbare (auch interne) URL ab ⇒ nur für Admins
+        }); // ruft die vom User gewählte URL ab – das tut der Chat mit seinem Host ohnehin
 
         app.MapGet("/api/settings/calendar", async (IMediator mediator, CancellationToken ct) =>
         {

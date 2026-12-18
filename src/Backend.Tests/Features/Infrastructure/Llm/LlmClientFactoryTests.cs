@@ -108,6 +108,8 @@ public sealed class LlmClientFactoryTests
 
         public Task<OllamaUserSettings> GetOllamaAsync(CancellationToken ct) =>
             Task.FromResult(_ollama);
+
+        public async Task<string?> GetOwnOllamaApiKeyAsync(CancellationToken ct) => (await GetOllamaAsync(ct)).ApiKey;
         public Task SetOllamaAsync(OllamaUserSettings settings, CancellationToken ct) =>
             Task.CompletedTask;
 

@@ -4,6 +4,7 @@ using NauAssist.Backend.Features.Infrastructure.Auth;
 using NauAssist.Backend.Features.Infrastructure.Persistence;
 using NauAssist.Backend.Features.Rules;
 using NauAssist.Backend.Features.Settings;
+using NauAssist.Backend.Features.Settings.UpdateOllamaSettings;
 using NauAssist.Backend.Tests.Helpers;
 
 namespace NauAssist.Backend.Tests.Features.Infrastructure.Auth;
@@ -142,6 +143,42 @@ public sealed class GlobalDataIsolationTests
         var b = await bob.GetOllamaAsync(CancellationToken.None);
         b.Host.Should().Be("http://ollama.lan:11434");
         b.ApiKey.Should().Be("operator-key");
+    }
+
+    [Fact]
+    public async Task OllamaApiKey_UeberHandler_WirdNieInFremdenHostKopiert()
+    {
+        using var temp = new TempSqliteDb();
+        await SetGlobalAsync(temp, ("ollama.host", "http://ollama.lan:11434"), ("ollama.api_key", "operator-key"));
+        var alice = new AppSettingsRepository(temp.AppDb, User("alice"));
+        var handler = new UpdateOllamaSettingsHandler(alice);
+
+        // Erst nur die Temperatur speichern (UI schickt apiKey=null = "unverändert") ...
+        (await handler.Handle(new UpdateOllamaSettingsRequest("http://ollama.lan:11434", null, 16384, 0.5),
+            CancellationToken.None)).Ok.Should().BeTrue();
+        (await alice.GetOllamaAsync(CancellationToken.None)).ApiKey
+            .Should().Be("operator-key", "auf dem Betreiber-Host gilt weiter der Betreiber-Key");
+
+        // ... dann den Host auf einen eigenen Server ändern.
+        (await handler.Handle(new UpdateOllamaSettingsRequest("http://alice-home:11434", null, 16384, 0.5),
+            CancellationToken.None)).Ok.Should().BeTrue();
+        (await alice.GetOllamaAsync(CancellationToken.None)).ApiKey
+            .Should().BeNull("der Betreiber-Key darf nie an einen fremden Host gehen");
+    }
+
+    [Fact]
+    public async Task OllamaApiKey_EigenerKeyBleibtBeiNullErhalten()
+    {
+        using var temp = new TempSqliteDb();
+        var alice = new AppSettingsRepository(temp.AppDb, User("alice"));
+        var handler = new UpdateOllamaSettingsHandler(alice);
+
+        await handler.Handle(new UpdateOllamaSettingsRequest("https://api.openai.com", "sk-alice", 8192, 0.3),
+            CancellationToken.None);
+        await handler.Handle(new UpdateOllamaSettingsRequest("https://api.openai.com", null, 8192, 0.9),
+            CancellationToken.None);
+
+        (await alice.GetOllamaAsync(CancellationToken.None)).ApiKey.Should().Be("sk-alice");
     }
 
     [Fact]

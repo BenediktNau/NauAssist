@@ -135,22 +135,34 @@ public sealed class AppSettingsRepository : IAppSettingsRepository
 
     public async Task<OllamaUserSettings> GetOllamaAsync(CancellationToken ct)
     {
-        var (map, userKeys) = await ReadWithUserOverrideAsync(
-            ct, KeyOllamaHost, KeyOllamaApiKey, KeyOllamaNumCtx, KeyOllamaTemperature);
+        var global = await ReadAsync(ct, KeyOllamaHost, KeyOllamaApiKey, KeyOllamaNumCtx, KeyOllamaTemperature);
+        var own = await ReadUserAsync(ct, KeyOllamaHost, KeyOllamaApiKey, KeyOllamaNumCtx, KeyOllamaTemperature);
+        string Get(string key, string fallback) =>
+            own.GetValueOrDefault(key) ?? global.GetValueOrDefault(key) ?? fallback;
 
-        // Host und Key sind eine Einheit: Hat der User einen eigenen Host, gilt nur sein
-        // eigener Key – der Betreiber-Key darf nie an einen fremden Host gehen.
-        var apiKeyStored = userKeys.Contains(KeyOllamaHost) && !userKeys.Contains(KeyOllamaApiKey)
-            ? ""
-            : map.GetValueOrDefault(KeyOllamaApiKey, "");
-        var apiKeyRaw = _secrets.Unprotect(apiKeyStored);
+        var host = Get(KeyOllamaHost, "http://localhost:11434");
+
+        // Eigener Key des Users hat Vorrang. Der Key des Betreibers gilt nur, solange der User
+        // dessen Host nutzt – er geht nie an einen anderen Host und wird nie kopiert.
+        var ownKey = _secrets.Unprotect(own.GetValueOrDefault(KeyOllamaApiKey, ""));
+        var apiKey = !string.IsNullOrEmpty(ownKey)
+            ? ownKey
+            : host == global.GetValueOrDefault(KeyOllamaHost)
+                ? _secrets.Unprotect(global.GetValueOrDefault(KeyOllamaApiKey, ""))
+                : "";
+
         return new OllamaUserSettings(
-            Host: map.GetValueOrDefault(KeyOllamaHost, "http://localhost:11434"),
-            ApiKey: string.IsNullOrEmpty(apiKeyRaw) ? null : apiKeyRaw,
-            NumCtx: int.Parse(map.GetValueOrDefault(KeyOllamaNumCtx, "16384")),
-            Temperature: double.Parse(
-                map.GetValueOrDefault(KeyOllamaTemperature, "0.3"),
-                System.Globalization.CultureInfo.InvariantCulture));
+            Host: host,
+            ApiKey: string.IsNullOrEmpty(apiKey) ? null : apiKey,
+            NumCtx: int.Parse(Get(KeyOllamaNumCtx, "16384")),
+            Temperature: double.Parse(Get(KeyOllamaTemperature, "0.3"), System.Globalization.CultureInfo.InvariantCulture));
+    }
+
+    public async Task<string?> GetOwnOllamaApiKeyAsync(CancellationToken ct)
+    {
+        var own = await ReadUserAsync(ct, KeyOllamaApiKey);
+        var key = _secrets.Unprotect(own.GetValueOrDefault(KeyOllamaApiKey, ""));
+        return string.IsNullOrEmpty(key) ? null : key;
     }
 
     public Task SetOllamaAsync(OllamaUserSettings settings, CancellationToken ct) => WriteUserAsync(ct,

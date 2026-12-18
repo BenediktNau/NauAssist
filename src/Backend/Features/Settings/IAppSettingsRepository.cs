@@ -7,6 +7,8 @@ public interface IAppSettingsRepository
 
     Task<OllamaUserSettings> GetOllamaAsync(CancellationToken ct);
     Task SetOllamaAsync(OllamaUserSettings settings, CancellationToken ct);
+    /// <summary>Nur der vom aktuellen User selbst gespeicherte API-Key (nie der Betreiber-Key).</summary>
+    Task<string?> GetOwnOllamaApiKeyAsync(CancellationToken ct);
 
     Task<CalendarUserSettings> GetCalendarAsync(CancellationToken ct);
     Task SetCalendarAsync(CalendarUserSettings settings, CancellationToken ct);

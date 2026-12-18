@@ -121,6 +121,7 @@ public sealed class UpdateCalendarSettingsHandlerTests
         public Task SetLlmAsync(LlmSettings s, CancellationToken ct) => Task.CompletedTask;
         public Task<OllamaUserSettings> GetOllamaAsync(CancellationToken ct) =>
             Task.FromResult(new OllamaUserSettings("http://localhost:11434", null, 16384, 0.3));
+        public async Task<string?> GetOwnOllamaApiKeyAsync(CancellationToken ct) => (await GetOllamaAsync(ct)).ApiKey;
         public Task SetOllamaAsync(OllamaUserSettings s, CancellationToken ct) =>
             Task.CompletedTask;
         public Task<string> GetUserPersonaAsync(CancellationToken ct) => Task.FromResult(string.Empty);
