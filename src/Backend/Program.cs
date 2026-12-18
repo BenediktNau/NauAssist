@@ -307,10 +307,12 @@ if (authOptions.Enabled)
 
 // Nach der Authentifizierung, damit pro User (statt nur pro IP) limitiert wird.
 app.UseRateLimiter();
+app.UseMiddleware<LlmNotConfiguredMiddleware>();
 
 app.MapHealthEndpoints();
 app.MapRulesEndpoints();
 app.MapChatEndpoints();
+app.MapSetupEndpoints();
 app.MapSettingsEndpoints();
 app.MapCalendarAuthEndpoints();
 app.MapCalendarEndpoints();

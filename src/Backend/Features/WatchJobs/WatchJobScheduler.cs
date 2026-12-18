@@ -1,3 +1,4 @@
+using NauAssist.Backend.Features.Settings;
 using System.Text.Json;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -111,6 +112,12 @@ public sealed class WatchJobScheduler : BackgroundService
             {
                 using var scope = _services.CreateScope();
                 scope.ServiceProvider.GetRequiredService<IUserContextSetter>().Set(user.Id);
+                if (!await scope.ServiceProvider.GetRequiredService<IAppSettingsRepository>().IsLlmConfiguredAsync(ct))
+                {
+                    // Kein eigenes Modell ⇒ Jobs bleiben fällig, bis der Nutzer eins einrichtet.
+                    _logger.LogDebug("User {UserId} hat kein Sprachmodell – Watch-Jobs übersprungen.", user.Id);
+                    continue;
+                }
                 var repo = scope.ServiceProvider.GetRequiredService<WatchJobRepository>();
                 var jobs = await repo.ListDueAsync(now, DueJobLimit, ct);
                 foreach (var job in jobs)
