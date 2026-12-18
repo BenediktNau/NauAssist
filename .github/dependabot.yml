@@ -45,6 +45,11 @@ updates:
       # Momentaufnahme, keine Dauerentscheidung.
       - dependency-name: "typescript"
         update-types: ["version-update:semver-major"]
+      # Baileys 7.2.x erlaubt als Peer nur better-sqlite3 "^11.0.0 || ^12.11.1";
+      # mit 13.x bricht `npm install` im Sidecar-Image mit ERESOLVE ab (Release rot).
+      # Wieder freigeben, sobald Baileys better-sqlite3 13 unterstuetzt.
+      - dependency-name: "better-sqlite3"
+        update-types: ["version-update:semver-major"]
 
   # ── Docker (Root-Image + Sidecar-Image) ────────────────────────
   - package-ecosystem: docker
