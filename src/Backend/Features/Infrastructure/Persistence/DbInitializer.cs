@@ -52,6 +52,7 @@ public sealed class DbInitializer
             if (!TableExists(conn, "schema_version")) return; // frische oder reine EF-Datenbank
 
             var applied = Query(conn, "SELECT version FROM schema_version;").ToHashSet();
+            RepairMigration0017Collision(conn, applied);
             foreach (var (version, sql) in LoadLegacyMigrations().OrderBy(m => m.Version))
             {
                 if (applied.Contains(version)) continue;
@@ -77,6 +78,28 @@ public sealed class DbInitializer
         {
             db.Database.CloseConnection();
         }
+    }
+
+    /// <summary>
+    /// Kurzzeitig gab es zwei Migrationen mit der Nummer 0017 (mail + security_hardening). Eine DB,
+    /// die in diesem Stand gestartet wurde, hat unter "0017" die Mail-Migration verbucht und ist dann
+    /// abgebrochen — die Security-Migration fehlt. Erkennbar daran, dass rules.user_id nicht existiert.
+    /// Dann den Eintrag zurücknehmen: 0017_security_hardening läuft nach, 0018_mail ist idempotent.
+    /// </summary>
+    private void RepairMigration0017Collision(DbConnection conn, HashSet<string> applied)
+    {
+        if (!applied.Contains("0017")) return;
+
+        using (var cmd = conn.CreateCommand())
+        {
+            cmd.CommandText = "SELECT COUNT(*) FROM pragma_table_info('rules') WHERE name = 'user_id';";
+            if (Convert.ToInt64(cmd.ExecuteScalar()) > 0) return;
+        }
+
+        _logger.LogWarning(
+            "schema_version enthält 0017, aber rules.user_id fehlt (Nummernkollision zweier Migrationen). Hole 0017_security_hardening nach.");
+        Execute(conn, null, "DELETE FROM schema_version WHERE version = '0017';");
+        applied.Remove("0017");
     }
 
     private static bool TableExists(DbConnection conn, string name)
@@ -152,6 +175,17 @@ public sealed class DbInitializer
             using var reader = new StreamReader(stream);
             result.Add((version, reader.ReadToEnd()));
         }
+
+        // Zwei Migrationen mit derselben Nummer (z.B. aus parallel gemergten Branches) würden
+        // erst zur Laufzeit am UNIQUE-Constraint von schema_version scheitern — oder, schlimmer,
+        // auf Bestands-DBs würde die zweite still übersprungen. Deshalb früh und deutlich abbrechen.
+        var duplicates = result.GroupBy(m => m.Item1).Where(g => g.Count() > 1).Select(g => g.Key).ToList();
+        if (duplicates.Count > 0)
+        {
+            throw new InvalidOperationException(
+                $"Migrationsnummer mehrfach vergeben: {string.Join(", ", duplicates)}. Jede Migration braucht eine eindeutige Nummer.");
+        }
+
         return result;
     }
 }

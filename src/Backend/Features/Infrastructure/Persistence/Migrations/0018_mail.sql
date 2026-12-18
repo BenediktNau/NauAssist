@@ -1,7 +1,9 @@
+-- Hinweis: Diese Migration trug kurzzeitig die Nummer 0017 (Kollision mit 0017_security_hardening).
+-- Deshalb IF NOT EXISTS: auf einer DB, die sie schon unter 0017 angewendet hat, läuft sie folgenlos durch.
 -- Mail-Assistent (Phase 1): Spiegel der jüngsten Mails (Posteingang + Gesendet) je IMAP-Account
 -- als Grundlage für Triage ("wichtig? braucht Antwort?") und proaktive Hinweise auf
 -- unbeantwortete Mails. Der Spiegel hält nur Metadaten + Snippet, nie den vollen Body.
-CREATE TABLE mail_messages (
+CREATE TABLE IF NOT EXISTS mail_messages (
     id              INTEGER PRIMARY KEY AUTOINCREMENT,
     user_id         TEXT    NOT NULL,
     account_id      INTEGER NOT NULL,
@@ -32,12 +34,12 @@ CREATE TABLE mail_messages (
     UNIQUE(user_id, account_id, folder, uid_validity, uid)
 );
 
-CREATE INDEX ix_mail_messages_open ON mail_messages(user_id, direction, needs_reply, replied_at);
-CREATE INDEX ix_mail_messages_msgid ON mail_messages(user_id, message_id);
+CREATE INDEX IF NOT EXISTS ix_mail_messages_open ON mail_messages(user_id, direction, needs_reply, replied_at);
+CREATE INDEX IF NOT EXISTS ix_mail_messages_msgid ON mail_messages(user_id, message_id);
 
 -- Lösch-Freigaben: Der Agent darf nie in einem Zug löschen. Er legt einen Antrag an;
 -- ausgeführt wird erst, wenn der User danach eine neue Chat-Nachricht geschickt hat.
-CREATE TABLE mail_deletion_requests (
+CREATE TABLE IF NOT EXISTS mail_deletion_requests (
     id          INTEGER PRIMARY KEY AUTOINCREMENT,
     user_id     TEXT    NOT NULL,
     items_json  TEXT    NOT NULL,                  -- [{accountId, folder, uid, subject, from}]
@@ -49,7 +51,7 @@ CREATE TABLE mail_deletion_requests (
 
 -- Papierkorb-Protokoll: merkt sich den Ursprungsordner, damit eine Mail gezielt
 -- wiederhergestellt werden kann.
-CREATE TABLE mail_trash_log (
+CREATE TABLE IF NOT EXISTS mail_trash_log (
     id              INTEGER PRIMARY KEY AUTOINCREMENT,
     user_id         TEXT    NOT NULL,
     account_id      INTEGER NOT NULL,
@@ -61,4 +63,4 @@ CREATE TABLE mail_trash_log (
     restored_at     TEXT
 );
 
-CREATE INDEX ix_mail_trash_log_msgid ON mail_trash_log(user_id, account_id, message_id);
+CREATE INDEX IF NOT EXISTS ix_mail_trash_log_msgid ON mail_trash_log(user_id, account_id, message_id);

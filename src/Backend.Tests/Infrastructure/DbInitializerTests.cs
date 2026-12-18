@@ -127,6 +127,34 @@ public sealed class DbInitializerTests
     }
 
     [Fact]
+    public void Initialize_RepairsDb_WhereMailMigrationWasRecordedAs0017()
+    {
+        // Zustand nach dem Start mit zwei 0017-Migrationen: Mail-Tabellen da und als "0017"
+        // verbucht, Security-Migration (rules.user_id, whatsapp_sessions) nicht gelaufen.
+        using var db = new TempSqliteDb(initialize: false, sqliteOnly: true);
+        BuildLegacyDatabase(db, upToVersion: "0016");
+        Exec(db, DbInitializer.LoadLegacyMigrations().Single(m => m.Version == "0018").Sql);
+        Exec(db, "INSERT INTO schema_version(version, applied_at) VALUES('0017', '2026-12-17T14:35:00Z');");
+        Exec(db, """
+            INSERT INTO rules(text, days_of_week, time_range_start, time_range_end, hardness, created_at)
+                VALUES('Keine Termine vor 9', 31, '00:00', '09:00', 'hard', '2026-05-20T08:00:00.0000000+00:00');
+            """);
+
+        db.Initialize();
+
+        Read(db, "SELECT name FROM pragma_table_info('rules') WHERE name = 'user_id';").Should().ContainSingle();
+        Tables(db).Should().Contain(["whatsapp_sessions", "mail_messages"]);
+        Read(db, "SELECT version FROM schema_version WHERE version >= '0017' ORDER BY version;")
+            .Should().Equal("0017", "0018", "0019");
+        Read(db, "SELECT user_id FROM rules;").Should().Equal("nauassist-default");
+
+        using var fresh = new TempSqliteDb(sqliteOnly: true);
+        Columns(db).Should().BeEquivalentTo(Columns(fresh));
+        using var ctx = db.AppDb.CreateContext();
+        ctx.Database.GetPendingMigrations().Should().BeEmpty();
+    }
+
+    [Fact]
     public void LegacyAndFreshDatabases_HaveTheSameSchema()
     {
         using var legacy = new TempSqliteDb(initialize: false, sqliteOnly: true);
