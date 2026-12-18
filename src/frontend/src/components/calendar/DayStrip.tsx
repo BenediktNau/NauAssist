@@ -38,7 +38,7 @@ export function DayStrip({ weekStart, selected, events, onSelect }: DayStripProp
             type="button"
             onClick={() => onSelect(d)}
             aria-pressed={isSelected}
-            className="flex cursor-pointer flex-col items-center gap-1 rounded-[4px] border-none bg-transparent py-1.5 transition-colors"
+            className="flex cursor-pointer flex-col items-center gap-1 rounded-xl border-none bg-transparent py-1.5 transition-colors"
           >
             <span
               className="font-mono text-[9px] tracking-mono"

@@ -7,7 +7,7 @@ interface NotConnectedProps {
 
 export function NotConnected({ onNavigate, hasGoogleCredentials }: NotConnectedProps) {
   return (
-    <div className="rounded-[4px] border border-nau-line bg-nau-bg-alt p-8 text-center">
+    <div className="rounded-2xl border border-nau-line bg-nau-bg-alt p-8 text-center">
       <div className="mb-3 font-mono text-[10px] tracking-mono-xwide text-nau-fg-dim">
         // KEINE VERBINDUNG
       </div>

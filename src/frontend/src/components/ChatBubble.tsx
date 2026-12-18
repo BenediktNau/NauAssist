@@ -18,7 +18,7 @@ const MARKDOWN_COMPONENTS: Components = {
     <code className="rounded-sm bg-white/10 px-1 py-0.5 font-mono text-[0.9em]">{children}</code>
   ),
   pre: ({ children }) => (
-    <pre className="my-2 overflow-x-auto rounded-sm border border-nau-line bg-white/[0.03] p-2 text-sm">
+    <pre className="my-2 overflow-x-auto rounded-lg border border-nau-line bg-white/[0.03] p-3 text-sm">
       {children}
     </pre>
   ),
@@ -57,38 +57,33 @@ export function ChatBubble({ bubble, onPickSlot, pickDisabled }: ChatBubbleProps
 
   if (isUser) {
     return (
-      <div className="mb-7 flex justify-end">
-        <div className="max-w-[78%]">
-          <div className="mb-2 text-right font-mono text-[11px] tracking-mono text-nau-fg-dim">
-            YOU · {stamp}
-          </div>
-          <div className="rounded-[4px] border border-nau-line bg-white/[0.04] px-5 py-3.5 font-sans text-base leading-relaxed text-nau-fg">
-            {bubble.content}
-          </div>
+      <div className="mb-6 flex justify-end">
+        <div
+          title={stamp}
+          className="max-w-[78%] whitespace-pre-wrap break-words rounded-[18px] rounded-br-md bg-white/[0.07] px-4 py-3 font-sans text-base leading-normal text-nau-fg"
+        >
+          {bubble.content}
         </div>
       </div>
     );
   }
 
   return (
-    <div className="mb-7 max-w-[88%]">
-      <div className="mb-2.5 flex items-center gap-2.5">
-        <span
-          className="h-2 w-2 rounded-full"
-          style={{ background: "#facc15", boxShadow: "0 0 8px #facc15" }}
-        />
-        <span className="font-mono text-[11px] tracking-mono-wide text-nau-accent">
+    <div className="mb-6 max-w-[88%]">
+      <div className="mb-2 flex items-center gap-2">
+        <span className="h-[7px] w-[7px] rounded-full bg-nau-accent" />
+        <span className="font-mono text-[11px] tracking-mono text-nau-accent">
           NAU · {stamp}
         </span>
       </div>
-      <div className="rounded-[4px] border border-nau-line bg-white/[0.02] px-5 py-3.5 font-sans text-[17px] leading-relaxed text-nau-fg">
+      <div className="font-sans text-base leading-relaxed text-nau-fg">
         {bubble.content ? (
           <ReactMarkdown remarkPlugins={[remarkGfm]} components={MARKDOWN_COMPONENTS}>
             {bubble.content}
           </ReactMarkdown>
         ) : null}
         {bubble.incomplete && (
-          <div className="mt-2 inline-block rounded-[3px] border border-nau-danger px-2 py-0.5 font-mono text-[11px] tracking-mono-wide text-nau-danger">
+          <div className="mt-2 inline-block rounded-md border border-nau-danger px-2 py-0.5 font-mono text-[11px] tracking-mono-wide text-nau-danger">
             ! UNVOLLSTÄNDIG
           </div>
         )}

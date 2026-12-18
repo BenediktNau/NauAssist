@@ -59,7 +59,7 @@ export function PersonaSection({ anchor }: PersonaSectionProps) {
       </div>
 
       {error && (
-        <div className="mb-4 border border-nau-danger bg-white/[0.02] px-4 py-3 font-mono text-[11px] tracking-mono text-nau-danger">
+        <div className="mb-4 rounded-xl border border-nau-danger bg-white/[0.02] px-4 py-3 font-mono text-[11px] tracking-mono text-nau-danger">
           // {error}
         </div>
       )}
@@ -67,11 +67,11 @@ export function PersonaSection({ anchor }: PersonaSectionProps) {
       {persona === null ? (
         <div className="font-mono text-[11px] tracking-mono text-nau-fg-dim">// LADE …</div>
       ) : persona.text.length === 0 ? (
-        <div className="border border-dashed border-nau-line px-4 py-6 text-center font-mono text-[11px] tracking-mono-wide text-nau-fg-dim">
+        <div className="rounded-xl border border-dashed border-nau-line px-4 py-6 text-center font-mono text-[11px] tracking-mono-wide text-nau-fg-dim">
           // Noch nichts gelernt — der Agent ergänzt das beim ersten relevanten Signal.
         </div>
       ) : (
-        <div className="border border-nau-line bg-white/[0.02] p-4">
+        <div className="rounded-xl border border-nau-line bg-white/[0.02] p-4">
           <div className="mb-3 font-sans text-sm leading-relaxed text-nau-fg whitespace-pre-wrap">
             {persona.text}
           </div>
@@ -83,7 +83,7 @@ export function PersonaSection({ anchor }: PersonaSectionProps) {
               type="button"
               onClick={onReset}
               disabled={busy}
-              className="min-h-10 cursor-pointer border border-nau-line bg-transparent px-3 py-2 font-mono text-[11px] tracking-mono-wide text-nau-fg-dim transition-colors hover:border-nau-danger hover:text-nau-danger disabled:opacity-50"
+              className="min-h-10 cursor-pointer rounded-xl border border-nau-line bg-transparent px-3 py-2 font-mono text-[11px] tracking-mono-wide text-nau-fg-dim transition-colors hover:border-nau-danger hover:text-nau-danger disabled:opacity-50"
             >
               {busy ? "ZURÜCKSETZEN …" : "ZURÜCKSETZEN"}
             </button>

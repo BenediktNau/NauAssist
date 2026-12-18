@@ -126,7 +126,7 @@ export function RecommendationsPage({
 
   return (
     // Header + MobileTabBar liefert die Layout-Hülle; hier nur der scrollbare Inhalt.
-    <div className="h-full overflow-y-auto">
+    <div className="nau-page-scroll h-full overflow-y-auto">
       <div className="mx-auto w-full max-w-[1100px] px-4 py-6 lg:px-8 lg:py-10">
         {suggestionsQuery.isPending ? (
           <PageLoader label="LADE EMPFEHLUNGEN" />
@@ -150,7 +150,7 @@ export function RecommendationsPage({
                 type="button"
                 onClick={onPollNow}
                 disabled={polling}
-                className="border border-nau-line px-4 py-2 font-mono text-[11px] tracking-mono-wide text-nau-fg-dim transition-colors hover:border-nau-accent hover:text-nau-accent disabled:opacity-50"
+                className="rounded-xl border border-nau-line px-4 py-2 font-mono text-[11px] tracking-mono-wide text-nau-fg-dim transition-colors hover:border-nau-accent hover:text-nau-accent disabled:opacity-50"
               >
                 {polling ? "PRÜFE …" : "JETZT PRÜFEN"}
               </button>
@@ -177,12 +177,12 @@ export function RecommendationsPage({
             </nav>
 
             {pollMessage && (
-              <div className="mb-4 border border-nau-line bg-white/[0.02] px-4 py-3 font-mono text-[11px] tracking-mono-wide text-nau-fg-dim">
+              <div className="mb-4 rounded-xl border border-nau-line bg-white/[0.02] px-4 py-3 font-mono text-[11px] tracking-mono-wide text-nau-fg-dim">
                 {pollMessage}
               </div>
             )}
             {displayError && (
-              <div className="mb-4 border border-nau-danger bg-white/[0.02] px-4 py-3 font-mono text-sm text-nau-danger">
+              <div className="mb-4 rounded-xl border border-nau-danger bg-white/[0.02] px-4 py-3 font-mono text-sm text-nau-danger">
                 [ ! ] {displayError}
               </div>
             )}
@@ -307,7 +307,7 @@ function SuggestionCard({
     <li
       ref={liRef}
       className={
-        "border bg-white/[0.02] p-4 lg:p-5 transition-colors " +
+        "rounded-2xl border bg-white/[0.03] p-4 lg:p-5 transition-colors " +
         (focused ? "border-nau-accent" : "border-nau-line")
       }
     >
@@ -376,7 +376,7 @@ function SuggestionCard({
             onChange={(e) => scheduleSave(e.target.value)}
             disabled={!isPending}
             rows={3}
-            className="w-full resize-y border border-nau-line bg-white/[0.03] px-3.5 py-2.5 font-sans text-sm leading-relaxed text-nau-fg disabled:opacity-60"
+            className="w-full resize-y rounded-xl border border-nau-line bg-white/[0.03] px-3.5 py-2.5 font-sans text-sm leading-relaxed text-nau-fg disabled:opacity-60"
           />
         </div>
       )}
@@ -387,7 +387,7 @@ function SuggestionCard({
             type="button"
             onClick={copy}
             disabled={!draft}
-            className="min-h-10 cursor-pointer border border-nau-line bg-transparent px-3 py-2 font-mono text-[11px] tracking-mono-wide text-nau-fg transition-colors hover:border-nau-accent hover:text-nau-accent disabled:opacity-40"
+            className="min-h-10 cursor-pointer rounded-xl border border-nau-line bg-transparent px-3 py-2 font-mono text-[11px] tracking-mono-wide text-nau-fg transition-colors hover:border-nau-accent hover:text-nau-accent disabled:opacity-40"
           >
             {copied ? "KOPIERT ✓" : "KOPIEREN"}
           </button>
@@ -406,7 +406,7 @@ function SuggestionCard({
           <button
             type="button"
             onClick={() => onDismiss(suggestion.id)}
-            className="min-h-10 cursor-pointer border border-nau-line bg-transparent px-3 py-2 font-mono text-[11px] tracking-mono-wide text-nau-fg-dim transition-colors hover:border-nau-danger hover:text-nau-danger"
+            className="min-h-10 cursor-pointer rounded-xl border border-nau-line bg-transparent px-3 py-2 font-mono text-[11px] tracking-mono-wide text-nau-fg-dim transition-colors hover:border-nau-danger hover:text-nau-danger"
           >
             VERWERFEN
           </button>
@@ -418,7 +418,7 @@ function SuggestionCard({
 
 function EmptyState({ text }: { text: string }) {
   return (
-    <div className="border border-dashed border-nau-line px-6 py-10 text-center font-mono text-[12px] tracking-mono-wide text-nau-fg-dim">
+    <div className="rounded-2xl border border-dashed border-nau-line px-6 py-10 text-center font-mono text-[12px] tracking-mono-wide text-nau-fg-dim">
       {text}
     </div>
   );

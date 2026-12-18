@@ -53,7 +53,7 @@ export function MonthView({
   }, []);
 
   return (
-    <div className="rounded-[4px] border border-nau-line bg-nau-bg-alt">
+    <div className="rounded-2xl border border-nau-line bg-nau-bg-alt">
       <div className="grid border-b border-nau-line" style={{ gridTemplateColumns: "repeat(7, minmax(0, 1fr))" }}>
         {weekdayHeaders.map((d) => (
           <div
@@ -149,7 +149,7 @@ function Chip({ event, onHoverEvent, onClickEvent }: ChipProps) {
           pinned: true,
         });
       }}
-      className="block w-full cursor-pointer truncate border-none border-l-2 bg-transparent px-1.5 py-0.5 text-left font-mono text-[9px] text-nau-fg"
+      className="block w-full cursor-pointer truncate rounded-none border-none border-l-2 bg-transparent px-1.5 py-0.5 text-left font-mono text-[9px] text-nau-fg"
       style={{
         borderLeftColor: event.isAllDay ? "#60a5fa" : "#f5f5f4",
         background: event.isAllDay

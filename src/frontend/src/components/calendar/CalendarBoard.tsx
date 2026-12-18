@@ -172,7 +172,7 @@ export function CalendarBoard({
   if (initialPending) {
     if (compact) {
       return (
-        <div className="rounded-[4px] border border-nau-line bg-nau-bg-alt p-10 text-center font-mono text-[11px] tracking-mono text-nau-fg-dim">
+        <div className="rounded-2xl border border-nau-line bg-nau-bg-alt p-10 text-center font-mono text-[11px] tracking-mono text-nau-fg-dim">
           // LADE KALENDER …
         </div>
       );
@@ -214,7 +214,7 @@ export function CalendarBoard({
   );
 
   const grid = errorMessage ? (
-    <div className="border border-nau-danger bg-white/[0.015] px-4 py-3 font-mono text-[11px] tracking-mono text-nau-danger">
+    <div className="rounded-xl border border-nau-danger bg-white/[0.015] px-4 py-3 font-mono text-[11px] tracking-mono text-nau-danger">
       // {errorMessage}
     </div>
   ) : view === "day" ? (
@@ -327,7 +327,7 @@ function ViewSwitcher({ value, onChange, compact }: ViewSwitcherProps) {
       ];
 
   return (
-    <div className="inline-flex border border-nau-line">
+    <div className="inline-flex rounded-xl border border-nau-line">
       {opts.map((o) => {
         const active = value === o.v;
         return (
@@ -353,7 +353,7 @@ function Nav({
   onPrev, onToday, onNext,
 }: { onPrev: () => void; onToday: () => void; onNext: () => void }) {
   return (
-    <div className="inline-flex border border-nau-line">
+    <div className="inline-flex rounded-xl border border-nau-line">
       <button type="button" onClick={onPrev} aria-label="Zurück"
         className="cursor-pointer border-none bg-transparent px-2 py-1.5 text-nau-fg">
         <ChevronLeft size={14} strokeWidth={1.5} />

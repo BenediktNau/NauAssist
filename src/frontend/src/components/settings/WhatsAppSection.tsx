@@ -51,13 +51,13 @@ export function WhatsAppSection({ anchor }: WhatsAppSectionProps) {
       </p>
 
       {error && (
-        <div className="mb-4 border border-nau-danger bg-white/[0.02] px-4 py-3 font-mono text-[11px] tracking-mono text-nau-danger">
+        <div className="mb-4 rounded-xl border border-nau-danger bg-white/[0.02] px-4 py-3 font-mono text-[11px] tracking-mono text-nau-danger">
           // {error}
         </div>
       )}
 
       {loading && accounts.length === 0 ? (
-        <div className="border border-dashed border-nau-line px-4 py-6 text-center font-mono text-[11px] tracking-mono-wide text-nau-fg-dim">
+        <div className="rounded-xl border border-dashed border-nau-line px-4 py-6 text-center font-mono text-[11px] tracking-mono-wide text-nau-fg-dim">
           // LADE ACCOUNTS …
         </div>
       ) : (
@@ -81,7 +81,7 @@ export function WhatsAppSection({ anchor }: WhatsAppSectionProps) {
           <button
             type="button"
             onClick={() => setAdding(true)}
-            className="min-h-11 cursor-pointer border border-nau-line bg-transparent px-4 py-2.5 font-mono text-[11px] tracking-mono-wide text-nau-fg transition-colors hover:border-nau-accent hover:text-nau-accent"
+            className="min-h-11 cursor-pointer rounded-xl border border-nau-line bg-transparent px-4 py-2.5 font-mono text-[11px] tracking-mono-wide text-nau-fg transition-colors hover:border-nau-accent hover:text-nau-accent"
           >
             + NUMMER VERBINDEN
           </button>
@@ -212,7 +212,7 @@ function WaAccountCard({ account, onChanged }: WaAccountCardProps) {
     draftAllowlist.some((c) => !account.allowlist.includes(c));
 
   return (
-    <li className="border border-nau-line bg-white/[0.02] p-4">
+    <li className="rounded-xl border border-nau-line bg-white/[0.02] p-4">
       <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1">
         <span className="font-sans text-base font-medium text-nau-fg">{account.displayName}</span>
         <span className="font-mono text-[11px] tracking-mono text-nau-fg-dim">
@@ -236,21 +236,21 @@ function WaAccountCard({ account, onChanged }: WaAccountCardProps) {
         <button
           type="button"
           onClick={() => setExpanded((v) => !v)}
-          className="min-h-10 cursor-pointer border border-nau-line bg-transparent px-3 py-2 font-mono text-[11px] tracking-mono-wide text-nau-fg transition-colors hover:border-nau-accent hover:text-nau-accent"
+          className="min-h-10 cursor-pointer rounded-xl border border-nau-line bg-transparent px-3 py-2 font-mono text-[11px] tracking-mono-wide text-nau-fg transition-colors hover:border-nau-accent hover:text-nau-accent"
         >
           {expanded ? "SCHLIESSEN" : "CHATS VERWALTEN"}
         </button>
         <button
           type="button"
           onClick={toggleEnabled}
-          className="min-h-10 cursor-pointer border border-nau-line bg-transparent px-3 py-2 font-mono text-[11px] tracking-mono-wide text-nau-fg-dim transition-colors hover:border-nau-accent hover:text-nau-accent"
+          className="min-h-10 cursor-pointer rounded-xl border border-nau-line bg-transparent px-3 py-2 font-mono text-[11px] tracking-mono-wide text-nau-fg-dim transition-colors hover:border-nau-accent hover:text-nau-accent"
         >
           {account.enabled ? "DEAKTIVIEREN" : "AKTIVIEREN"}
         </button>
         <button
           type="button"
           onClick={remove}
-          className="min-h-10 cursor-pointer border border-nau-line bg-transparent px-3 py-2 font-mono text-[11px] tracking-mono-wide text-nau-fg-dim transition-colors hover:border-nau-danger hover:text-nau-danger"
+          className="min-h-10 cursor-pointer rounded-xl border border-nau-line bg-transparent px-3 py-2 font-mono text-[11px] tracking-mono-wide text-nau-fg-dim transition-colors hover:border-nau-danger hover:text-nau-danger"
         >
           LÖSCHEN
         </button>
@@ -269,13 +269,13 @@ function WaAccountCard({ account, onChanged }: WaAccountCardProps) {
               value={phoneInput}
               onChange={(e) => setPhoneInput(e.target.value)}
               placeholder="Nummer, z. B. 4915112345678"
-              className="min-h-10 flex-1 border border-nau-line bg-transparent px-3 py-2 font-mono text-[11px] tracking-mono text-nau-fg"
+              className="min-h-10 flex-1 rounded-xl border border-nau-line bg-transparent px-3 py-2 font-mono text-[11px] tracking-mono text-nau-fg"
             />
             <button
               type="button"
               onClick={addByPhone}
               disabled={resolving || !phoneInput.trim()}
-              className="min-h-10 cursor-pointer border border-nau-line bg-transparent px-3 py-2 font-mono text-[11px] tracking-mono-wide text-nau-fg transition-colors hover:border-nau-accent hover:text-nau-accent disabled:opacity-50"
+              className="min-h-10 cursor-pointer rounded-xl border border-nau-line bg-transparent px-3 py-2 font-mono text-[11px] tracking-mono-wide text-nau-fg transition-colors hover:border-nau-accent hover:text-nau-accent disabled:opacity-50"
             >
               {resolving ? "PRÜFE …" : "HINZUFÜGEN"}
             </button>
@@ -285,7 +285,7 @@ function WaAccountCard({ account, onChanged }: WaAccountCardProps) {
               type="button"
               onClick={loadChats}
               disabled={loadingChats}
-              className="min-h-10 cursor-pointer border border-nau-line bg-transparent px-3 py-2 font-mono text-[11px] tracking-mono-wide text-nau-fg transition-colors hover:border-nau-accent hover:text-nau-accent disabled:opacity-50"
+              className="min-h-10 cursor-pointer rounded-xl border border-nau-line bg-transparent px-3 py-2 font-mono text-[11px] tracking-mono-wide text-nau-fg transition-colors hover:border-nau-accent hover:text-nau-accent disabled:opacity-50"
             >
               {loadingChats ? "LADE …" : chats === null ? "CHATS LADEN" : "AKTUALISIEREN"}
             </button>
@@ -470,7 +470,7 @@ function AddWhatsAppForm({ onCreated, onCancel }: AddWhatsAppFormProps) {
   };
 
   return (
-    <div className="border border-nau-line bg-white/[0.02] p-4">
+    <div className="rounded-xl border border-nau-line bg-white/[0.02] p-4">
       <div className="mb-3 font-mono text-[11px] tracking-mono-wide text-nau-fg-dim">
         // NEUE WHATSAPP-NUMMER
       </div>
@@ -480,7 +480,7 @@ function AddWhatsAppForm({ onCreated, onCancel }: AddWhatsAppFormProps) {
           type="button"
           onClick={connect}
           disabled={busy}
-          className="min-h-11 cursor-pointer border border-nau-line bg-transparent px-4 py-2.5 font-mono text-[11px] tracking-mono-wide text-nau-fg transition-colors hover:border-nau-accent hover:text-nau-accent disabled:opacity-40"
+          className="min-h-11 cursor-pointer rounded-xl border border-nau-line bg-transparent px-4 py-2.5 font-mono text-[11px] tracking-mono-wide text-nau-fg transition-colors hover:border-nau-accent hover:text-nau-accent disabled:opacity-40"
         >
           {busy ? "STARTE …" : "VERBINDEN & QR ANZEIGEN"}
         </button>
@@ -495,7 +495,7 @@ function AddWhatsAppForm({ onCreated, onCancel }: AddWhatsAppFormProps) {
             <img
               src={qr}
               alt="WhatsApp QR-Code"
-              className="h-56 w-56 border border-nau-line bg-white p-2"
+              className="h-56 w-56 rounded-xl border border-nau-line bg-white p-2"
             />
           ) : (
             <div className="flex h-56 w-56 items-center justify-center border border-dashed border-nau-line font-mono text-[11px] tracking-mono-wide text-nau-fg-dim">
@@ -515,7 +515,7 @@ function AddWhatsAppForm({ onCreated, onCancel }: AddWhatsAppFormProps) {
               value={displayName}
               onChange={(e) => setDisplayName(e.target.value)}
               placeholder="z.B. Agent-Nummer"
-              className="min-h-11 w-full border border-nau-line bg-white/[0.03] px-3.5 py-3 font-sans text-sm text-nau-fg lg:max-w-[360px]"
+              className="min-h-11 w-full rounded-xl border border-nau-line bg-white/[0.03] px-3.5 py-3 font-sans text-sm text-nau-fg lg:max-w-[360px]"
             />
           </FormRow>
 
@@ -530,13 +530,13 @@ function AddWhatsAppForm({ onCreated, onCancel }: AddWhatsAppFormProps) {
                 value={phoneInput}
                 onChange={(e) => setPhoneInput(e.target.value)}
                 placeholder="Nummer, z. B. 4915112345678"
-                className="min-h-10 flex-1 border border-nau-line bg-transparent px-3 py-2 font-mono text-[11px] tracking-mono text-nau-fg"
+                className="min-h-10 flex-1 rounded-xl border border-nau-line bg-transparent px-3 py-2 font-mono text-[11px] tracking-mono text-nau-fg"
               />
               <button
                 type="button"
                 onClick={addByPhone}
                 disabled={resolving || !phoneInput.trim()}
-                className="min-h-10 cursor-pointer border border-nau-line bg-transparent px-3 py-2 font-mono text-[11px] tracking-mono-wide text-nau-fg transition-colors hover:border-nau-accent hover:text-nau-accent disabled:opacity-50"
+                className="min-h-10 cursor-pointer rounded-xl border border-nau-line bg-transparent px-3 py-2 font-mono text-[11px] tracking-mono-wide text-nau-fg transition-colors hover:border-nau-accent hover:text-nau-accent disabled:opacity-50"
               >
                 {resolving ? "PRÜFE …" : "HINZUFÜGEN"}
               </button>
@@ -586,7 +586,7 @@ function AddWhatsAppForm({ onCreated, onCancel }: AddWhatsAppFormProps) {
         <button
           type="button"
           onClick={onCancel}
-          className="min-h-11 cursor-pointer border border-nau-line bg-transparent px-4 py-2.5 font-mono text-[11px] tracking-mono-wide text-nau-fg-dim transition-colors hover:text-nau-fg"
+          className="min-h-11 cursor-pointer rounded-xl border border-nau-line bg-transparent px-4 py-2.5 font-mono text-[11px] tracking-mono-wide text-nau-fg-dim transition-colors hover:text-nau-fg"
         >
           ABBRECHEN
         </button>

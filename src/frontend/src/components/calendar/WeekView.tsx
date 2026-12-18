@@ -119,7 +119,7 @@ export function WeekView({
   const nowY = useNowY(todayInWeek, minuteToY, range);
 
   return (
-    <div className="rounded-[4px] border border-nau-line bg-nau-bg-alt">
+    <div className="rounded-2xl border border-nau-line bg-nau-bg-alt">
       <div
         className="grid border-b border-nau-line"
         style={{ gridTemplateColumns: `${HOUR_LABEL_WIDTH}px repeat(7, minmax(0, 1fr))` }}
@@ -204,7 +204,7 @@ export function WeekView({
                   pinned: true,
                 })
               }
-              className="mx-0.5 cursor-pointer truncate rounded-[3px] border-none px-1.5 py-0 text-left font-sans text-[10px] leading-[20px]"
+              className="mx-0.5 cursor-pointer truncate rounded-md border-none px-1.5 py-0 text-left font-sans text-[10px] leading-[20px]"
               style={{
                 gridColumn: `${it.colStart} / ${it.colEnd}`,
                 gridRow: it.lane + 1,
@@ -342,7 +342,7 @@ function DayColumn({
                 pinned: true,
               })
             }
-            className="absolute cursor-pointer overflow-hidden rounded-[4px] border-none text-left"
+            className="absolute cursor-pointer overflow-hidden rounded-lg border-none text-left"
             style={{
               top,
               left: `calc(${p.left * 100}% + 2px)`,
@@ -394,7 +394,7 @@ function DayColumn({
             type="button"
             onClick={() => onPickProposal?.(p.slot)}
             disabled={!onPickProposal}
-            className="absolute z-10 cursor-pointer overflow-hidden border-2 border-dashed p-0 text-left font-mono text-[9px] disabled:cursor-default"
+            className="absolute z-10 cursor-pointer overflow-hidden rounded-lg border-2 border-dashed p-0 text-left font-mono text-[9px] disabled:cursor-default"
             style={{
               top,
               left: "3px",

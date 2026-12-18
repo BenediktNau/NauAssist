@@ -90,7 +90,7 @@ export function DayView({
   const nowY = useNowY(day, minuteToY, range);
 
   return (
-    <div className="rounded-[4px] border border-nau-line bg-nau-bg-alt">
+    <div className="rounded-2xl border border-nau-line bg-nau-bg-alt">
       {allDay.length > 0 && (
         <div className="flex flex-wrap gap-1.5 border-b border-nau-line p-2">
           <span className="self-center font-mono text-[9px] tracking-mono text-nau-fg-dim">
@@ -109,7 +109,7 @@ export function DayView({
                 onClick={(ev) =>
                   onClickEvent({ event: e, anchor: ev.currentTarget.getBoundingClientRect(), pinned: true })
                 }
-                className="cursor-pointer truncate rounded-[4px] border-none px-2 py-1 text-left font-sans text-[12px]"
+                className="cursor-pointer truncate rounded-md border-none px-2 py-1 text-left font-sans text-[12px]"
                 style={{ background: c.bg, color: c.fg }}
                 title={e.isSeriesInstance ? `${e.title} (Serie)` : e.title}
               >

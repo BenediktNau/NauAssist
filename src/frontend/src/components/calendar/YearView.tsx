@@ -50,7 +50,7 @@ export function YearView({
           key={m.toISOString()}
           type="button"
           onClick={() => onPickMonth(m)}
-          className="group cursor-pointer rounded-[4px] border border-nau-line bg-nau-bg-alt p-3 text-left transition-colors hover:border-nau-line-strong"
+          className="group cursor-pointer rounded-2xl border border-nau-line bg-nau-bg-alt p-3 text-left transition-colors hover:border-nau-line-strong"
         >
           <div className="mb-2 flex items-center justify-between">
             <span className="font-mono text-[11px] tracking-mono text-nau-fg">

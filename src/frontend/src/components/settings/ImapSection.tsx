@@ -57,13 +57,13 @@ export function ImapSection({ anchor }: ImapSectionProps) {
       </div>
 
       {error && (
-        <div className="mb-4 border border-nau-danger bg-white/[0.02] px-4 py-3 font-mono text-[11px] tracking-mono text-nau-danger">
+        <div className="mb-4 rounded-xl border border-nau-danger bg-white/[0.02] px-4 py-3 font-mono text-[11px] tracking-mono text-nau-danger">
           // {error}
         </div>
       )}
 
       {loading && accounts.length === 0 ? (
-        <div className="border border-dashed border-nau-line px-4 py-6 text-center font-mono text-[11px] tracking-mono-wide text-nau-fg-dim">
+        <div className="rounded-xl border border-dashed border-nau-line px-4 py-6 text-center font-mono text-[11px] tracking-mono-wide text-nau-fg-dim">
           // LADE ACCOUNTS …
         </div>
       ) : (
@@ -87,7 +87,7 @@ export function ImapSection({ anchor }: ImapSectionProps) {
           <button
             type="button"
             onClick={() => setAdding(true)}
-            className="min-h-11 cursor-pointer border border-nau-line bg-transparent px-4 py-2.5 font-mono text-[11px] tracking-mono-wide text-nau-fg transition-colors hover:border-nau-accent hover:text-nau-accent"
+            className="min-h-11 cursor-pointer rounded-xl border border-nau-line bg-transparent px-4 py-2.5 font-mono text-[11px] tracking-mono-wide text-nau-fg transition-colors hover:border-nau-accent hover:text-nau-accent"
           >
             + POSTFACH HINZUFÜGEN
           </button>
@@ -168,7 +168,7 @@ function ImapAccountCard({ account, onChanged }: AccountCardProps) {
     || draftAllowlist.some((r) => !account.allowlist.includes(r));
 
   return (
-    <li className="border border-nau-line bg-white/[0.02] p-4">
+    <li className="rounded-xl border border-nau-line bg-white/[0.02] p-4">
       <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1">
         <span className="font-sans text-base font-medium text-nau-fg">{account.displayName}</span>
         <span className="font-mono text-[11px] tracking-mono text-nau-fg-dim">
@@ -195,21 +195,21 @@ function ImapAccountCard({ account, onChanged }: AccountCardProps) {
         <button
           type="button"
           onClick={() => setExpanded((v) => !v)}
-          className="min-h-10 cursor-pointer border border-nau-line bg-transparent px-3 py-2 font-mono text-[11px] tracking-mono-wide text-nau-fg transition-colors hover:border-nau-accent hover:text-nau-accent"
+          className="min-h-10 cursor-pointer rounded-xl border border-nau-line bg-transparent px-3 py-2 font-mono text-[11px] tracking-mono-wide text-nau-fg transition-colors hover:border-nau-accent hover:text-nau-accent"
         >
           {expanded ? "SCHLIESSEN" : "ORDNER VERWALTEN"}
         </button>
         <button
           type="button"
           onClick={toggleEnabled}
-          className="min-h-10 cursor-pointer border border-nau-line bg-transparent px-3 py-2 font-mono text-[11px] tracking-mono-wide text-nau-fg-dim transition-colors hover:border-nau-accent hover:text-nau-accent"
+          className="min-h-10 cursor-pointer rounded-xl border border-nau-line bg-transparent px-3 py-2 font-mono text-[11px] tracking-mono-wide text-nau-fg-dim transition-colors hover:border-nau-accent hover:text-nau-accent"
         >
           {account.enabled ? "DEAKTIVIEREN" : "AKTIVIEREN"}
         </button>
         <button
           type="button"
           onClick={remove}
-          className="min-h-10 cursor-pointer border border-nau-line bg-transparent px-3 py-2 font-mono text-[11px] tracking-mono-wide text-nau-fg-dim transition-colors hover:border-nau-danger hover:text-nau-danger"
+          className="min-h-10 cursor-pointer rounded-xl border border-nau-line bg-transparent px-3 py-2 font-mono text-[11px] tracking-mono-wide text-nau-fg-dim transition-colors hover:border-nau-danger hover:text-nau-danger"
         >
           LÖSCHEN
         </button>
@@ -226,7 +226,7 @@ function ImapAccountCard({ account, onChanged }: AccountCardProps) {
               type="button"
               onClick={loadFolders}
               disabled={loadingFolders}
-              className="min-h-10 cursor-pointer border border-nau-line bg-transparent px-3 py-2 font-mono text-[11px] tracking-mono-wide text-nau-fg transition-colors hover:border-nau-accent hover:text-nau-accent disabled:opacity-50"
+              className="min-h-10 cursor-pointer rounded-xl border border-nau-line bg-transparent px-3 py-2 font-mono text-[11px] tracking-mono-wide text-nau-fg transition-colors hover:border-nau-accent hover:text-nau-accent disabled:opacity-50"
             >
               {loadingFolders ? "LADE …" : folders === null ? "ORDNER LADEN" : "AKTUALISIEREN"}
             </button>
@@ -337,7 +337,7 @@ function AddImapForm({ onCreated, onCancel }: AddFormProps) {
     setAllowlist((prev) => (prev.includes(f) ? prev.filter((x) => x !== f) : [...prev, f]));
 
   return (
-    <div className="border border-nau-line bg-white/[0.02] p-4">
+    <div className="rounded-xl border border-nau-line bg-white/[0.02] p-4">
       <div className="mb-3 font-mono text-[11px] tracking-mono-wide text-nau-fg-dim">
         // NEUES POSTFACH
       </div>
@@ -389,14 +389,14 @@ function AddImapForm({ onCreated, onCancel }: AddFormProps) {
           type="button"
           onClick={connect}
           disabled={busy || !imapHost || !username || !password}
-          className="min-h-11 cursor-pointer border border-nau-line bg-transparent px-4 py-2.5 font-mono text-[11px] tracking-mono-wide text-nau-fg transition-colors hover:border-nau-accent hover:text-nau-accent disabled:opacity-40"
+          className="min-h-11 cursor-pointer rounded-xl border border-nau-line bg-transparent px-4 py-2.5 font-mono text-[11px] tracking-mono-wide text-nau-fg transition-colors hover:border-nau-accent hover:text-nau-accent disabled:opacity-40"
         >
           {busy && folders === null ? "VERBINDE …" : "VERBINDEN & ORDNER LADEN"}
         </button>
         <button
           type="button"
           onClick={onCancel}
-          className="min-h-11 cursor-pointer border border-nau-line bg-transparent px-4 py-2.5 font-mono text-[11px] tracking-mono-wide text-nau-fg-dim transition-colors hover:text-nau-fg"
+          className="min-h-11 cursor-pointer rounded-xl border border-nau-line bg-transparent px-4 py-2.5 font-mono text-[11px] tracking-mono-wide text-nau-fg-dim transition-colors hover:text-nau-fg"
         >
           ABBRECHEN
         </button>

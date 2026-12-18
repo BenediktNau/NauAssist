@@ -83,7 +83,7 @@ interface SectionHeadProps {
 /** Hinweis für Nicht-Admins: instanzweite Einstellungen sind nur lesbar. */
 function AdminOnlyNotice() {
   return (
-    <div className="my-4 border border-nau-line bg-white/[0.015] px-4 py-3 font-mono text-[11px] tracking-mono text-nau-fg-dim">
+    <div className="my-4 rounded-xl border border-nau-line bg-white/[0.015] px-4 py-3 font-mono text-[11px] tracking-mono text-nau-fg-dim">
       // NUR FÜR ADMINS ÄNDERBAR — DIESE EINSTELLUNGEN GELTEN FÜR ALLE NUTZER
     </div>
   );
@@ -131,7 +131,7 @@ function TextInput({
       disabled={disabled}
       placeholder={placeholder}
       onChange={(e) => onChange(e.target.value)}
-      className="min-h-11 w-full border border-nau-line bg-white/[0.03] px-3.5 py-3 font-sans text-sm text-nau-fg disabled:opacity-50 lg:max-w-[480px]"
+      className="min-h-11 w-full rounded-xl border border-nau-line bg-white/[0.03] px-3.5 py-3 font-sans text-sm text-nau-fg disabled:opacity-50 lg:max-w-[480px]"
     />
   );
 }
@@ -171,7 +171,7 @@ function SecondaryButton({
       type="button"
       onClick={onClick}
       disabled={disabled}
-      className="min-h-11 cursor-pointer border border-nau-line bg-transparent px-4 py-3 font-mono text-[11px] tracking-mono-wide text-nau-fg disabled:opacity-40 lg:min-h-0 lg:py-2.5"
+      className="min-h-11 cursor-pointer rounded-xl border border-nau-line bg-transparent px-4 py-3 font-mono text-[11px] tracking-mono-wide text-nau-fg disabled:opacity-40 lg:min-h-0 lg:py-2.5"
     >
       {children}
     </button>
@@ -243,7 +243,7 @@ function ModelCombobox({
             }
           }}
           placeholder={placeholder}
-          className="min-h-11 flex-1 border border-nau-line bg-white/[0.03] px-3.5 py-3 font-sans text-sm text-nau-fg"
+          className="min-h-11 flex-1 rounded-xl border border-nau-line bg-white/[0.03] px-3.5 py-3 font-sans text-sm text-nau-fg"
         />
         <button
           type="button"
@@ -263,7 +263,7 @@ function ModelCombobox({
         </button>
       </div>
       {open && filtered.length > 0 && (
-        <ul className="absolute left-0 right-0 z-10 mt-1 max-h-60 list-none overflow-auto border border-nau-line bg-nau-bg p-0 shadow-lg">
+        <ul className="absolute left-0 right-0 z-10 mt-1 max-h-60 list-none overflow-auto rounded-xl border border-nau-line bg-nau-bg p-0 shadow-lg">
           {filtered.map((s) => (
             <li key={s}>
               <button
@@ -331,7 +331,7 @@ function buildGroups(caps: Capabilities | null, authEnabled: boolean): NavGroup[
 
 function SettingsLoading() {
   return (
-    <div className="border border-nau-line bg-nau-bg-alt p-10 text-center font-mono text-[11px] tracking-mono text-nau-fg-dim">
+    <div className="rounded-xl border border-nau-line bg-nau-bg-alt p-10 text-center font-mono text-[11px] tracking-mono text-nau-fg-dim">
       // LADE …
     </div>
   );
@@ -434,7 +434,7 @@ export function SettingsPage({ onNavigate }: SettingsPageProps) {
           className="flex cursor-pointer items-center gap-3 bg-transparent"
           aria-label="Zurück zum Chat"
         >
-          <span className="inline-flex h-7 w-7 items-center justify-center bg-nau-accent font-mono text-[13px] font-bold text-nau-bg">
+          <span className="inline-flex h-7 w-7 items-center justify-center rounded-lg bg-nau-accent font-mono text-[13px] font-bold text-nau-bg">
             N
           </span>
           <span className="font-sans text-[15px] font-semibold text-nau-fg">NauAssist</span>
@@ -500,7 +500,7 @@ export function SettingsPage({ onNavigate }: SettingsPageProps) {
                     <div className="px-1 pb-2 font-mono text-[9.5px] tracking-mono-xwide text-nau-fg-dim">
                       {g.label}
                     </div>
-                    <div className="border border-nau-line">
+                    <div className="rounded-xl border border-nau-line">
                       {g.keys.map((k, i) => {
                         const m = NAV_META[k];
                         return (
@@ -513,7 +513,7 @@ export function SettingsPage({ onNavigate }: SettingsPageProps) {
                               (i > 0 ? "border-t border-nau-line" : "")
                             }
                           >
-                            <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center border border-nau-line text-nau-accent">
+                            <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-nau-line text-nau-accent">
                               <m.Icon size={18} />
                             </span>
                             <span className="min-w-0 flex-1">
@@ -550,7 +550,7 @@ export function SettingsPage({ onNavigate }: SettingsPageProps) {
 
             <div className="mx-auto max-w-[820px] px-4 pb-16 pt-6 lg:px-14 lg:pb-20 lg:pt-10">
               {topError && (
-                <div className="mb-6 border border-nau-danger bg-white/[0.015] px-4 py-3 font-mono text-[11px] tracking-mono text-nau-danger">
+                <div className="mb-6 rounded-xl border border-nau-danger bg-white/[0.015] px-4 py-3 font-mono text-[11px] tracking-mono text-nau-danger">
                   // SETTINGS NICHT LADBAR — {topError}
                 </div>
               )}
@@ -709,7 +709,7 @@ function LlmSection({
               llm.defaultSystemPrompt || "Du bist NauAssist, ein persönlicher Kalender-Agent."
             }
             rows={6}
-            className="min-h-[140px] w-full border border-nau-line bg-white/[0.03] px-3.5 py-3 font-sans text-sm leading-relaxed text-nau-fg"
+            className="min-h-[140px] w-full rounded-xl border border-nau-line bg-white/[0.03] px-3.5 py-3 font-sans text-sm leading-relaxed text-nau-fg"
           />
           <div className="flex flex-col gap-2 lg:flex-row lg:items-center">
             <PrimaryButton
@@ -791,7 +791,7 @@ function LlmSection({
                     setEditingOllamaKey(true);
                   }}
                   placeholder="optional"
-                  className="min-h-11 w-full border border-nau-line bg-white/[0.03] px-3.5 py-3 font-sans text-sm text-nau-fg lg:max-w-[360px] lg:flex-1"
+                  className="min-h-11 w-full rounded-xl border border-nau-line bg-white/[0.03] px-3.5 py-3 font-sans text-sm text-nau-fg lg:max-w-[360px] lg:flex-1"
                 />
                 {ollama.hasApiKey && (
                   <SecondaryButton
@@ -964,7 +964,7 @@ function CalendarSection({
       </Row>
 
       {authState && (
-        <div className="border border-nau-line bg-white/[0.015] px-4 py-4 my-4">
+        <div className="rounded-xl border border-nau-line bg-white/[0.015] px-4 py-4 my-4">
           <div className="mb-3 font-mono text-[10px] tracking-mono-xwide text-nau-fg-dim">
             // GOOGLE-AUTORISIERUNG
           </div>
@@ -978,7 +978,7 @@ function CalendarSection({
               <code>&amp;</code>.
             </li>
           </ol>
-          <div className="mb-3 max-w-[600px] break-all border border-nau-line bg-nau-bg px-3 py-2 font-mono text-[11px] text-nau-fg">
+          <div className="mb-3 max-w-[600px] break-all rounded-xl border border-nau-line bg-nau-bg px-3 py-2 font-mono text-[11px] text-nau-fg">
             {authState.url}
           </div>
           <div className="flex flex-col gap-3 lg:flex-row lg:items-center">
@@ -987,7 +987,7 @@ function CalendarSection({
               value={authCode}
               onChange={(e) => setAuthCode(e.target.value)}
               placeholder="code=..."
-              className="min-h-11 w-full border border-nau-line bg-white/[0.03] px-3.5 py-3 font-sans text-sm text-nau-fg lg:max-w-[360px] lg:flex-1"
+              className="min-h-11 w-full rounded-xl border border-nau-line bg-white/[0.03] px-3.5 py-3 font-sans text-sm text-nau-fg lg:max-w-[360px] lg:flex-1"
             />
             <PrimaryButton onClick={completeAuth} disabled={authCode.trim().length === 0}>
               CODE ÜBERMITTELN ↵
@@ -1010,7 +1010,7 @@ function CalendarSection({
       )}
 
       {!calendar.hasGoogleCredentials && !authState && (
-        <div className="my-4 border border-nau-line bg-white/[0.015] px-4 py-3 font-mono text-[11px] tracking-mono text-nau-fg-dim">
+        <div className="my-4 rounded-xl border border-nau-line bg-white/[0.015] px-4 py-3 font-mono text-[11px] tracking-mono text-nau-fg-dim">
           // GOOGLE-CLIENT-ID / -SECRET FEHLEN — BITTE UNTEN EINTRAGEN UND SPEICHERN
         </div>
       )}

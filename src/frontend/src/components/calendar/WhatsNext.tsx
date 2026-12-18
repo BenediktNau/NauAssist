@@ -32,7 +32,7 @@ export function WhatsNext({ onHoverEvent, onClickEvent }: WhatsNextProps) {
   const dateLabel = format(new Date(), "EEEE · d. MMMM", { locale: de }).toUpperCase();
 
   return (
-    <div className="rounded-[4px] border border-nau-line bg-nau-bg-alt p-4">
+    <div className="rounded-2xl border border-nau-line bg-nau-bg-alt p-4">
       <div className="mb-3 flex items-center justify-between">
         <span className="font-mono text-[11px] tracking-mono text-nau-accent">
           // HEUTE
@@ -100,7 +100,7 @@ function WhatsNextItem({ event, onHoverEvent, onClickEvent }: WhatsNextItemProps
           pinned: true,
         })
       }
-      className="grid w-full cursor-pointer grid-cols-[96px_1fr] items-baseline gap-3 border-l-2 bg-transparent px-2 py-1.5 text-left transition-colors hover:bg-white/[0.03]"
+      className="grid w-full cursor-pointer grid-cols-[96px_1fr] items-baseline gap-3 rounded-none border-l-2 bg-transparent px-2 py-1.5 text-left transition-colors hover:bg-white/[0.03]"
       style={{
         borderLeftColor: event.isAllDay ? "#60a5fa" : "#f5f5f4",
       }}
