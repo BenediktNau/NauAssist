@@ -144,6 +144,13 @@ public static class SettingsEndpoints
                 apiKey = sameTarget ? await settings.GetOwnOllamaApiKeyAsync(ct) : null;
             }
 
+            // Wie beim Speichern: ein Ollama im Heimnetz (TrustedHosts) nur mit eigenem Key.
+            if (provider == LlmProvider.Ollama && string.IsNullOrWhiteSpace(apiKey) &&
+                auth.Value.Enabled && network.Value.IsTrusted(host))
+            {
+                return Results.Ok(new TestLlmResult(false, null, "Für diesen Server ist ein API-Key nötig."));
+            }
+
             // Ollama: native Modell-Liste; OpenAI/Anthropic: /v1/models.
             var modelsUrl = preset.FixedBaseUrl is not null
                 ? new Uri(new Uri(preset.FixedBaseUrl), "models")

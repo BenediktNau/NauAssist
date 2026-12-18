@@ -72,6 +72,27 @@ public sealed class LlmTestEndpointTests
     }
 
     [Fact]
+    public async Task LlmTest_TrustedOllamaOhneKey_Abgelehnt()
+    {
+        var recorder = new RecordingHandler();
+        using var app = new TestAppFactory();
+        var client = app.WithWebHostBuilder(b => b.ConfigureTestServices(svc =>
+        {
+            svc.AddHttpClient(LlmHttp.TrustedClientName).ConfigurePrimaryHttpMessageHandler(() => recorder);
+            svc.Configure<NauAssist.Backend.Features.Infrastructure.Auth.AuthOptions>(o => o.Enabled = true);
+            svc.Configure<NetworkOptions>(o => o.TrustedHosts = ["ollama.lan"]);
+        })).CreateClient();
+
+        var res = await client.PostAsJsonAsync("/api/settings/llm/test",
+            new { provider = "ollama", host = "http://ollama.lan:11434", apiKey = "" });
+
+        var body = await res.Content.ReadFromJsonAsync<System.Text.Json.JsonElement>();
+        body.GetProperty("ok").GetBoolean().Should().BeFalse();
+        body.GetProperty("error").GetString().Should().Contain("API-Key");
+        recorder.Requests.Should().BeEmpty("ohne Key wird ein Heimnetz-Server gar nicht erst angefragt");
+    }
+
+    [Fact]
     public async Task LlmTest_Anthropic_FragtModellListeMitAnthropicHeadern()
     {
         var (client, recorder, owner) = Create();

@@ -31,6 +31,10 @@ services:
       - Auth__Realm=${AUTH_REALM:-nauassist}
       - Auth__ClientId=${AUTH_CLIENT_ID:-nauassist-web}
       - Auth__ClientSecret=${AUTH_CLIENT_SECRET:-}
+      # Interne Server (nur Hostname, ohne Port), die trotz SSRF-Schutz erreichbar sein dürfen,
+      # z. B. dein Ollama im LAN. Leer = keiner.
+      - Network__TrustedHosts__0=${TRUSTED_HOST_0:-}
+      - Network__TrustedHosts__1=${TRUSTED_HOST_1:-}
       # Realm-Rolle für instanzweite Settings (LLM-Host, Google-OAuth-Client).
       - Auth__AdminRole=${AUTH_ADMIN_ROLE:-nauassist-admin}
       # Backchannel übers Compose-Netz (kein TLS-Hairpin durch den Coolify-Proxy).

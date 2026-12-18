@@ -219,9 +219,10 @@ Anleitung steht in [`docs/COOLIFY.md`](docs/COOLIFY.md) und im
   des Betreibers: ohne eigenes Modell ist der Chat gesperrt, Hintergrund-Jobs überspringen
   den User. Kalender, Einstellungen usw. bleiben nutzbar.
 - **Vertrauenswürdige Hosts:** Vom User eingetragene Adressen laufen über einen SSRF-Schutz
-  (keine privaten IPs). Interne Server (z. B. dein Ollama im LAN) gibst du frei mit
-  `Network__TrustedHosts__0=ollama.lan` (weitere: `__1`, `__2`, …). Für ein Ollama auf
-  dieser Liste verlangt NauAssist einen API-Key, damit niemand es ohne Key mitbenutzt.
+  (keine privaten IPs). Interne Server (z. B. dein Ollama im LAN) gibst du in der `.env` frei:
+  `TRUSTED_HOST_0=ollama.lan` und optional `TRUSTED_HOST_1=…` (nur Hostname, **ohne Port**;
+  Compose reicht sie als `Network__TrustedHosts__N` durch). Für ein Ollama auf dieser Liste
+  verlangt NauAssist einen API-Key – beim Speichern und beim Verbindungstest.
 - **Admin-Rolle:** Nur der Google-OAuth-Client ist instanzweit und braucht die Realm-Rolle
   `nauassist-admin` (Keycloak → Users → Role mapping; danach neu einloggen). Alles andere —
   Sprachmodell, Kalender, Regeln, Persona, Pushover, Quellen, Chats — ist pro User getrennt.
