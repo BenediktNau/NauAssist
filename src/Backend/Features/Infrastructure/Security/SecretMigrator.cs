@@ -1,5 +1,4 @@
 using System.Text;
-using Dapper;
 using NauAssist.Backend.Features.Infrastructure.Persistence;
 
 namespace NauAssist.Backend.Features.Infrastructure.Security;
@@ -34,50 +33,41 @@ public sealed class SecretMigrator
 
     public void EncryptExisting()
     {
-        using var conn = _db.OpenConnection();
-        using var tx = conn.BeginTransaction();
+        using var db = _db.CreateContext();
         var count = 0;
+        var keys = SecretSettingKeys.ToArray();
 
-        foreach (var (key, value) in conn.Query<(string Key, string Value)>(
-                     "SELECT key, value FROM app_settings WHERE key IN @keys;",
-                     new { keys = SecretSettingKeys }, tx).ToList())
+        foreach (var row in db.AppSettings.Where(s => keys.Contains(s.Key)).ToList())
         {
-            if (string.IsNullOrEmpty(value) || SecretProtector.IsProtected(value)) continue;
-            conn.Execute("UPDATE app_settings SET value = @v WHERE key = @key;",
-                new { v = _protector.Protect(value), key }, tx);
+            if (string.IsNullOrEmpty(row.Value) || SecretProtector.IsProtected(row.Value)) continue;
+            row.Value = _protector.Protect(row.Value);
             count++;
         }
 
-        foreach (var (userId, key, value) in conn.Query<(string UserId, string Key, string Value)>(
-                     "SELECT user_id, key, value FROM user_settings WHERE key IN @keys;",
-                     new { keys = SecretSettingKeys }, tx).ToList())
+        foreach (var row in db.UserSettings.Where(s => keys.Contains(s.Key)).ToList())
         {
-            if (string.IsNullOrEmpty(value) || SecretProtector.IsProtected(value)) continue;
-            conn.Execute("UPDATE user_settings SET value = @v WHERE user_id = @userId AND key = @key;",
-                new { v = _protector.Protect(value), userId, key }, tx);
+            if (string.IsNullOrEmpty(row.Value) || SecretProtector.IsProtected(row.Value)) continue;
+            row.Value = _protector.Protect(row.Value);
             count++;
         }
 
-        foreach (var (id, json) in conn.Query<(long Id, string Json)>(
-                     "SELECT id, credentials_json FROM source_accounts;", transaction: tx).ToList())
+        foreach (var row in db.SourceAccounts.ToList())
         {
-            if (string.IsNullOrEmpty(json) || SecretProtector.IsProtected(json)) continue;
-            conn.Execute("UPDATE source_accounts SET credentials_json = @v WHERE id = @id;",
-                new { v = _protector.Protect(json), id }, tx);
+            if (string.IsNullOrEmpty(row.CredentialsJson) || SecretProtector.IsProtected(row.CredentialsJson)) continue;
+            row.CredentialsJson = _protector.Protect(row.CredentialsJson);
             count++;
         }
 
-        foreach (var (key, bytes) in conn.Query<(string Key, byte[] Value)>(
-                     "SELECT key, value FROM google_oauth;", transaction: tx).ToList())
+        foreach (var row in db.GoogleOAuth.ToList())
         {
-            var text = Encoding.UTF8.GetString(bytes);
+            var text = Encoding.UTF8.GetString(row.Value);
             if (string.IsNullOrEmpty(text) || SecretProtector.IsProtected(text)) continue;
-            conn.Execute("UPDATE google_oauth SET value = @v WHERE key = @key;",
-                new { v = Encoding.UTF8.GetBytes(_protector.Protect(text)), key }, tx);
+            row.Value = Encoding.UTF8.GetBytes(_protector.Protect(text));
             count++;
         }
 
-        tx.Commit();
+        // SaveChanges schreibt alle Änderungen in einer Transaktion.
+        db.SaveChanges();
 
         if (count > 0)
         {

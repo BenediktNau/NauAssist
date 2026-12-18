@@ -1,4 +1,4 @@
-using Dapper;
+using Microsoft.EntityFrameworkCore;
 using NauAssist.Backend.Features.Infrastructure.Persistence;
 
 namespace NauAssist.Backend.Features.Infrastructure.Auth;
@@ -25,39 +25,29 @@ public sealed class UserRepository
     /// </summary>
     public async Task UpsertAsync(string id, string? username, string? email, DateTimeOffset now, CancellationToken ct)
     {
-        using var conn = _db.OpenConnection();
-        await conn.ExecuteAsync(new CommandDefinition(
-            """
-            INSERT INTO users(id, username, email, created_at, last_seen_at)
-            VALUES(@id, @username, @email, @now, @now)
-            ON CONFLICT(id) DO UPDATE SET
-                username = excluded.username,
-                email = excluded.email,
-                last_seen_at = excluded.last_seen_at;
-            """,
-            new { id, username, email, now = now.ToString("O") },
-            cancellationToken: ct));
+        await using var db = _db.CreateContext();
+        var updated = await db.Users.Where(u => u.Id == id).ExecuteUpdateAsync(s => s
+            .SetProperty(u => u.Username, username)
+            .SetProperty(u => u.Email, email)
+            .SetProperty(u => u.LastSeenAt, now), ct);
+        if (updated > 0) return;
+
+        db.Users.Add(new UserRow { Id = id, Username = username, Email = email, CreatedAt = now, LastSeenAt = now });
+        try
+        {
+            await db.SaveChangesAsync(ct);
+        }
+        catch (DbUpdateException)
+        {
+            // Paralleler erster Request desselben Users hat die Zeile bereits angelegt.
+        }
     }
 
     /// <summary>Alle bekannten User — der Scheduler iteriert darüber (ein Scope pro User).</summary>
     public async Task<IReadOnlyList<UserRecord>> ListAsync(CancellationToken ct)
     {
-        using var conn = _db.OpenConnection();
-        var rows = await conn.QueryAsync<UserRow>(new CommandDefinition(
-            "SELECT id, username, email, created_at, last_seen_at FROM users ORDER BY created_at;",
-            cancellationToken: ct));
-        return rows.Select(r => new UserRecord(
-            Id: r.id,
-            Username: r.username,
-            Email: r.email,
-            CreatedAt: DateTimeOffset.Parse(r.created_at),
-            LastSeenAt: r.last_seen_at is null ? null : DateTimeOffset.Parse(r.last_seen_at))).ToList();
+        await using var db = _db.CreateContext();
+        var rows = await db.Users.AsNoTracking().OrderBy(u => u.CreatedAt).ToListAsync(ct);
+        return rows.Select(r => new UserRecord(r.Id, r.Username, r.Email, r.CreatedAt, r.LastSeenAt)).ToList();
     }
-
-    private sealed record UserRow(
-        string id,
-        string? username,
-        string? email,
-        string created_at,
-        string? last_seen_at);
 }

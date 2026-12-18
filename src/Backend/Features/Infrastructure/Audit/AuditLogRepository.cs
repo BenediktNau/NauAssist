@@ -1,4 +1,4 @@
-using Dapper;
+using Microsoft.EntityFrameworkCore;
 using NauAssist.Backend.Features.Infrastructure.Auth;
 using NauAssist.Backend.Features.Infrastructure.Persistence;
 
@@ -17,63 +17,38 @@ public sealed class AuditLogRepository
 
     public async Task<AuditEntry> AppendAsync(AuditEntry entry, CancellationToken ct)
     {
-        using var conn = _db.OpenConnection();
-        var id = await conn.ExecuteScalarAsync<long>(
-            """
-            INSERT INTO audit_log(user_id, triggering_message_id, tool_name, tool_args_json, result_json, provider_event_id, created_at)
-            VALUES(@UserId, @TriggeringMessageId, @ToolName, @ToolArgsJson, @ResultJson, @ProviderEventId, @CreatedAt);
-            SELECT last_insert_rowid();
-            """,
-            new
-            {
-                UserId = _user.UserId,
-                entry.TriggeringMessageId,
-                entry.ToolName,
-                entry.ToolArgsJson,
-                entry.ResultJson,
-                entry.ProviderEventId,
-                CreatedAt = entry.CreatedAt.ToString("O"),
-            });
-        return entry with { Id = id };
+        await using var db = _db.CreateContext();
+        var row = new AuditLogRow
+        {
+            UserId = _user.UserId,
+            TriggeringMessageId = entry.TriggeringMessageId,
+            ToolName = entry.ToolName,
+            ToolArgsJson = entry.ToolArgsJson,
+            ResultJson = entry.ResultJson,
+            ProviderEventId = entry.ProviderEventId,
+            CreatedAt = entry.CreatedAt,
+        };
+        db.AuditLog.Add(row);
+        await db.SaveChangesAsync(ct);
+        return entry with { Id = row.Id };
     }
 
     public async Task<IReadOnlyList<AuditEntry>> GetByMessageIdAsync(long messageId, CancellationToken ct)
     {
-        using var conn = _db.OpenConnection();
-        var rows = await conn.QueryAsync<AuditRow>(
-            """
-            SELECT id, triggering_message_id, tool_name, tool_args_json, result_json, provider_event_id, created_at
-            FROM audit_log
-            WHERE user_id = @userId AND triggering_message_id = @messageId
-            ORDER BY id;
-            """,
-            new { userId = _user.UserId, messageId });
-        return rows.Select(MapToDomain).ToList();
+        await using var db = _db.CreateContext();
+        var userId = _user.UserId;
+        var rows = await db.AuditLog.AsNoTracking()
+            .Where(a => a.UserId == userId && a.TriggeringMessageId == messageId)
+            .OrderBy(a => a.Id)
+            .ToListAsync(ct);
+        return rows.Select(r => new AuditEntry(
+            r.Id, r.TriggeringMessageId, r.ToolName, r.ToolArgsJson, r.ResultJson, r.ProviderEventId, r.CreatedAt)).ToList();
     }
 
     public async Task<long> CountAsync(CancellationToken ct)
     {
-        using var conn = _db.OpenConnection();
-        return await conn.ExecuteScalarAsync<long>(
-            "SELECT COUNT(*) FROM audit_log WHERE user_id = @userId;",
-            new { userId = _user.UserId });
+        await using var db = _db.CreateContext();
+        var userId = _user.UserId;
+        return await db.AuditLog.LongCountAsync(a => a.UserId == userId, ct);
     }
-
-    private static AuditEntry MapToDomain(AuditRow r) => new(
-        Id: r.id,
-        TriggeringMessageId: r.triggering_message_id,
-        ToolName: r.tool_name,
-        ToolArgsJson: r.tool_args_json,
-        ResultJson: r.result_json,
-        ProviderEventId: r.provider_event_id,
-        CreatedAt: DateTimeOffset.Parse(r.created_at));
-
-    private sealed record AuditRow(
-        long id,
-        long? triggering_message_id,
-        string tool_name,
-        string tool_args_json,
-        string result_json,
-        string? provider_event_id,
-        string created_at);
 }

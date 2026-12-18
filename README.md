@@ -103,7 +103,7 @@ passende freie Slots vorschlägt und sich per **Web-Push** auf dem Handy meldet.
 
 | Schicht | Technologie |
 |---|---|
-| Backend | .NET 11 Minimal API, Vertical Slice + Mediator-Handler, **Dapper auf SQLite** |
+| Backend | .NET 11 Minimal API, Vertical Slice + Mediator-Handler, **EF Core** (SQLite als Standard, PostgreSQL optional) |
 | Frontend | React 19, Vite, TypeScript, Tailwind CSS v4, TanStack Query |
 | WhatsApp-Sidecar | Node (Alpine), Fastify, [Baileys](https://github.com/WhiskeySockets/Baileys), eigene SQLite |
 | LLM | Ollama (Modell frei konfigurierbar) |
@@ -222,6 +222,19 @@ Anleitung steht in [`docs/COOLIFY.md`](docs/COOLIFY.md) und im
   **nie produktiv**):
   `COMPOSE_PROFILES=auth docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d`
 
+### Optional: PostgreSQL statt SQLite
+
+Standard ist die SQLite-Datei im Volume. Wer lieber PostgreSQL nutzt, setzt in der `.env`:
+
+```bash
+DB_PROVIDER=postgres
+DB_CONNECTION_STRING=Host=db;Database=nauassist;Username=nauassist;Password=change-me
+```
+
+Das Schema legt NauAssist beim Start selbst an (EF-Core-Migrationen). Ein Umzug bestehender
+SQLite-Daten nach PostgreSQL ist nicht eingebaut. Bestehende SQLite-Installationen laufen ohne
+Zutun weiter: Beim ersten Start nach dem Update wird das vorhandene Schema übernommen.
+
 ### Lokale Entwicklung
 
 ```bash
@@ -231,9 +244,24 @@ dotnet run --project src/Backend
 # Frontend (Vite-Dev-Server, proxyt /api -> :5182)
 cd src/frontend && npm install && npm run dev
 
-# Tests
+# Tests (SQLite)
 dotnet test src/Backend.Tests
+
+# Dieselbe Suite gegen PostgreSQL (legt pro Test eine Wegwerf-Datenbank an)
+NAUASSIST_TEST_POSTGRES="Host=localhost;Username=postgres;Password=…" dotnet test src/Backend.Tests
 ```
+
+**Schema ändern:** Entity bzw. `NauAssistDbContext` anpassen und für *beide* Datenbanken eine
+Migration erzeugen (`dotnet tool install --global dotnet-ef`):
+
+```bash
+cd src/Backend
+dotnet ef migrations add <Name> --context SqliteNauAssistDbContext   --output-dir Features/Infrastructure/Persistence/EfMigrations/Sqlite
+dotnet ef migrations add <Name> --context PostgresNauAssistDbContext --output-dir Features/Infrastructure/Persistence/EfMigrations/Postgres
+```
+
+Die `.sql`-Dateien unter `Persistence/Migrations` sind der eingefrorene Altbestand (nur für die
+Übernahme bestehender SQLite-Datenbanken) — dort nichts mehr ergänzen.
 
 Der WhatsApp-Sidecar wird separat gestartet — siehe `src/sidecar/README.md`
 (ohne Token startet er nur mit `ALLOW_INSECURE_NO_AUTH=true` — nur lokal!).

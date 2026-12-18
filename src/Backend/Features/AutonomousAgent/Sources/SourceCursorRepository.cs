@@ -1,9 +1,13 @@
-using Dapper;
+using Microsoft.EntityFrameworkCore;
 using NauAssist.Backend.Features.Infrastructure.Auth;
 using NauAssist.Backend.Features.Infrastructure.Persistence;
 
 namespace NauAssist.Backend.Features.AutonomousAgent.Sources;
 
+/// <summary>
+/// Sync-Cursor je Quelle und Account. Ein fehlender Account (<c>null</c>) wird als 0 gespeichert,
+/// weil die Account-ID Teil des Primärschlüssels ist.
+/// </summary>
 public sealed class SourceCursorRepository
 {
     private readonly AppDb _db;
@@ -17,44 +21,39 @@ public sealed class SourceCursorRepository
 
     public async Task<string?> GetAsync(string source, long? accountId, CancellationToken ct)
     {
-        using var conn = _db.OpenConnection();
-        return await conn.QuerySingleOrDefaultAsync<string?>(new CommandDefinition(
-            """
-            SELECT cursor FROM source_cursors
-            WHERE user_id = @userId
-              AND source = @source
-              AND (account_id IS @accountId OR account_id = @accountId);
-            """,
-            new { userId = _user.UserId, source, accountId },
-            cancellationToken: ct));
+        await using var db = _db.CreateContext();
+        var userId = _user.UserId;
+        var account = accountId ?? 0;
+        return await db.SourceCursors.AsNoTracking()
+            .Where(c => c.UserId == userId && c.Source == source && c.AccountId == account)
+            .Select(c => c.Cursor)
+            .FirstOrDefaultAsync(ct);
     }
 
     public async Task SetAsync(string source, long? accountId, string cursor, DateTimeOffset now, CancellationToken ct)
     {
-        using var conn = _db.OpenConnection();
-        await conn.ExecuteAsync(new CommandDefinition(
-            """
-            INSERT INTO source_cursors(user_id, source, account_id, cursor, updated_at)
-            VALUES(@userId, @source, @accountId, @cursor, @now)
-            ON CONFLICT(user_id, source, account_id) DO UPDATE SET
-                cursor = excluded.cursor,
-                updated_at = excluded.updated_at;
-            """,
-            new { userId = _user.UserId, source, accountId, cursor, now = now.ToString("O") },
-            cancellationToken: ct));
+        await using var db = _db.CreateContext();
+        var userId = _user.UserId;
+        var account = accountId ?? 0;
+        var row = await db.SourceCursors
+            .FirstOrDefaultAsync(c => c.UserId == userId && c.Source == source && c.AccountId == account, ct);
+        if (row is null)
+        {
+            row = new SourceCursorRow { UserId = userId, Source = source, AccountId = account };
+            db.SourceCursors.Add(row);
+        }
+        row.Cursor = cursor;
+        row.UpdatedAt = now;
+        await db.SaveChangesAsync(ct);
     }
 
     public async Task DeleteAsync(string source, long? accountId, CancellationToken ct)
     {
-        using var conn = _db.OpenConnection();
-        await conn.ExecuteAsync(new CommandDefinition(
-            """
-            DELETE FROM source_cursors
-            WHERE user_id = @userId
-              AND source = @source
-              AND (account_id IS @accountId OR account_id = @accountId);
-            """,
-            new { userId = _user.UserId, source, accountId },
-            cancellationToken: ct));
+        await using var db = _db.CreateContext();
+        var userId = _user.UserId;
+        var account = accountId ?? 0;
+        await db.SourceCursors
+            .Where(c => c.UserId == userId && c.Source == source && c.AccountId == account)
+            .ExecuteDeleteAsync(ct);
     }
 }

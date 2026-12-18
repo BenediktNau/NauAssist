@@ -1,5 +1,5 @@
+using Microsoft.EntityFrameworkCore;
 using NauAssist.Backend.Features.Infrastructure.Auth;
-using Dapper;
 using AwesomeAssertions;
 using NauAssist.Backend.Features.Settings;
 using NauAssist.Backend.Tests.Helpers;
@@ -64,9 +64,8 @@ public sealed class AppSettingsRepositoryOllamaTests
             new OllamaUserSettings("http://h", ApiKey: null, 16384, 0.3),
             CancellationToken.None);
 
-        using var conn = db.AppDb.OpenConnection();
-        var raw = await conn.ExecuteScalarAsync<string>(
-            "SELECT value FROM app_settings WHERE key = 'ollama.api_key';");
-        raw.Should().Be("");
+        await using var ctx = db.AppDb.CreateContext();
+        var row = await ctx.AppSettings.AsNoTracking().SingleAsync(s => s.Key == "ollama.api_key");
+        row.Value.Should().Be("");
     }
 }

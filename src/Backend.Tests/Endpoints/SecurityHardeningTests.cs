@@ -1,7 +1,6 @@
 using System.Net;
 using System.Net.Http.Json;
 using AwesomeAssertions;
-using Dapper;
 using Microsoft.Extensions.DependencyInjection;
 using NauAssist.Backend.Endpoints;
 using NauAssist.Backend.Features.Infrastructure.Persistence;
@@ -70,8 +69,8 @@ public sealed class SecurityHardeningTests : IClassFixture<TestAppFactory>
         });
         res.EnsureSuccessStatusCode();
 
-        using var conn = _factory.Services.GetRequiredService<AppDb>().OpenConnection();
-        var raw = conn.QuerySingle<string>("SELECT value FROM app_settings WHERE key = 'ollama.api_key';");
+        using var db = _factory.Services.GetRequiredService<AppDb>().CreateContext();
+        var raw = db.AppSettings.Single(x => x.Key == "ollama.api_key").Value;
         raw.Should().StartWith(SecretProtector.Prefix);
         raw.Should().NotContain("super-geheimer-key");
     }
