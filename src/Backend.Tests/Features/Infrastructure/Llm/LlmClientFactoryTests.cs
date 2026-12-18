@@ -93,6 +93,39 @@ public sealed class LlmClientFactoryTests
         httpFactory.RequestedNames.Should().Equal(LlmHttp.TrustedClientName);
     }
 
+    [Fact]
+    public async Task OpenAI_OptionsOhneNumCtxUndTemperature()
+    {
+        var factory = NewFactory(new LlmSettings("gpt-5"), ollamaApiKey: "sk", provider: LlmProvider.OpenAI);
+        var (_, http) = await factory.CreateInternalForTestAsync();
+        var options = await factory.GetOptionsForTestAsync();
+
+        http.BaseAddress!.AbsoluteUri.Should().Be("https://api.openai.com/v1/");
+        options.NumCtx.Should().BeNull();
+        options.Temperature.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task Anthropic_OptionsOhneNumCtxUndTemperature()
+    {
+        var factory = NewFactory(new LlmSettings("claude-sonnet-5-5"), ollamaApiKey: "sk-ant", provider: LlmProvider.Anthropic);
+        var (_, http) = await factory.CreateInternalForTestAsync();
+        var options = await factory.GetOptionsForTestAsync();
+
+        http.BaseAddress!.AbsoluteUri.Should().Be("https://api.anthropic.com/v1/");
+        options.NumCtx.Should().BeNull();
+        options.Temperature.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task Ollama_OptionsMitNumCtxUndTemperature()
+    {
+        var options = await NewFactory(new LlmSettings("gemma4:26b")).GetOptionsForTestAsync();
+
+        options.NumCtx.Should().Be(16384);
+        options.Temperature.Should().Be(0.3);
+    }
+
     private static LlmClientFactory NewFactory(
         LlmSettings settings,
         string? ollamaApiKey = null,
@@ -100,6 +133,7 @@ public sealed class LlmClientFactoryTests
         TestHttpClientFactory? httpFactory = null,
         string host = "http://localhost:11434",
         string trustedHost = "localhost",
+        LlmProvider provider = LlmProvider.Ollama,
         bool authEnabled = false)
     {
         var ollama = Options.Create(new OllamaOptions
@@ -112,7 +146,7 @@ public sealed class LlmClientFactoryTests
 
         var repo = new FakeSettingsRepo(
             settings,
-            new OllamaUserSettings(host, ollamaApiKey, 16384, 0.3));
+            new OllamaUserSettings(host, ollamaApiKey, 16384, 0.3, provider));
         var loggerFactory = NullLoggerFactory.Instance;
 
         return new LlmClientFactory(httpFactory ?? new TestHttpClientFactory(), repo, ollama,

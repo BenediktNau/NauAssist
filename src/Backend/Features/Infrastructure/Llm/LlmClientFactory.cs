@@ -63,9 +63,10 @@ public sealed class LlmClientFactory : ILlmClientFactory
         var ollamaUser = await _settings.GetOllamaAsync(ct);
 
         // Vom User eingetragene Hosts laufen über den SSRF-gehärteten Client.
-        var http = _httpFactory.CreateClient(
-            LlmHttp.ClientNameFor(ollamaUser.Host, _network, _authEnabled));
-        http.BaseAddress = new Uri(ollamaUser.Host.TrimEnd('/') + "/v1/");
+        var preset = LlmProviderPresets.For(ollamaUser.Provider);
+        var baseUrl = LlmProviderPresets.BaseUrlFor(ollamaUser.Provider, ollamaUser.Host);
+        var http = _httpFactory.CreateClient(LlmHttp.ClientNameFor(baseUrl, _network, _authEnabled));
+        http.BaseAddress = new Uri(baseUrl);
 
         if (!string.IsNullOrWhiteSpace(ollamaUser.ApiKey))
         {
@@ -82,8 +83,8 @@ public sealed class LlmClientFactory : ILlmClientFactory
             InitialTimeoutSeconds: _ollamaDefaults.InitialTimeoutSeconds,
             TokenTimeoutSeconds: _ollamaDefaults.TokenTimeoutSeconds,
             SystemPrompt: systemPrompt,
-            Temperature: ollamaUser.Temperature,
-            NumCtx: ollamaUser.NumCtx);
+            Temperature: preset.SendTemperature ? ollamaUser.Temperature : null,
+            NumCtx: preset.SendNumCtx ? ollamaUser.NumCtx : null);
 
         var logger = _loggerFactory.CreateLogger<OpenAICompatibleLlmClient>();
         return (new OpenAICompatibleLlmClient(http, options, logger), http, options);
