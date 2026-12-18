@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Options;
 using Microsoft.EntityFrameworkCore;
 using NauAssist.Backend.Features.Infrastructure.Auth;
 using NauAssist.Backend.Features.Infrastructure.Llm;
@@ -38,12 +39,24 @@ public sealed class AppSettingsRepository : IAppSettingsRepository
     /// Verschlüsselung für Geheimnisse (API-Keys, Tokens). In der App immer per DI gesetzt;
     /// <c>null</c> (nur Unit-Tests) speichert unverschlüsselt.
     /// </param>
-    public AppSettingsRepository(AppDb db, IUserContext user, ISecretProtector? secrets = null)
+    /// <param name="auth">Auth aus (oder <c>null</c>, nur Unit-Tests) = Single-User-Betrieb mit globalen LLM-Vorgaben.</param>
+    /// <param name="network">Vertrauenswürdige Hosts; dort ist für Ollama ein eigener Key Pflicht.</param>
+    public AppSettingsRepository(
+        AppDb db,
+        IUserContext user,
+        ISecretProtector? secrets = null,
+        IOptions<AuthOptions>? auth = null,
+        IOptions<NetworkOptions>? network = null)
     {
         _db = db;
         _user = user;
         _secrets = secrets ?? SecretProtector.None;
+        _authEnabled = auth?.Value.Enabled ?? false;
+        _network = network?.Value ?? new NetworkOptions();
     }
+
+    private readonly bool _authEnabled;
+    private readonly NetworkOptions _network;
 
     // --- Helfer: globale Einstellungen (app_settings) ---
 
@@ -121,7 +134,9 @@ public sealed class AppSettingsRepository : IAppSettingsRepository
     // LLM-Einstellungen gehören dem Nutzer. Echte Nutzer (Auth an) lesen ausschließlich ihre eigenen
     // Zeilen – nie globale Werte oder den Key des Betreibers. Nur der Single-User ohne Auth
     // (DefaultUser) nutzt wie früher die globalen Vorgaben als Fallback.
-    private bool IsSingleUser => _user.UserId == DefaultUser.Id;
+    // Entscheidend ist der Betriebsmodus, nicht die User-ID: mit Auth bekommt auch der
+    // (geseedete) DefaultUser keine globalen Werte.
+    private bool IsSingleUser => !_authEnabled;
 
     private static readonly string[] LlmKeys =
         [KeyLlmProvider, KeyOllamaModel, KeyOllamaSystemPrompt, KeyOllamaHost, KeyOllamaApiKey, KeyOllamaNumCtx, KeyOllamaTemperature];
@@ -181,9 +196,15 @@ public sealed class AppSettingsRepository : IAppSettingsRepository
             provider = LlmProvider.Ollama;
         }
 
-        if (provider == LlmProvider.Ollama && string.IsNullOrWhiteSpace(own.GetValueOrDefault(KeyOllamaHost))) return false;
+        var host = own.GetValueOrDefault(KeyOllamaHost);
+        if (provider == LlmProvider.Ollama && string.IsNullOrWhiteSpace(host)) return false;
         var hasKey = !string.IsNullOrEmpty(_secrets.Unprotect(own.GetValueOrDefault(KeyOllamaApiKey, "")));
-        return !LlmProviderPresets.For(provider).KeyRequired || hasKey;
+        if (hasKey) return true;
+
+        // Ohne Key: nur Anbieter ohne Key-Pflicht – und nie ein vertrauenswürdiger Heimnetz-Host
+        // (sonst nutzt ein Alt-Eintrag mit dem Betreiber-Host dessen offenes Ollama mit).
+        return !LlmProviderPresets.For(provider).KeyRequired
+            && !(provider == LlmProvider.Ollama && _network.IsTrusted(host));
     }
 
     public async Task<string?> GetOwnOllamaApiKeyAsync(CancellationToken ct)

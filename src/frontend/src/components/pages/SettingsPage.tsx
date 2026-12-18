@@ -696,6 +696,9 @@ function LlmSection({
       });
       const fresh = await getOllamaSettings();
       setOllama(fresh);
+      // Beim Anbieterwechsel leert das Backend das Modell – lokalen Stand nachziehen.
+      const freshLlm = await getLlmSettings();
+      setLlm(freshLlm);
       setProviderDraft(fresh.provider);
       setHostDraft(fresh.provider === "ollama" ? fresh.host : "");
       setNumCtxDraft(String(fresh.numCtx));
@@ -847,12 +850,20 @@ function LlmSection({
       </div>
 
       <Row label="Modell" hint="Vorschläge aus dem Verbindungstest – oder Namen selbst eintippen.">
-        <ModelCombobox
-          value={llm.ollamaModel}
-          onCommit={(v) => saveLlm({ ollamaModel: v })}
-          suggestions={availableModels ?? MODEL_SUGGESTIONS[providerDraft]}
-          placeholder={MODEL_SUGGESTIONS[providerDraft][0]}
-        />
+        {providerChanged ? (
+          // Modell gehört zum Anbieter: erst die neue Verbindung speichern, sonst landet z. B. ein
+          // Claude-Modellname beim alten Ollama-Host.
+          <span className="font-mono text-[10px] tracking-mono-wide text-nau-fg-dim">
+            // ERST VERBINDUNG SPEICHERN, DANN MODELL WÄHLEN
+          </span>
+        ) : (
+          <ModelCombobox
+            value={llm.ollamaModel}
+            onCommit={(v) => saveLlm({ ollamaModel: v })}
+            suggestions={availableModels ?? MODEL_SUGGESTIONS[providerDraft]}
+            placeholder={MODEL_SUGGESTIONS[providerDraft][0]}
+          />
+        )}
       </Row>
 
       <Row

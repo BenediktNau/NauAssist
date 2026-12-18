@@ -82,6 +82,14 @@ public sealed class UpdateOllamaSettingsHandler
             new OllamaUserSettings(host, newKey, request.NumCtx, request.Temperature, provider),
             ct);
 
+        // Anbieterwechsel: das alte Modell passt nicht zum neuen Anbieter ⇒ leeren. Bis der Nutzer
+        // ein neues Modell wählt, gilt er als nicht eingerichtet (Chat gesperrt statt Fehler).
+        if (current.Provider != provider)
+        {
+            var llm = await _settings.GetLlmAsync(ct);
+            await _settings.SetLlmAsync(llm with { OllamaModel = "" }, ct);
+        }
+
         return new UpdateOllamaSettingsResult(true, null);
     }
 }

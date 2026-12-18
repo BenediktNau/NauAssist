@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Options;
 using NauAssist.Backend.Features.Infrastructure.Llm;
 using AwesomeAssertions;
 using NauAssist.Backend.Features.AutonomousAgent.Sources.WhatsApp;
@@ -44,8 +45,8 @@ public sealed class GlobalDataIsolationTests
     public async Task Persona_IstProUserGetrennt()
     {
         using var temp = new TempSqliteDb();
-        var alice = new AppSettingsRepository(temp.AppDb, User("alice"));
-        var bob = new AppSettingsRepository(temp.AppDb, User("bob"));
+        var alice = Repo(temp, "alice");
+        var bob = Repo(temp, "bob");
 
         await alice.SetUserPersonaAsync("spielt Volleyball", CancellationToken.None);
 
@@ -57,8 +58,8 @@ public sealed class GlobalDataIsolationTests
     public async Task Pushover_IstProUserGetrennt()
     {
         using var temp = new TempSqliteDb();
-        var alice = new AppSettingsRepository(temp.AppDb, User("alice"));
-        var bob = new AppSettingsRepository(temp.AppDb, User("bob"));
+        var alice = Repo(temp, "alice");
+        var bob = Repo(temp, "bob");
 
         await alice.SetPushoverAsync(new PushoverSettings("token-a", "user-a"), CancellationToken.None);
 
@@ -81,6 +82,60 @@ public sealed class GlobalDataIsolationTests
 
     // --- Sprachmodell: echte Nutzer lesen nie globale Werte (keine Betreiber-Tokens für andere) ---
 
+    /// <summary>Repository wie in Produktion: Auth an, das Heimnetz-Ollama ist vertrauenswürdig.</summary>
+    private static AppSettingsRepository Repo(TempSqliteDb temp, string userId, bool authEnabled = true)
+    {
+        var user = new UserContextHolder();
+        user.Set(userId);
+        return new AppSettingsRepository(temp.AppDb, user, null,
+            Options.Create(new AuthOptions { Enabled = authEnabled }),
+            Options.Create(new NetworkOptions { TrustedHosts = ["ollama.lan"] }));
+    }
+
+    [Fact]
+    public async Task RealUser_BestandTrustedHostOhneKey_NichtEingerichtet()
+    {
+        using var temp = await WithOperatorLlmAsync();
+        await using (var db = temp.AppDb.CreateContext())
+        {
+            db.UserSettings.Add(new UserSettingRow { UserId = "alice", Key = "ollama.host", Value = "http://ollama.lan:11434" });
+            db.UserSettings.Add(new UserSettingRow { UserId = "alice", Key = "llm.ollama.model", Value = "operator-model" });
+            await db.SaveChangesAsync();
+        }
+
+        (await Repo(temp, "alice").IsLlmConfiguredAsync(CancellationToken.None))
+            .Should().BeFalse("ein vertrauenswürdiger Host im Heimnetz braucht immer einen eigenen Key");
+    }
+
+    [Fact]
+    public async Task DefaultUser_MitAuth_NutztKeineGlobalenWerte()
+    {
+        using var temp = await WithOperatorLlmAsync();
+        var repo = Repo(temp, DefaultUser.Id);
+
+        (await repo.IsLlmConfiguredAsync(CancellationToken.None)).Should().BeFalse();
+        (await repo.GetOllamaAsync(CancellationToken.None)).ApiKey.Should().BeNull();
+        (await repo.GetLlmAsync(CancellationToken.None)).OllamaModel.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task ProviderWechsel_LeertModell()
+    {
+        using var temp = await WithOperatorLlmAsync();
+        var alice = Repo(temp, "alice");
+        await alice.SetOllamaAsync(new OllamaUserSettings("http://alice-home:11434", null, 16384, 0.3), CancellationToken.None);
+        await alice.SetLlmAsync(new LlmSettings("gemma4:26b", "mein Prompt"), CancellationToken.None);
+
+        var r = await new UpdateOllamaSettingsHandler(alice).Handle(
+            new UpdateOllamaSettingsRequest("", "sk-ant", 16384, 0.3, "anthropic"), CancellationToken.None);
+
+        r.Ok.Should().BeTrue();
+        var llm = await alice.GetLlmAsync(CancellationToken.None);
+        llm.OllamaModel.Should().BeEmpty("ein Ollama-Modell passt nicht zu Claude");
+        llm.SystemPrompt.Should().Be("mein Prompt");
+        (await alice.IsLlmConfiguredAsync(CancellationToken.None)).Should().BeFalse();
+    }
+
     private static async Task<TempSqliteDb> WithOperatorLlmAsync()
     {
         var temp = new TempSqliteDb();
@@ -94,7 +149,7 @@ public sealed class GlobalDataIsolationTests
     public async Task RealUser_OhneEigeneWerte_NichtEingerichtet_UndKeineGlobalenWerte()
     {
         using var temp = await WithOperatorLlmAsync();
-        var alice = new AppSettingsRepository(temp.AppDb, User("alice"));
+        var alice = Repo(temp, "alice");
 
         (await alice.IsLlmConfiguredAsync(CancellationToken.None)).Should().BeFalse();
         var o = await alice.GetOllamaAsync(CancellationToken.None);
@@ -107,7 +162,7 @@ public sealed class GlobalDataIsolationTests
     public async Task RealUser_NurHostOhneModell_NichtEingerichtet()
     {
         using var temp = await WithOperatorLlmAsync();
-        var alice = new AppSettingsRepository(temp.AppDb, User("alice"));
+        var alice = Repo(temp, "alice");
         await alice.SetOllamaAsync(new OllamaUserSettings("http://alice-home:11434", null, 16384, 0.3), CancellationToken.None);
 
         (await alice.IsLlmConfiguredAsync(CancellationToken.None)).Should().BeFalse();
@@ -123,7 +178,7 @@ public sealed class GlobalDataIsolationTests
             db.UserSettings.Add(new UserSettingRow { UserId = "alice", Key = "llm.ollama.model", Value = "qwen3:8b" });
             await db.SaveChangesAsync();
         }
-        var alice = new AppSettingsRepository(temp.AppDb, User("alice"));
+        var alice = Repo(temp, "alice");
 
         (await alice.IsLlmConfiguredAsync(CancellationToken.None)).Should().BeTrue();
         (await alice.GetOllamaAsync(CancellationToken.None)).Provider.Should().Be(LlmProvider.Ollama);
@@ -133,7 +188,7 @@ public sealed class GlobalDataIsolationTests
     public async Task RealUser_OpenAIOhneKey_NichtEingerichtet()
     {
         using var temp = await WithOperatorLlmAsync();
-        var alice = new AppSettingsRepository(temp.AppDb, User("alice"));
+        var alice = Repo(temp, "alice");
         await alice.SetOllamaAsync(new OllamaUserSettings("", null, 16384, 0.3, LlmProvider.OpenAI), CancellationToken.None);
         await alice.SetLlmAsync(new LlmSettings("gpt-5"), CancellationToken.None);
 
@@ -144,7 +199,7 @@ public sealed class GlobalDataIsolationTests
     public async Task RealUser_OpenAIMitKey_Eingerichtet()
     {
         using var temp = await WithOperatorLlmAsync();
-        var alice = new AppSettingsRepository(temp.AppDb, User("alice"));
+        var alice = Repo(temp, "alice");
         await alice.SetOllamaAsync(new OllamaUserSettings("", "sk-alice", 16384, 0.3, LlmProvider.OpenAI), CancellationToken.None);
         await alice.SetLlmAsync(new LlmSettings("gpt-5"), CancellationToken.None);
 
@@ -158,7 +213,7 @@ public sealed class GlobalDataIsolationTests
     public async Task RealUser_GleicherHostWieBetreiber_BekommtKeinenBetreiberKey()
     {
         using var temp = await WithOperatorLlmAsync();
-        var alice = new AppSettingsRepository(temp.AppDb, User("alice"));
+        var alice = Repo(temp, "alice");
         await alice.SetOllamaAsync(new OllamaUserSettings("http://ollama.lan:11434", null, 16384, 0.3), CancellationToken.None);
 
         (await alice.GetOllamaAsync(CancellationToken.None)).ApiKey.Should().BeNull();
@@ -181,8 +236,8 @@ public sealed class GlobalDataIsolationTests
     public async Task LlmSettings_SindProUserGetrennt()
     {
         using var temp = await WithOperatorLlmAsync();
-        var alice = new AppSettingsRepository(temp.AppDb, User("alice"));
-        var bob = new AppSettingsRepository(temp.AppDb, User("bob"));
+        var alice = Repo(temp, "alice");
+        var bob = Repo(temp, "bob");
 
         await alice.SetLlmAsync(new LlmSettings("gpt-5", null), CancellationToken.None);
 
@@ -194,7 +249,7 @@ public sealed class GlobalDataIsolationTests
     public async Task OllamaApiKey_EigenerKeyBleibtBeiNullErhalten()
     {
         using var temp = new TempSqliteDb();
-        var alice = new AppSettingsRepository(temp.AppDb, User("alice"));
+        var alice = Repo(temp, "alice");
         var handler = new UpdateOllamaSettingsHandler(alice);
 
         await handler.Handle(new UpdateOllamaSettingsRequest("https://api.openai.com", "sk-alice", 8192, 0.3),
