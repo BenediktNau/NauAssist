@@ -2,8 +2,8 @@
 
 **Persönlicher, selbst gehosteter KI-Kalender-Assistent als installierbare PWA.**
 
-NauAssist steuert deinen Google-Kalender per Chat (lokales/Cloud-LLM über
-[Ollama](https://ollama.com)) und betreibt daneben einen **autonomen Agenten**,
+NauAssist steuert deinen Kalender (Google oder CalDAV, z. B. Mailcow/SOGo) per Chat
+(eigenes Sprachmodell: Ollama, ChatGPT oder Claude) und betreibt daneben einen **autonomen Agenten**,
 der **E-Mail (IMAP)** und **WhatsApp** eigenständig auf Terminanfragen scannt,
 passende freie Slots vorschlägt und sich per **Web-Push** auf dem Handy meldet.
 
@@ -178,7 +178,10 @@ Statt selbst zu bauen, kannst du das vorgebaute Image nutzen:
 ### Ersteinrichtung (in den Settings, nach dem ersten Start)
 
 1. **Sprachmodell** wählen — Ollama (Base-URL), ChatGPT oder Claude, jeweils mit eigenem Key, dann Modell.
-2. **Google-Kalender** — OAuth-Credentials hinterlegen und den Flow durchlaufen.
+2. **Kalender** — entweder **Mailcow/CALDAV**: Server, E-Mail und Passwort eintragen; NauAssist
+   prüft IMAP-Login und SOGo-Kalender (`https://{server}/SOGo/dav/{email}/Calendar/`) und legt
+   Mail-Konto und Kalender in einem Schritt an (beides oder nichts). Andere CalDAV-Server über
+   „Andere CalDAV-Adresse“. Oder **Google**: OAuth-Credentials hinterlegen und den Flow durchlaufen.
 3. **System-Prompt** optional anpassen (nur Persona — die Tool-Regeln stecken fest
    im Backend, `AgentOperatingRules`).
 4. **Push** auf dem Zielgerät aktivieren (PWA installieren → PushSection).
@@ -222,7 +225,8 @@ Anleitung steht in [`docs/COOLIFY.md`](docs/COOLIFY.md) und im
   (keine privaten IPs). Interne Server (z. B. dein Ollama im LAN) gibst du in der `.env` frei:
   `TRUSTED_HOST_0=ollama.lan` und optional `TRUSTED_HOST_1=…` (nur Hostname, **ohne Port**;
   Compose reicht sie als `Network__TrustedHosts__N` durch). Für ein Ollama auf dieser Liste
-  verlangt NauAssist einen API-Key – beim Speichern und beim Verbindungstest.
+  verlangt NauAssist einen API-Key – beim Speichern und beim Verbindungstest. Dasselbe gilt
+  für einen Mailcow-/CalDAV-Server, den NauAssist nur über eine interne Adresse erreicht.
 - **Admin-Rolle:** Nur der Google-OAuth-Client ist instanzweit und braucht die Realm-Rolle
   `nauassist-admin` (Keycloak → Users → Role mapping; danach neu einloggen). Alles andere —
   Sprachmodell, Kalender, Regeln, Persona, Pushover, Quellen, Chats — ist pro User getrennt.
