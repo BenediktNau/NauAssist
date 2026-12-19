@@ -66,7 +66,11 @@ export function SetupWizardPage({ onNavigate }: SetupWizardPageProps) {
     setStep(next);
     window.scrollTo({ top: 0 });
   };
-  const next = () => go(STEPS[Math.min(index + 1, STEPS.length - 1)].key);
+  const next = () => {
+    const target = STEPS[Math.min(index + 1, STEPS.length - 1)].key;
+    // „Fertig“ gibt es erst mit Modell (Pflicht) – sonst zurück zu ①.
+    go(target === "done" && !doneByStep.model ? "model" : target);
+  };
   const back = () => go(STEPS[Math.max(index - 1, 0)].key);
 
   const setLlm = (l: LlmSettings) => queryClient.setQueryData(queryKeys.llmSettings, l);
@@ -86,6 +90,12 @@ export function SetupWizardPage({ onNavigate }: SetupWizardPageProps) {
     calendarQuery.isPending ||
     capsQuery.isPending;
   const modelReady = doneByStep.model;
+  const loadError =
+    status.error?.message ??
+    llmQuery.error?.message ??
+    ollamaQuery.error?.message ??
+    calendarQuery.error?.message ??
+    null;
 
   let content: ReactNode;
   switch (step) {
@@ -106,12 +116,16 @@ export function SetupWizardPage({ onNavigate }: SetupWizardPageProps) {
       ) : null;
       break;
     case "mail":
-      content = doneByStep.mail ? (
-        <DoneNotice text="MAIL IST EINGERICHTET — Z. B. ÜBER DEIN MAILCOW-KONTO. WEITERE KONTEN KANNST DU HIER ERGÄNZEN.">
+      content = (
+        <div className="flex flex-col gap-5">
+          {doneByStep.mail && (
+            <div className="nau-glass rounded-xl border border-nau-accent px-4 py-3 font-mono text-[11px] tracking-mono text-nau-accent">
+              // MAIL IST EINGERICHTET — Z. B. ÜBER DEIN MAILCOW-KONTO. WEITERE KONTEN KANNST DU
+              HIER ERGÄNZEN.
+            </div>
+          )}
           <ImapSection anchor="setup-imap" />
-        </DoneNotice>
-      ) : (
-        <ImapSection anchor="setup-imap" />
+        </div>
       );
       break;
     case "whatsapp":
@@ -222,9 +236,9 @@ export function SetupWizardPage({ onNavigate }: SetupWizardPageProps) {
         <PageLoader label="LADE EINRICHTUNG" />
       ) : (
         <main className="mx-auto max-w-[860px] px-4 pb-16 pt-6 lg:px-14 lg:pb-20 lg:pt-10">
-          {status.error && (
+          {loadError && (
             <div className="mb-6 rounded-xl border border-nau-danger px-4 py-3 font-mono text-[11px] tracking-mono text-nau-danger">
-              // STATUS NICHT LADBAR — {status.error.message}
+              // EINRICHTUNG NICHT LADBAR — {loadError}
             </div>
           )}
           {content}
@@ -235,6 +249,7 @@ export function SetupWizardPage({ onNavigate }: SetupWizardPageProps) {
                 type="button"
                 onClick={back}
                 disabled={index === 0}
+                hidden={index === 0}
                 className="min-h-11 cursor-pointer rounded-xl border border-nau-line px-4 font-mono text-[11px] tracking-mono-wide text-nau-fg-dim transition-colors hover:text-nau-accent disabled:invisible"
               >
                 ← ZURÜCK
@@ -243,6 +258,11 @@ export function SetupWizardPage({ onNavigate }: SetupWizardPageProps) {
                 {step === "model" && !modelReady && (
                   <span className="font-mono text-[10px] tracking-mono-wide text-nau-fg-dim">
                     // ERST VERBINDUNG SPEICHERN UND MODELL WÄHLEN
+                  </span>
+                )}
+                {step === "whatsapp" && !modelReady && (
+                  <span className="font-mono text-[10px] tracking-mono-wide text-nau-danger">
+                    // MODELL FEHLT NOCH — WEITER FÜHRT ZU ①
                   </span>
                 )}
                 {step !== "model" && !doneByStep[step] && (
@@ -267,17 +287,6 @@ export function SetupWizardPage({ onNavigate }: SetupWizardPageProps) {
           )}
         </main>
       )}
-    </div>
-  );
-}
-
-function DoneNotice({ text, children }: { text: string; children: ReactNode }) {
-  return (
-    <div className="flex flex-col gap-5">
-      <div className="nau-glass rounded-xl border border-nau-accent px-4 py-3 font-mono text-[11px] tracking-mono text-nau-accent">
-        // {text}
-      </div>
-      {children}
     </div>
   );
 }

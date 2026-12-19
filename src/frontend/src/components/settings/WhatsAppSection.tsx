@@ -1,3 +1,5 @@
+import { useQueryClient } from "@tanstack/react-query";
+import { queryKeys } from "@/hooks/queries";
 import { useEffect, useRef, useState } from "react";
 import {
   createWhatsAppAccount,
@@ -20,6 +22,7 @@ interface WhatsAppSectionProps {
 }
 
 export function WhatsAppSection({ anchor }: WhatsAppSectionProps) {
+  const queryClient = useQueryClient();
   const [accounts, setAccounts] = useState<SourceAccountDto[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -40,6 +43,11 @@ export function WhatsAppSection({ anchor }: WhatsAppSectionProps) {
   useEffect(() => {
     void reload();
   }, []);
+
+  // Einrichtungsstatus (Assistent, Chat-Sperre) hängt an den Konten.
+  useEffect(() => {
+    void queryClient.invalidateQueries({ queryKey: queryKeys.setupStatus });
+  }, [accounts, queryClient]);
 
   return (
     <div id={anchor} className="mt-14">
