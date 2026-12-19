@@ -5,6 +5,8 @@ interface MessageInputProps {
   onSend: (text: string) => void;
   /** Nau arbeitet: Tippen bleibt möglich, Senden wird zum Stopp-Knopf. */
   running: boolean;
+  /** Etwas anderes läuft (z. B. /clear): Senden gesperrt, ohne Stopp-Knopf. */
+  blocked?: boolean;
   onStop: () => void;
 }
 
@@ -12,8 +14,8 @@ interface MessageInputProps {
 // öffnet ein Modal im useChat-Dispatcher. /clear bleibt nur per Eingabe.
 const SLASH_HINTS = ["/termin", "/verschieben", "/loeschen", "/woche", "/frei", "/regeln"];
 
-export function MessageInput({ onSend, running, onStop }: MessageInputProps) {
-  const disabled = running;
+export function MessageInput({ onSend, running, blocked = false, onStop }: MessageInputProps) {
+  const disabled = running || blocked;
   const [value, setValue] = useState("");
 
   const submit = () => {
@@ -73,11 +75,11 @@ export function MessageInput({ onSend, running, onStop }: MessageInputProps) {
           <button
             type="button"
             onClick={submit}
-            disabled={!hasContent}
+            disabled={!hasContent || blocked}
             aria-label="Senden"
             className={[
               "inline-flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center rounded-full border-none transition-colors",
-              hasContent
+              hasContent && !blocked
                 ? "bg-nau-accent text-nau-bg hover:bg-yellow-300"
                 : "cursor-not-allowed bg-white/[0.07] text-nau-fg-dim opacity-50",
             ].join(" ")}

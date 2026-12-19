@@ -117,8 +117,14 @@ export async function openRun({
   return "streamed";
 }
 
-/** Bricht den laufenden Chat-Lauf auf dem Server ab. false: es lief keiner. */
-export async function cancelRun(): Promise<boolean> {
-  const res = await fetch("/api/chat/cancel", { method: "POST" });
-  return res.status === 204;
+/**
+ * Bricht genau diesen Chat-Lauf auf dem Server ab. false: er läuft nicht (mehr).
+ * Andere Antworten (z. B. 429) werfen — der Stopp ist dann nicht angekommen.
+ */
+export async function cancelRun(runId: string | null): Promise<boolean> {
+  const qs = runId ? `?runId=${encodeURIComponent(runId)}` : "";
+  const res = await fetch(`/api/chat/cancel${qs}`, { method: "POST" });
+  if (res.status === 204) return true;
+  if (res.status === 404) return false;
+  throw new Error(`HTTP ${res.status}`);
 }

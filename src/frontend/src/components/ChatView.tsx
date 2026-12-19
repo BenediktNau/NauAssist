@@ -176,7 +176,13 @@ export function ChatView({ onNavigate }: ChatViewProps) {
               {llmMissing ? (
                 <LlmMissingNotice onSetup={() => onNavigate("setup")} />
               ) : (
-                <MessageInput onSend={send} running={sending && activity !== null} onStop={stop} />
+                <MessageInput
+                  onSend={send}
+                  running={sending && activity !== null}
+                  // z. B. /clear läuft: Senden gesperrt, damit der Entwurf nicht verloren geht.
+                  blocked={sending && activity === null}
+                  onStop={stop}
+                />
               )}
             </div>
           </section>

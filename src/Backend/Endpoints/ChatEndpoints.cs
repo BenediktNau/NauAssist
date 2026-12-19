@@ -49,10 +49,10 @@ public static class ChatEndpoints
                 return;
             }
 
-            if (payload.RunId is { Length: > MaxRunIdChars })
+            if (payload.RunId is not null && !IsValidRunId(payload.RunId))
             {
                 ctx.Response.StatusCode = StatusCodes.Status400BadRequest;
-                await ctx.Response.WriteAsJsonAsync(new { error = "run_id_too_long" }, ct);
+                await ctx.Response.WriteAsJsonAsync(new { error = "run_id_invalid" }, ct);
                 return;
             }
 
@@ -92,8 +92,9 @@ public static class ChatEndpoints
             await StreamRunAsync(ctx, run, streamOptions.Heartbeat, ct);
         });
 
-        app.MapPost("/api/chat/cancel", (ChatRunRegistry runs, IUserContext user) =>
-            runs.Cancel(user.UserId) ? Results.NoContent() : Results.NotFound());
+        // runId: ein verspäteter Stopp für einen früheren Lauf darf den neuen nicht treffen.
+        app.MapPost("/api/chat/cancel", (string? runId, ChatRunRegistry runs, IUserContext user) =>
+            runs.Cancel(user.UserId, runId) ? Results.NoContent() : Results.NotFound());
 
         app.MapPost("/api/chat/clear", async (IMediator mediator, CancellationToken ct) =>
         {
@@ -184,6 +185,11 @@ public static class ChatEndpoints
     public sealed record SendMessagePayload(string Message, string? RunId = null);
 
     private const int MaxRunIdChars = 64;
+
+    /// <summary>Lauf-ID geht als Header zurück: nur Buchstaben, Ziffern, '-' und '_'.</summary>
+    private static bool IsValidRunId(string runId) =>
+        runId.Length is > 0 and <= MaxRunIdChars
+        && runId.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_');
 
     private sealed record ChatHistoryDto(
         IReadOnlyList<MessageDto> Messages,

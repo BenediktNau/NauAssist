@@ -74,13 +74,14 @@ public sealed class ChatRunRegistry : IHostedService
         }
     }
 
-    /// <summary>Bricht den aktiven Lauf des Nutzers ab; <c>false</c>, wenn keiner läuft.</summary>
-    public bool Cancel(string userId)
+    /// <summary>Bricht den aktiven Lauf des Nutzers ab (bei <paramref name="runId"/> nur genau diesen); <c>false</c>, wenn keiner läuft.</summary>
+    public bool Cancel(string userId, string? runId = null)
     {
         ChatRun? run;
         lock (_lock)
         {
             if (!_runs.TryGetValue(userId, out run) || run.IsCompleted) return false;
+            if (runId is not null && run.Id != runId) return false;
         }
         try
         {

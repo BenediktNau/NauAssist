@@ -24,12 +24,20 @@ export interface MessageBubble {
 
 /** Fehler des letzten Laufs — steht unter der letzten Antwort, bis zur nächsten Nachricht. */
 export interface RunFailure {
-  kind: "cancelled" | "rate_limited" | "connection" | "agent" | "internal" | "busy" | "restart";
+  kind:
+    | "cancelled"
+    | "rate_limited"
+    | "connection"
+    | "not_delivered"
+    | "agent"
+    | "internal"
+    | "busy"
+    | "restart";
   message: string;
   /** Nachricht, die „Erneut senden“ wiederholt (null, wenn es keine gibt). */
   retryText: string | null;
-  /** Date.now() des Fehlers. */
-  at: number;
+  /** Date.now() beim Start des betroffenen Laufs — nur eine spätere Antwort erledigt den Fehler. */
+  since: number;
 }
 
 export interface ClearMarkerBubble {
@@ -116,7 +124,7 @@ const MAX_RECONNECTS = 2;
 
 const CONNECTION_LOST = "Verbindung verloren – die Antwort erscheint, sobald sie fertig ist.";
 
-type FailureInfo = Omit<RunFailure, "retryText" | "at">;
+type FailureInfo = Omit<RunFailure, "retryText" | "since">;
 
 function failureFromServer(data: { message: string; code?: string }): FailureInfo {
   if (data.code === "cancelled") return { kind: "cancelled", message: "Abgebrochen." };
@@ -204,6 +212,8 @@ export function useChat(): ChatState & {
   const retryTextRef = useRef<string | null>(null);
   const reconnectsRef = useRef(0);
   const openedRef = useRef(false);
+  /** Date.now() beim Start des aktuellen Laufs (Senden oder Anhängen). */
+  const runStartedAtRef = useRef(0);
   /** Lauf-ID des aktuellen Laufs — Wiederverbinden trifft nur ihn. */
   const runIdRef = useRef<string | null>(null);
   /** Geplantes Wiederverbinden — genau einer, wird bei jedem Lauf-Wechsel verworfen. */
@@ -255,7 +265,7 @@ export function useChat(): ChatState & {
       isMessageBubble(last) &&
       last.role === "assistant" &&
       !last.incomplete &&
-      new Date(last.createdAt).getTime() >= lost.at - 5 * 60_000
+      new Date(last.createdAt).getTime() >= lost.since
     ) {
       setFailure(null);
     }
@@ -292,7 +302,7 @@ export function useChat(): ChatState & {
   const failRun = useCallback(
     (info: FailureInfo) => {
       patchAgent((b) => ({ ...b, incomplete: true }));
-      setFailure({ ...info, retryText: retryTextRef.current, at: Date.now() });
+      setFailure({ ...info, retryText: retryTextRef.current, since: runStartedAtRef.current });
       finishRun();
     },
     [patchAgent, finishRun],
@@ -344,6 +354,7 @@ export function useChat(): ChatState & {
             // Beim Öffnen der App läuft noch ein Lauf (z. B. Handy war gesperrt): sichtbar machen.
             const bubble = newAgentBubble();
             agentIdRef.current = bubble.id;
+            runStartedAtRef.current = Date.now();
             if (!keepFailureRef.current) {
               retryTextRef.current = null;
               setFailure(null);
@@ -389,9 +400,12 @@ export function useChat(): ChatState & {
           if (result === "none") {
             if (agentIdRef.current === null) {
               abortRef.current = null; // Beim Öffnen: kein Lauf aktiv.
+              // Ein Lauf kann gerade erst fertig geworden sein: frischen Verlauf holen.
+              void queryClient.invalidateQueries({ queryKey: queryKeys.chatHistory });
             } else if (!openedRef.current) {
               // Die Nachricht ist nie beim Server angekommen.
-              failRun({ kind: "connection", message: "Nachricht nicht angekommen – bitte erneut senden." });
+              // Eigene Art: eine ältere Antwort im Verlauf darf diesen Fehler nicht wegräumen.
+              failRun({ kind: "not_delivered", message: "Nachricht nicht angekommen – bitte erneut senden." });
             } else {
               finishRun(); // Lauf schon vorbei — die Antwort steht im Verlauf.
             }
@@ -584,6 +598,7 @@ export function useChat(): ChatState & {
       openedRef.current = false;
       const runId = crypto.randomUUID();
       runIdRef.current = runId;
+      runStartedAtRef.current = Date.now();
       setSending(true);
       setActivity({ startedAt: Date.now(), phase: "thinking", tool: null, lastEventAt: Date.now() });
 
@@ -595,17 +610,20 @@ export function useChat(): ChatState & {
   /** Stopp-Knopf: Lauf auf dem Server abbrechen. Ist der nicht erreichbar, lokal beenden. */
   const stop = useCallback(() => {
     if (!sendingRef.current || agentIdRef.current === null) return;
+    // Beide Rückmeldungen gelten nur für den Lauf, der gestoppt werden sollte.
+    const agentId = agentIdRef.current;
+    const stillThisRun = () => sendingRef.current && agentIdRef.current === agentId;
     const stopLocally = () => {
-      if (!sendingRef.current) return;
+      if (!stillThisRun()) return;
       staleAbortRef.current = false;
       abortRef.current?.abort();
       failRun({ kind: "cancelled", message: "Abgebrochen." });
     };
-    cancelRun()
+    cancelRun(runIdRef.current)
       .then(() => {
         // Gestoppt (oder schon fertig): sofort neu verbinden, statt auf einen evtl. toten Stream
         // zu warten. Die Wiederholung endet mit error/cancelled bzw. done — oder „kein Lauf“.
-        if (!sendingRef.current) return;
+        if (!stillThisRun()) return;
         staleAbortRef.current = true;
         abortRef.current?.abort();
       })

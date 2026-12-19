@@ -85,11 +85,11 @@ public sealed class ChatEndpointTests : IDisposable
     private static async Task<HistoryDto> HistoryAsync(HttpClient client) =>
         (await client.GetFromJsonAsync<HistoryDto>("/api/chat/history"))!;
 
-    private static async Task<HttpResponseMessage> PostChatHeadersAsync(HttpClient client, string message)
+    private static async Task<HttpResponseMessage> PostChatHeadersAsync(HttpClient client, string message, string? runId = null)
     {
         var request = new HttpRequestMessage(HttpMethod.Post, "/api/chat")
         {
-            Content = JsonContent.Create(new { message }),
+            Content = JsonContent.Create(new { message, runId }),
         };
         return await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead);
     }
@@ -106,7 +106,13 @@ public sealed class ChatEndpointTests : IDisposable
         {
             response.EnsureSuccessStatusCode();
             using var reader = new StreamReader(await response.Content.ReadAsStreamAsync());
-            while ((await reader.ReadLineAsync())?.StartsWith("event: token") != true) { }
+            using var readCts = new CancellationTokenSource(Timeout);
+            while (true)
+            {
+                var line = await reader.ReadLineAsync(readCts.Token);
+                line.Should().NotBeNull("vor dem ersten Token darf der Stream nicht enden");
+                if (line!.StartsWith("event: token", StringComparison.Ordinal)) break;
+            }
         } // Verbindung weg, bevor das LLM fertig ist.
 
         gate.SetResult();
@@ -162,6 +168,38 @@ public sealed class ChatEndpointTests : IDisposable
         using var same = await client.GetAsync("/api/chat/stream?runId=run-a");
         same.StatusCode.Should().Be(System.Net.HttpStatusCode.OK);
         same.Headers.GetValues("X-Chat-Run").Should().Equal("run-a");
+    }
+
+    [Fact]
+    public async Task PostChat_RunIdWithInvalidChars_Returns400_AndStartsNoRun()
+    {
+        using var client = Build().CreateClient();
+        using var response = await client.PostAsJsonAsync("/api/chat", new { message = "Hi", runId = "a\nb" });
+
+        response.StatusCode.Should().Be(System.Net.HttpStatusCode.BadRequest);
+        using var stream = await client.GetAsync("/api/chat/stream");
+        stream.StatusCode.Should().Be(System.Net.HttpStatusCode.NoContent);
+    }
+
+    [Fact]
+    public async Task PostCancel_WithOtherRunId_DoesNotCancel()
+    {
+        var gate = new TaskCompletionSource();
+        _fakeLlm.QueueResponse(new GateChunk(gate.Task), new TextDeltaChunk("x"));
+
+        var app = Build();
+        using var client = app.CreateClient();
+        using var first = await PostChatHeadersAsync(client, "Hi", runId: "run-b");
+
+        // Verspäteter Stopp für einen früheren Lauf darf den neuen nicht treffen.
+        using var stale = await client.PostAsync("/api/chat/cancel?runId=run-a", null);
+        stale.StatusCode.Should().Be(System.Net.HttpStatusCode.NotFound);
+
+        gate.SetResult();
+        var run = app.Services.GetRequiredService<ChatRunRegistry>().Get(DefaultUser.Id)!;
+        var events = await SseTestConsumer.ConsumeAsync(await first.Content.ReadAsStreamAsync(), CancellationToken.None)
+            .WaitAsync(Timeout);
+        events.Last().Event.Should().Be("done");
     }
 
     [Fact]
