@@ -466,6 +466,14 @@ export function SettingsPage({ onNavigate }: SettingsPageProps) {
             </div>
           ))}
         </nav>
+
+        <button
+          type="button"
+          onClick={() => onNavigate("setup")}
+          className="mt-auto cursor-pointer rounded-xl border border-nau-line px-3 py-2.5 text-left font-mono text-[10px] tracking-mono-wide text-nau-fg-dim transition-colors hover:border-nau-accent hover:text-nau-accent"
+        >
+          // EINRICHTUNGS-ASSISTENT →
+        </button>
       </aside>
 
       {initialPending ? (
@@ -491,6 +499,13 @@ export function SettingsPage({ onNavigate }: SettingsPageProps) {
                 </span>
               </div>
               <div className="flex-1 px-4 py-5">
+                <button
+                  type="button"
+                  onClick={() => onNavigate("setup")}
+                  className="mb-6 flex min-h-11 w-full cursor-pointer items-center justify-between rounded-xl border border-nau-line px-4 py-3 text-left font-mono text-[10px] tracking-mono-wide text-nau-fg-dim transition-colors hover:border-nau-accent hover:text-nau-accent"
+                >
+                  // EINRICHTUNGS-ASSISTENT <ChevronRight size={18} />
+                </button>
                 {groups.map((g) => (
                   <div key={g.id} className="mb-6">
                     <div className="px-1 pb-2 font-mono text-[9.5px] tracking-mono-xwide text-nau-fg-dim">
@@ -586,7 +601,7 @@ const MODEL_SUGGESTIONS: Record<LlmProvider, readonly string[]> = {
   anthropic: ["claude-sonnet-5-5", "claude-haiku-5-5", "claude-opus-5-5"],
 };
 
-function LlmSection({
+export function LlmSection({
   llm,
   setLlm,
   ollama,
@@ -934,7 +949,7 @@ function LlmSection({
   );
 }
 
-function CalendarSection({
+export function CalendarSection({
   calendar,
   setCalendar,
 }: {

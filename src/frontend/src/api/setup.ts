@@ -3,6 +3,7 @@ export interface SetupStatus {
   calendarProvider: "google" | "caldav";
   calendarConnected: boolean;
   mailConfigured: boolean;
+  whatsAppConnected: boolean;
 }
 
 /** Fehler eines Einrichtungs-Schritts; `part` sagt, welcher Teil scheiterte. */
