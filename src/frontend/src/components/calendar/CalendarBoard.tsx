@@ -70,6 +70,8 @@ export function CalendarBoard({
     isMobileViewport() && !compact ? "agenda" : "week",
   );
   const [anchor, setAnchor] = useState<Date>(() => new Date());
+  /** Handy-Layout der Kalenderseite (nicht die schmale Spalte neben dem Chat). */
+  const mobileFull = isMobile && !compact;
   const [agendaDays, setAgendaDays] = useState(AGENDA_STEP_DAYS);
 
   const [popover, setPopover] = useState<PopoverState | null>(null);
@@ -126,7 +128,8 @@ export function CalendarBoard({
   }, []);
 
   const openCreateNow = () => {
-    const base = view === "day" ? anchor : new Date();
+    // Tagesansicht und mobile Monatsansicht haben einen gewählten Tag.
+    const base = view === "day" || (view === "month" && mobileFull) ? anchor : new Date();
     const start = new Date(base);
     const now = new Date();
     start.setHours(now.getHours(), Math.ceil(now.getMinutes() / 15) * 15, 0, 0);
@@ -392,6 +395,7 @@ export function CalendarBoard({
         workingHoursEnd={workingEnd}
         rowHeight={48}
         fitHeight={compact ? fitHeight : undefined}
+        visibleDays={mobileFull ? 3 : undefined}
         onHoverEvent={handleHoverEvent}
         onClickEvent={handleClickEvent}
         proposals={parsedProposals}
@@ -405,6 +409,9 @@ export function CalendarBoard({
       events={events}
       onPickWeek={(ws) => { setAnchor(ws); setView("week"); }}
       minCellHeight={compact ? 80 : 110}
+      mobile={mobileFull}
+      selectedDay={anchor}
+      onSelectDay={setAnchor}
       onHoverEvent={handleHoverEvent}
       onClickEvent={handleClickEvent}
     />
