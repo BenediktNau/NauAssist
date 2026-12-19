@@ -121,6 +121,7 @@ public static class ChatEndpoints
         ctx.Response.Headers.ContentType = "text/event-stream";
         ctx.Response.Headers.CacheControl = "no-cache";
         ctx.Response.Headers["X-Accel-Buffering"] = "no";
+        ctx.Response.Headers["X-Chat-Run"] = run.Id; // Client merkt sich den Lauf fürs Wiederverbinden
         var writer = new SseWriter(ctx.Response.Body);
 
         using var subscription = CancellationTokenSource.CreateLinkedTokenSource(ct);

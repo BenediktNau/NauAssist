@@ -161,6 +161,7 @@ public sealed class ChatEndpointTests : IDisposable
 
         using var same = await client.GetAsync("/api/chat/stream?runId=run-a");
         same.StatusCode.Should().Be(System.Net.HttpStatusCode.OK);
+        same.Headers.GetValues("X-Chat-Run").Should().Equal("run-a");
     }
 
     [Fact]

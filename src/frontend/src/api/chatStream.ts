@@ -14,7 +14,7 @@ export class RateLimitedError extends Error {
 /** Für diesen Nutzer läuft schon ein Lauf (409 run_active). */
 export class RunActiveError extends Error {
   constructor() {
-    super("Nau arbeitet gerade noch an einer anderen Nachricht.");
+    super("Nau arbeitete gerade noch an einer anderen Nachricht – deine wurde nicht gesendet.");
   }
 }
 
@@ -22,15 +22,19 @@ export class RunActiveError extends Error {
 class NoRunSignal extends Error {}
 
 export type RunSource =
-  | { kind: "send"; message: string }
-  /** activeOnly: nur einen noch laufenden Lauf (beim Öffnen der App), sonst auch einen gerade beendeten. */
-  | { kind: "resume"; activeOnly: boolean };
+  /** runId: vom Client vergeben, damit ein Wiederverbinden genau diesen Lauf trifft. */
+  | { kind: "send"; message: string; runId: string }
+  /**
+   * activeOnly: nur einen noch laufenden Lauf (beim Öffnen der App), sonst auch einen gerade beendeten.
+   * runId: nur genau diesen Lauf (nach einem Abbruch) — kam die Nachricht nie an, gibt es keinen.
+   */
+  | { kind: "resume"; activeOnly: boolean; runId: string | null };
 
 export interface OpenRunOptions {
   source: RunSource;
   signal: AbortSignal;
-  /** Stream ist offen; ab jetzt kommen (ggf. wiederholte) Ereignisse des Laufs. */
-  onOpen?: () => void;
+  /** Stream ist offen; ab jetzt kommen (ggf. wiederholte) Ereignisse des Laufs. runId aus dem Server-Header. */
+  onOpen?: (runId: string | null) => void;
   onEvent: (ev: ChatStreamEvent) => void;
   /** Jedes empfangene Ereignis, auch Pings — für den Wachhund. */
   onActivity?: () => void;
@@ -61,16 +65,19 @@ export async function openRun({
   onEvent,
   onActivity,
 }: OpenRunOptions): Promise<"streamed" | "none"> {
-  const url =
-    source.kind === "send"
-      ? "/api/chat"
-      : `/api/chat/stream${source.activeOnly ? "?activeOnly=true" : ""}`;
+  const query = new URLSearchParams();
+  if (source.kind === "resume") {
+    if (source.activeOnly) query.set("activeOnly", "true");
+    if (source.runId) query.set("runId", source.runId);
+  }
+  const qs = query.toString();
+  const url = source.kind === "send" ? "/api/chat" : `/api/chat/stream${qs ? `?${qs}` : ""}`;
 
   try {
     await fetchEventSource(url, {
       method: source.kind === "send" ? "POST" : "GET",
       headers: source.kind === "send" ? { "Content-Type": "application/json" } : undefined,
-      body: source.kind === "send" ? JSON.stringify({ message: source.message }) : undefined,
+      body: source.kind === "send" ? JSON.stringify({ message: source.message, runId: source.runId }) : undefined,
       signal,
       openWhenHidden: true, // kein Auto-Pause im Hintergrund-Tab
       async onopen(response) {
@@ -85,7 +92,7 @@ export async function openRun({
           throw new Error(`HTTP ${response.status}`);
         }
         onActivity?.();
-        onOpen?.();
+        onOpen?.(response.headers.get("X-Chat-Run"));
       },
       onmessage(msg) {
         onActivity?.();
