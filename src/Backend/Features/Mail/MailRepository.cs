@@ -150,7 +150,7 @@ public sealed class MailRepository
         await db.MailMessages.Where(m => m.Id == id && m.UserId == userId)
             .ExecuteUpdateAsync(s => s
                 .SetProperty(m => m.TriagedAt, (DateTimeOffset?)now)
-                .SetProperty(m => m.Importance, wire)
+                .SetProperty(m => m.Importance, m => m.RuleImportance ?? wire)
                 .SetProperty(m => m.NeedsReply, needsReply)
                 .SetProperty(m => m.TriageReason, reason), ct);
     }
@@ -219,7 +219,7 @@ public sealed class MailRepository
 
     private static string Wire(MailDirection d) => d == MailDirection.In ? "in" : "out";
 
-    private static MailMessage Map(MailMessageRow r) => new(
+    internal static MailMessage Map(MailMessageRow r) => new(
         Id: r.Id,
         AccountId: r.AccountId,
         Folder: r.Folder,

@@ -1,3 +1,4 @@
+using NauAssist.Backend.Features.Chat;
 using System.Runtime.CompilerServices;
 using System.Text.Json;
 using Microsoft.Extensions.Logging;
@@ -19,6 +20,7 @@ public sealed class AgentRunner
     private readonly ClockContext _clockContext;
     private readonly CalendarContextBuilder _calendarContext;
     private readonly IAppSettingsRepository _settings;
+    private readonly ChatTurnContext? _turn;
 
     public AgentRunner(
         ILlmClient llm,
@@ -27,8 +29,10 @@ public sealed class AgentRunner
         ILogger<AgentRunner> logger,
         ClockContext clockContext,
         CalendarContextBuilder calendarContext,
-        IAppSettingsRepository settings)
+        IAppSettingsRepository settings,
+        ChatTurnContext? turn = null)
     {
+        _turn = turn;
         _llm = llm;
         _tools = tools.ToDictionary(t => t.Name);
         _options = options.Value;
@@ -141,6 +145,8 @@ public sealed class AgentRunner
                     result = JsonSerializer.SerializeToElement(errObj);
                     ok = false;
                 }
+
+                if (_turn is not null && !ChatTurnContext.IsTrustedTool(call.Name)) _turn.MarkUntrustedContentSeen();
 
                 yield return new ToolFinishedEvent(call.Name, ok);
                 conversation.Add(new LlmMessage(

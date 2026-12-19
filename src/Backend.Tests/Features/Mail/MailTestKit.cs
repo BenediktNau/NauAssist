@@ -6,6 +6,7 @@ using NauAssist.Backend.Features.Events;
 using NauAssist.Backend.Features.Infrastructure.Auth;
 using NauAssist.Backend.Features.Infrastructure.Llm;
 using NauAssist.Backend.Features.Mail;
+using NauAssist.Backend.Features.Mail.Rules;
 using NauAssist.Backend.Features.WatchJobs.Notify;
 using NauAssist.Backend.Tests.Helpers;
 
@@ -34,6 +35,8 @@ internal sealed class MailTestKit : IDisposable
     public MessageRepository Messages { get; }
     public UnansweredMailNudger Nudger { get; }
     public MailAssistant Assistant { get; }
+    public MailRuleRepository Rules { get; }
+    public MailRuleEngine RuleEngine { get; }
     public ChatTurnContext Turn { get; private set; } = new();
     public Func<DateTimeOffset> Clock => () => Now;
 
@@ -46,8 +49,10 @@ internal sealed class MailTestKit : IDisposable
         var options = Microsoft.Extensions.Options.Options.Create(Options);
         Nudger = new UnansweredMailNudger(
             Mails, Messages, Broker, [Channel], User, options, Berlin, NullLogger<UnansweredMailNudger>.Instance);
+        Rules = new MailRuleRepository(Db.AppDb, User);
+        RuleEngine = new MailRuleEngine(Accounts, Gateway, Mails, Rules, NullLogger<MailRuleEngine>.Instance);
         Assistant = new MailAssistant(
-            Accounts, Gateway, Mails,
+            Accounts, Gateway, Mails, RuleEngine,
             new MailTriageClassifier(Llm, NullLogger<MailTriageClassifier>.Instance),
             Nudger, options, Clock, NullLogger<MailAssistant>.Instance);
     }

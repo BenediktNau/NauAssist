@@ -25,6 +25,8 @@ using NauAssist.Backend.Features.Infrastructure.Persistence;
 using NauAssist.Backend.Features.Infrastructure.Security;
 using NauAssist.Backend.Features.Infrastructure.Time;
 using NauAssist.Backend.Features.Mail;
+using NauAssist.Backend.Features.Mail.Rules;
+using NauAssist.Backend.Features.Mail.Rules.Tools;
 using NauAssist.Backend.Features.Mail.Tools;
 using NauAssist.Backend.Features.Rules;
 using NauAssist.Backend.Features.Settings;
@@ -257,6 +259,8 @@ var mailOptions = builder.Configuration.GetSection("AutonomousAgent:Mail").Get<M
 builder.Services.AddScoped<IMailGateway, ImapMailGateway>();
 builder.Services.AddScoped<MailRepository>();
 builder.Services.AddScoped<MailDeletionRepository>();
+builder.Services.AddScoped<MailRuleRepository>();
+builder.Services.AddScoped<MailRuleEngine>();
 builder.Services.AddScoped<MailTriageClassifier>();
 builder.Services.AddScoped<UnansweredMailNudger>();
 builder.Services.AddScoped<MailAssistant>();
@@ -271,6 +275,11 @@ if (mailOptions.Enabled)
     builder.Services.AddScoped<ITool, ProposeMailDeletionTool>();
     builder.Services.AddScoped<ITool, ExecuteMailDeletionTool>();
     builder.Services.AddScoped<ITool, RestoreMailTool>();
+    builder.Services.AddScoped<ITool, ListMailRulesTool>();
+    builder.Services.AddScoped<ITool, CreateMailRuleTool>();
+    builder.Services.AddScoped<ITool, UpdateMailRuleTool>();
+    builder.Services.AddScoped<ITool, DeleteMailRuleTool>();
+    builder.Services.AddScoped<ITool, ConfirmMailRuleProposalTool>();
 }
 
 builder.Services.AddMediator(options =>

@@ -1,14 +1,15 @@
 using Microsoft.Extensions.Options;
 using NauAssist.Backend.Features.AutonomousAgent.Sources;
 using NauAssist.Backend.Features.AutonomousAgent.Sources.Imap;
+using NauAssist.Backend.Features.Mail.Rules;
 
 namespace NauAssist.Backend.Features.Mail;
 
-public sealed record MailAssistantResult(int NewMails, int Triaged, int RepliesDetected, int Nudged, int Errors);
+public sealed record MailAssistantResult(int NewMails, int Triaged, int RepliesDetected, int Nudged, int Errors, int RulesApplied = 0);
 
 /// <summary>
 /// Ein Durchlauf des Mail-Assistenten für den aktuellen User:
-/// Postfächer abgleichen → Antworten erkennen → neue Mails einstufen → Hinweise senden.
+/// Postfächer abgleichen → Antworten erkennen → Mail-Regeln → neue Mails einstufen → Hinweise senden.
 /// Wird vom <c>AutonomousAgentScheduler</c> pro Tick aufgerufen.
 /// </summary>
 public sealed class MailAssistant
@@ -16,6 +17,7 @@ public sealed class MailAssistant
     private readonly SourceAccountRepository _accounts;
     private readonly IMailGateway _gateway;
     private readonly MailRepository _mails;
+    private readonly MailRuleEngine _ruleEngine;
     private readonly MailTriageClassifier _classifier;
     private readonly UnansweredMailNudger _nudger;
     private readonly MailOptions _options;
@@ -26,6 +28,7 @@ public sealed class MailAssistant
         SourceAccountRepository accounts,
         IMailGateway gateway,
         MailRepository mails,
+        MailRuleEngine ruleEngine,
         MailTriageClassifier classifier,
         UnansweredMailNudger nudger,
         IOptions<MailOptions> options,
@@ -35,6 +38,7 @@ public sealed class MailAssistant
         _accounts = accounts;
         _gateway = gateway;
         _mails = mails;
+        _ruleEngine = ruleEngine;
         _classifier = classifier;
         _nudger = nudger;
         _options = options.Value;
@@ -67,6 +71,20 @@ public sealed class MailAssistant
             }
         }
 
+        // Regeln vor der Einstufung: verschobene Mails kosten keinen LLM-Aufruf mehr.
+        var rulesApplied = 0;
+        try
+        {
+            var rules = await _ruleEngine.RunAsync(_clock(), ct);
+            rulesApplied = rules.Applied;
+            errors += rules.Errors;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
+        {
+            errors++;
+            _logger.LogWarning(ex, "Mail-Regeln konnten nicht ausgeführt werden.");
+        }
+
         var triaged = await TriageAsync(now, ct);
 
         var nudged = 0;
@@ -81,7 +99,7 @@ public sealed class MailAssistant
             _logger.LogWarning(ex, "Mail-Hinweise konnten nicht verschickt werden.");
         }
 
-        return new MailAssistantResult(newMails, triaged, replies, nudged, errors);
+        return new MailAssistantResult(newMails, triaged, replies, nudged, errors, rulesApplied);
     }
 
     private async Task<int> TriageAsync(DateTimeOffset now, CancellationToken ct)

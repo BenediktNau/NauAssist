@@ -21,7 +21,8 @@ public sealed class DbInitializerTests
         using var db = new TempSqliteDb(sqliteOnly: true);
         await using var ctx = db.AppDb.CreateContext();
 
-        (await ctx.Database.GetAppliedMigrationsAsync()).Should().ContainSingle().Which.Should().EndWith("_Baseline");
+        (await ctx.Database.GetAppliedMigrationsAsync()).Should().Equal(ctx.Database.GetMigrations())
+            .And.Subject.First().Should().EndWith("_Baseline");
         (await ctx.Database.GetPendingMigrationsAsync()).Should().BeEmpty();
         Tables(db).Should().Contain(["rules", "messages", "audit_log", "mail_messages"])
             .And.NotContain("schema_version", "frische Datenbanken kennen die alte Versionstabelle nicht");
@@ -48,7 +49,7 @@ public sealed class DbInitializerTests
         db.Initialize();
 
         using var ctx = db.AppDb.CreateContext();
-        ctx.Database.GetAppliedMigrations().Should().ContainSingle();
+        ctx.Database.GetAppliedMigrations().Should().Equal(ctx.Database.GetMigrations());
         ctx.AppSettings.Count(s => s.Key == "llm.ollama.model").Should().Be(1);
     }
 
@@ -65,6 +66,23 @@ public sealed class DbInitializerTests
     }
 
     // --- Übernahme bestehender Installationen (Schema aus den alten SQL-Migrationen) ---
+
+    [Fact]
+    public async Task Initialize_MarksExistingMirroredMailsAsRuleChecked()
+    {
+        using var db = new TempSqliteDb(initialize: false, sqliteOnly: true);
+        BuildLegacyDatabase(db, upToVersion: "0018");
+        Exec(db, """
+            INSERT INTO mail_messages(user_id, account_id, folder, uid_validity, uid, direction, received_at, created_at)
+                VALUES('nauassist-default', 1, 'INBOX', 1, 1, 'in', '2026-12-01T08:00:00.0000000+00:00', '2026-12-01T08:00:00.0000000+00:00');
+            """);
+
+        db.Initialize();
+
+        await using var ctx = db.AppDb.CreateContext();
+        (await ctx.MailMessages.SingleAsync()).RulesCheckedAt.Should().NotBeNull(
+            "Bestand vor Einführung der Mail-Regeln darf nicht nachträglich umsortiert werden");
+    }
 
     [Fact]
     public async Task Initialize_AdoptsLegacyDatabase_KeepsDataAndRegistersBaseline()
@@ -90,7 +108,8 @@ public sealed class DbInitializerTests
 
         await using (var ctx = db.AppDb.CreateContext())
         {
-            (await ctx.Database.GetAppliedMigrationsAsync()).Should().ContainSingle().Which.Should().EndWith("_Baseline");
+            (await ctx.Database.GetAppliedMigrationsAsync()).Should().Equal(ctx.Database.GetMigrations())
+            .And.Subject.First().Should().EndWith("_Baseline");
             (await ctx.Database.GetPendingMigrationsAsync()).Should().BeEmpty();
             (await ctx.AppSettings.SingleAsync(s => s.Key == "llm.ollama.model")).Value.Should().Be("mein-modell");
             (await ctx.Users.CountAsync()).Should().Be(1, "der Default-User wird nicht doppelt angelegt");

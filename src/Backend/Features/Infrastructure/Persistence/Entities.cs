@@ -184,6 +184,64 @@ public sealed class MailMessageRow
     public DateTimeOffset? NudgedAt { get; set; }
     public DateTimeOffset? DismissedAt { get; set; }
     public DateTimeOffset CreatedAt { get; set; }
+
+    /// <summary>Mail-Regeln geprüft (NULL = noch offen).</summary>
+    public DateTimeOffset? RulesCheckedAt { get; set; }
+
+    /// <summary>Von einer Regel gesetzte Wichtigkeit; hat Vorrang vor der LLM-Einstufung.</summary>
+    public string? RuleImportance { get; set; }
+
+    /// <summary>Fehlgeschlagene Regel-Durchläufe für diese Mail.</summary>
+    public int RuleAttempts { get; set; }
+}
+
+public sealed class MailRuleRow
+{
+    public long Id { get; set; }
+    public string UserId { get; set; } = "";
+    public string Name { get; set; } = "";
+    public long? AccountId { get; set; }
+    public int Priority { get; set; }
+    public bool Enabled { get; set; } = true;
+    public string? FromAddress { get; set; }
+    public string? FromDomain { get; set; }
+    public string? ToContains { get; set; }
+    public string? SubjectContains { get; set; }
+    public string? MoveToFolder { get; set; }
+    public bool MarkSeen { get; set; }
+    public string? SetImportance { get; set; }
+    public DateTimeOffset EffectiveFrom { get; set; }
+    public DateTimeOffset CreatedAt { get; set; }
+    public DateTimeOffset UpdatedAt { get; set; }
+}
+
+public sealed class MailRuleLogRow
+{
+    public long Id { get; set; }
+    public string UserId { get; set; } = "";
+    public long RuleId { get; set; }
+    public string RuleName { get; set; } = "";
+    public long AccountId { get; set; }
+    public string MailKey { get; set; } = "";
+    public string? MessageId { get; set; }
+    public string Subject { get; set; } = "";
+    public string FromAddress { get; set; } = "";
+    public string Actions { get; set; } = "";
+    public string SourceFolder { get; set; } = "";
+    public string? TargetFolder { get; set; }
+    public DateTimeOffset AppliedAt { get; set; }
+}
+
+public sealed class MailRuleProposalRow
+{
+    public long Id { get; set; }
+    public string UserId { get; set; } = "";
+    public string Kind { get; set; } = "";
+    public long? RuleId { get; set; }
+    public string PayloadJson { get; set; } = "{}";
+    public string Status { get; set; } = "pending";
+    public DateTimeOffset CreatedAt { get; set; }
+    public DateTimeOffset? ExecutedAt { get; set; }
 }
 
 public sealed class MailDeletionRequestRow

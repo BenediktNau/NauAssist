@@ -1,5 +1,6 @@
 using System.Text.Json;
 using NauAssist.Backend.Features.AutonomousAgent.Sources;
+using NauAssist.Backend.Features.Chat;
 
 namespace NauAssist.Backend.Features.Mail.Tools;
 
@@ -7,10 +8,12 @@ namespace NauAssist.Backend.Features.Mail.Tools;
 public sealed class ListUnansweredMailsTool : MailToolBase
 {
     private readonly MailRepository _mails;
+    private readonly ChatTurnContext _turn;
 
-    public ListUnansweredMailsTool(SourceAccountRepository accounts, MailRepository mails) : base(accounts)
+    public ListUnansweredMailsTool(SourceAccountRepository accounts, MailRepository mails, ChatTurnContext turn) : base(accounts)
     {
         _mails = mails;
+        _turn = turn;
     }
 
     public override string Name => "list_unanswered_mails";
@@ -30,6 +33,7 @@ public sealed class ListUnansweredMailsTool : MailToolBase
     protected override async Task<object> RunAsync(JsonElement args, CancellationToken ct)
     {
         var mails = await _mails.ListUnansweredAsync(Flag(args, "important_only"), ct);
+        if (mails.Count > 0) _turn.MarkUntrustedContentSeen();
         return new
         {
             ok = true,
@@ -53,10 +57,12 @@ public sealed class ListUnansweredMailsTool : MailToolBase
 public sealed class SearchMailTool : MailToolBase
 {
     private readonly IMailGateway _gateway;
+    private readonly ChatTurnContext _turn;
 
-    public SearchMailTool(SourceAccountRepository accounts, IMailGateway gateway) : base(accounts)
+    public SearchMailTool(SourceAccountRepository accounts, IMailGateway gateway, ChatTurnContext turn) : base(accounts)
     {
         _gateway = gateway;
+        _turn = turn;
     }
 
     public override string Name => "search_mail";
@@ -84,6 +90,7 @@ public sealed class SearchMailTool : MailToolBase
         var limit = args.TryGetProperty("limit", out var l) && l.TryGetInt32(out var n) ? n : 10;
 
         var hits = await _gateway.SearchAsync(account, folder, OptionalString(args, "query"), limit, ct);
+        if (hits.Count > 0) _turn.MarkUntrustedContentSeen();
         return new { ok = true, mails = hits.Select(m => Describe(account.Id, m)) };
     }
 }
@@ -92,10 +99,12 @@ public sealed class SearchMailTool : MailToolBase
 public sealed class ReadMailTool : MailToolBase
 {
     private readonly IMailGateway _gateway;
+    private readonly ChatTurnContext _turn;
 
-    public ReadMailTool(SourceAccountRepository accounts, IMailGateway gateway) : base(accounts)
+    public ReadMailTool(SourceAccountRepository accounts, IMailGateway gateway, ChatTurnContext turn) : base(accounts)
     {
         _gateway = gateway;
+        _turn = turn;
     }
 
     public override string Name => "read_mail";
@@ -116,6 +125,7 @@ public sealed class ReadMailTool : MailToolBase
         var account = await ResolveAccountAsync(args, ct);
         var mail = await _gateway.ReadAsync(account, RequiredString(args, "folder"), RequiredUid(args), ct)
             ?? throw new ArgumentException("Mail nicht gefunden.");
+        _turn.MarkUntrustedContentSeen();
         return new
         {
             ok = true,

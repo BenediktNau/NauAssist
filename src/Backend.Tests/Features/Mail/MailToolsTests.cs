@@ -212,7 +212,7 @@ public sealed class MailToolsTests
         kit.QueueTriage("high", needsReply: true);
         await kit.Assistant.RunAsync(Ct);
 
-        var list = new ListUnansweredMailsTool(kit.Accounts, kit.Mails);
+        var list = new ListUnansweredMailsTool(kit.Accounts, kit.Mails, kit.Turn);
         var listed = (await Call(list, new { })).GetProperty("mails");
         listed.GetArrayLength().Should().Be(1);
         var mail = listed[0];
@@ -233,7 +233,7 @@ public sealed class MailToolsTests
     public async Task Tools_ReportMissingMailbox_InsteadOfThrowing()
     {
         using var kit = new MailTestKit();
-        var tool = new SearchMailTool(kit.Accounts, kit.Gateway);
+        var tool = new SearchMailTool(kit.Accounts, kit.Gateway, kit.Turn);
 
         var result = await Call(tool, new { query = "x" });
 
