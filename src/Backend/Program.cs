@@ -1,3 +1,4 @@
+using NauAssist.Backend.Features.Calendar.Categories;
 using NauAssist.Backend.Features.Calendar.CalDav;
 using Mediator;
 using Microsoft.Extensions.DependencyInjection;
@@ -90,6 +91,11 @@ builder.Services.AddSingleton<AuthSessionStore>();
 builder.Services.AddScoped<GoogleAuthService>();
 builder.Services.AddScoped<GoogleCalendarProvider>();
 builder.Services.AddScoped<CalDavCalendarProvider>();
+builder.Services.AddScoped<IEventCategoryStore, EventCategoryStore>();
+builder.Services.AddScoped<EventCategorizer>();
+builder.Services.AddSingleton<CategorizationQueue>();
+builder.Services.Configure<CategorizationOptions>(builder.Configuration.GetSection("Categorization"));
+builder.Services.AddHostedService<CategorizationScheduler>();
 builder.Services.AddScoped<ICalendarProvider>(sp => new CalendarProviderResolver(
     sp.GetRequiredService<IAppSettingsRepository>(),
     () => sp.GetRequiredService<GoogleCalendarProvider>(),

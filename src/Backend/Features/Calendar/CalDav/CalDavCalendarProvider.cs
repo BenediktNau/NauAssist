@@ -252,9 +252,11 @@ public sealed class CalDavCalendarProvider : ICalendarProvider
         }
 
         var category = EventCategoryStore.Match(src.Categories, list);
+        var categoryMarker = ParseSource(Marker(src, CategorySourceProperty));
+        // Ohne Kategorie bedeutet der KI-Marker „KI hat geprüft, nichts passt“.
         var categorySource = category is null
-            ? TagSource.None
-            : ParseSource(Marker(src, CategorySourceProperty)) ?? TagSource.User;
+            ? (categoryMarker == TagSource.Ai ? TagSource.Ai : TagSource.None)
+            : categoryMarker ?? TagSource.User;
 
         var important = IsHighPriority(src.Priority);
         var importanceSource = ParseSource(Marker(src, PrioritySourceProperty))
@@ -282,7 +284,10 @@ public sealed class CalDavCalendarProvider : ICalendarProvider
                 .ToList();
             if (name is not null) keep.Insert(0, name);
             ev.Categories = keep;
-            SetMarker(ev, CategorySourceProperty, name is null ? TagSource.None : update.CategorySource ?? TagSource.User);
+            var source = name is null
+                ? (update.CategorySource == TagSource.Ai ? TagSource.Ai : TagSource.None)
+                : update.CategorySource ?? TagSource.User;
+            SetMarker(ev, CategorySourceProperty, source);
         }
 
         if (update.IsImportant is not null || update.ImportanceSource is not null)
