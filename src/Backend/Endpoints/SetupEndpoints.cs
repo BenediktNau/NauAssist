@@ -3,6 +3,7 @@ using Google.Apis.Auth.OAuth2.Responses;
 using Microsoft.Extensions.Options;
 using NauAssist.Backend.Features.AutonomousAgent.Sources;
 using NauAssist.Backend.Features.AutonomousAgent.Sources.Imap;
+using NauAssist.Backend.Features.AutonomousAgent.Sources.WhatsApp;
 using NauAssist.Backend.Features.Calendar.CalDav;
 using NauAssist.Backend.Features.Calendar.Google;
 using NauAssist.Backend.Features.Infrastructure.Auth;
@@ -34,11 +35,13 @@ public static class SetupEndpoints
                 ? await settings.GetCalDavAsync(ct) is not null
                 : await tokens.GetAsync<TokenResponse>(user.UserId) is not null;
             var mail = await accounts.ListEnabledAsync(ImapObserver.SourceKey, ct);
+            var whatsApp = await accounts.ListEnabledAsync(WhatsAppObserver.SourceKey, ct);
             return Results.Ok(new SetupStatusDto(
                 await settings.IsLlmConfiguredAsync(ct),
                 provider == CalendarProviderKind.CalDav ? "caldav" : "google",
                 calendarConnected,
-                mail.Count > 0));
+                mail.Count > 0,
+                whatsApp.Count > 0));
         });
 
         app.MapPost("/api/setup/mailcow", async (
@@ -194,5 +197,6 @@ public static class SetupEndpoints
 
     public sealed record MailcowPayload(string? Server, string? Email, string? Password);
     public sealed record CalendarProviderPayload(string? Provider, string? Url, string? Username, string? Password);
-    private sealed record SetupStatusDto(bool LlmConfigured, string CalendarProvider, bool CalendarConnected, bool MailConfigured);
+    private sealed record SetupStatusDto(
+        bool LlmConfigured, string CalendarProvider, bool CalendarConnected, bool MailConfigured, bool WhatsAppConnected);
 }
