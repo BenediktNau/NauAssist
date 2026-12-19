@@ -138,7 +138,14 @@ public static class SetupEndpoints
             var password = body.Password;
             if (string.IsNullOrEmpty(password))
             {
-                password = (await settings.GetCalDavAsync(ct)) is { } stored && stored.Username == username ? stored.Password : null;
+                // Gespeichertes Passwort nur an denselben Server – sonst ginge es an einen fremden Host.
+                password = (await settings.GetCalDavAsync(ct)) is { } stored
+                    && stored.Username == username
+                    && Uri.TryCreate(stored.Url, UriKind.Absolute, out var storedUrl)
+                    && storedUrl.Scheme == url.Scheme
+                    && string.Equals(storedUrl.Authority, url.Authority, StringComparison.OrdinalIgnoreCase)
+                        ? stored.Password
+                        : null;
             }
             if (username.Length == 0 || string.IsNullOrEmpty(password))
             {

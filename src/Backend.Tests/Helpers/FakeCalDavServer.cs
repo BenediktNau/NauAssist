@@ -21,6 +21,12 @@ public sealed class FakeCalDavServer : HttpMessageHandler
     /// <summary>Antwortet auf alles mit diesem Status (z. B. 401).</summary>
     public HttpStatusCode? ForceStatus { get; set; }
 
+    /// <summary>Antwortet nur auf PUT mit diesem Status (z. B. 412 bei ETag-Konflikt).</summary>
+    public HttpStatusCode? ForcePutStatus { get; set; }
+
+    /// <summary>Hosts aller Anfragen (für SSRF-/Credential-Leak-Tests).</summary>
+    public List<string> Hosts { get; } = [];
+
     /// <summary>Collections, die PROPFIND auf <c>…/Calendar/</c> liefert: (Pfad, unterstützt VEVENT).</summary>
     public List<(string Path, bool Events)> Calendars { get; } = [(Collection, true)];
 
@@ -42,6 +48,7 @@ public sealed class FakeCalDavServer : HttpMessageHandler
         var headers = request.Headers.ToDictionary(h => h.Key, h => string.Join(",", h.Value), StringComparer.OrdinalIgnoreCase);
         var path = Uri.UnescapeDataString(request.RequestUri!.AbsolutePath);
         Requests.Add(new Recorded(request.Method, path, headers, body));
+        Hosts.Add(request.RequestUri.Host);
 
         if (ForceStatus is { } forced) return new HttpResponseMessage(forced);
 
@@ -66,6 +73,8 @@ public sealed class FakeCalDavServer : HttpMessageHandler
                 var get = new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(res.Ics, Encoding.UTF8, "text/calendar") };
                 get.Headers.ETag = System.Net.Http.Headers.EntityTagHeaderValue.Parse(res.ETag);
                 return get;
+            case "PUT" when ForcePutStatus is { } putStatus:
+                return new HttpResponseMessage(putStatus);
             case "PUT":
                 var exists = _resources.TryGetValue(path, out var cur);
                 if (headers.TryGetValue("If-None-Match", out var inm) && inm == "*" && exists)

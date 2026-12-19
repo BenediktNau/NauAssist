@@ -55,7 +55,7 @@ public sealed class CalDavCalendarProviderTests
 
         var ev = (await p.GetEventsAsync(From, To, CancellationToken.None)).Single();
 
-        ev.Id.Should().Be(href);
+        ev.Id.Should().Be(CalDavCalendarProvider.EncodeId(href, null));
         ev.Title.Should().Be("Essen");
         ev.Location.Should().Be("Kantine");
         ev.Description.Should().Be("mit Team");
@@ -76,8 +76,8 @@ public sealed class CalDavCalendarProviderTests
 
         events.Select(e => (e.Title, e.Start.ToString("dd HH:mm"))).Should().Equal(
             ("Daily", "14 09:00"), ("Verschoben", "16 14:00"), ("Daily", "17 09:00"), ("Daily", "18 09:00"));
-        events.Should().OnlyContain(e => e.SeriesId == href);
-        events[1].Id.Should().Be(href + "#20261216T080000Z", "die Ausnahme behält die ursprüngliche RECURRENCE-ID");
+        events.Should().OnlyContain(e => e.SeriesId == CalDavCalendarProvider.EncodeId(href, null));
+        events[1].Id.Should().Be(CalDavCalendarProvider.EncodeId(href, "20261216T080000Z"), "die Ausnahme behält die ursprüngliche RECURRENCE-ID");
         events.Select(e => e.Id).Should().OnlyHaveUniqueItems();
     }
 
@@ -116,7 +116,7 @@ public sealed class CalDavCalendarProviderTests
         var id = await p.CreateEventAsync(new NewEvent("Neu", DateTimeOffset.Parse("2026-12-20T10:00:00+01:00"),
             DateTimeOffset.Parse("2026-12-20T11:00:00+01:00"), "Notiz", "Ort"), CancellationToken.None);
 
-        var ics = s.Ics(id)!;
+        var ics = s.Ics(CalDavCalendarProvider.DecodeHref(id))!;
         ics.Should().Contain("DTSTART;TZID=Europe/Berlin:20261220T100000").And.Contain("SUMMARY:Neu").And.Contain("LOCATION:Ort");
         (await p.GetEventsAsync(From, To, CancellationToken.None)).Single().Title.Should().Be("Neu");
     }
@@ -129,7 +129,7 @@ public sealed class CalDavCalendarProviderTests
         var id = await p.CreateEventAsync(new NewEvent("Urlaub", DateTimeOffset.Parse("2026-12-20T00:00:00+01:00"),
             DateTimeOffset.Parse("2026-12-21T00:00:00+01:00"), null, null, IsAllDay: true), CancellationToken.None);
 
-        s.Ics(id).Should().Contain("DTSTART;VALUE=DATE:20261220");
+        s.Ics(CalDavCalendarProvider.DecodeHref(id)).Should().Contain("DTSTART;VALUE=DATE:20261220");
     }
 
     [Fact]
@@ -138,7 +138,7 @@ public sealed class CalDavCalendarProviderTests
         var (p, s) = Create();
         var href = s.Put("e1.ics", Cal(Single));
 
-        await p.UpdateEventAsync(href, new EventUpdate(Title: "Mittag"), EventScope.Instance, CancellationToken.None);
+        await p.UpdateEventAsync(CalDavCalendarProvider.EncodeId(href, null), new EventUpdate(Title: "Mittag"), EventScope.Instance, CancellationToken.None);
 
         s.Requests.Last().Headers["If-Match"].Should().Be("\"e1\"");
         s.Ics(href).Should().Contain("SUMMARY:Mittag").And.Contain("LOCATION:Kantine");
@@ -150,7 +150,7 @@ public sealed class CalDavCalendarProviderTests
         var (p, s) = Create();
         var href = s.Put("s1.ics", Cal(Series));
 
-        await p.UpdateEventAsync(href + "#20261217T080000Z", new EventUpdate(Title: "Nur heute"), EventScope.Instance, CancellationToken.None);
+        await p.UpdateEventAsync(CalDavCalendarProvider.EncodeId(href, "20261217T080000Z"), new EventUpdate(Title: "Nur heute"), EventScope.Instance, CancellationToken.None);
 
         var events = await p.GetEventsAsync(From, To, CancellationToken.None);
         events.Single(e => e.Start.Day == 17).Title.Should().Be("Nur heute");
@@ -163,7 +163,7 @@ public sealed class CalDavCalendarProviderTests
         var (p, s) = Create();
         var href = s.Put("s1.ics", Cal(Series));
 
-        await p.UpdateEventAsync(href + "#20261217T080000Z", new EventUpdate(Title: "Täglich"), EventScope.Series, CancellationToken.None);
+        await p.UpdateEventAsync(CalDavCalendarProvider.EncodeId(href, "20261217T080000Z"), new EventUpdate(Title: "Täglich"), EventScope.Series, CancellationToken.None);
 
         var events = await p.GetEventsAsync(From, To, CancellationToken.None);
         events.Where(e => e.Start.Day != 16).Should().OnlyContain(e => e.Title == "Täglich");
@@ -175,7 +175,7 @@ public sealed class CalDavCalendarProviderTests
         var (p, s) = Create();
         var href = s.Put("e1.ics", Cal(Single));
 
-        await p.DeleteEventAsync(href, EventScope.Instance, CancellationToken.None);
+        await p.DeleteEventAsync(CalDavCalendarProvider.EncodeId(href, null), EventScope.Instance, CancellationToken.None);
 
         s.Exists(href).Should().BeFalse();
     }
@@ -186,7 +186,7 @@ public sealed class CalDavCalendarProviderTests
         var (p, s) = Create();
         var href = s.Put("s1.ics", Cal(Series));
 
-        await p.DeleteEventAsync(href + "#20261217T080000Z", EventScope.Instance, CancellationToken.None);
+        await p.DeleteEventAsync(CalDavCalendarProvider.EncodeId(href, "20261217T080000Z"), EventScope.Instance, CancellationToken.None);
 
         s.Exists(href).Should().BeTrue();
         var days = (await p.GetEventsAsync(From, To, CancellationToken.None)).Select(e => e.Start.Day);
@@ -199,7 +199,7 @@ public sealed class CalDavCalendarProviderTests
         var (p, s) = Create();
         var href = s.Put("s1.ics", Cal(Series));
 
-        await p.DeleteEventAsync(href + "#20261216T080000Z", EventScope.Instance, CancellationToken.None);
+        await p.DeleteEventAsync(CalDavCalendarProvider.EncodeId(href, "20261216T080000Z"), EventScope.Instance, CancellationToken.None);
 
         (await p.GetEventsAsync(From, To, CancellationToken.None)).Select(e => e.Start.Day).Should().Equal(14, 17, 18);
     }
@@ -210,7 +210,7 @@ public sealed class CalDavCalendarProviderTests
         var (p, s) = Create();
         var href = s.Put("s1.ics", Cal(Series));
 
-        await p.DeleteEventAsync(href + "#20261217T080000Z", EventScope.Series, CancellationToken.None);
+        await p.DeleteEventAsync(CalDavCalendarProvider.EncodeId(href, "20261217T080000Z"), EventScope.Series, CancellationToken.None);
 
         s.Exists(href).Should().BeFalse();
     }
@@ -223,5 +223,87 @@ public sealed class CalDavCalendarProviderTests
         var act = () => p.GetEventsAsync(From, To, CancellationToken.None);
 
         await act.Should().ThrowAsync<NotAuthenticatedException>();
+    }
+
+    [Fact]
+    public async Task Ids_SindOpak_OhneSchraegstrichUndRaute()
+    {
+        var (p, s) = Create();
+        s.Put("s1.ics", Cal(Series));
+
+        var ids = (await p.GetEventsAsync(From, To, CancellationToken.None)).Select(e => e.Id);
+
+        ids.Should().OnlyContain(id => !id.Contains('/') && !id.Contains('#') && !id.Contains('%'));
+    }
+
+    [Theory]
+    [InlineData("https://evil.example/x.ics")]
+    [InlineData("//evil.example/x.ics")]
+    [InlineData("/andere/collection/x.ics")]
+    public async Task Id_AusserhalbDerCollection_WirdAbgelehnt(string href)
+    {
+        var (p, s) = Create();
+
+        var act = () => p.DeleteEventAsync(CalDavCalendarProvider.EncodeId(href, null), EventScope.Series, CancellationToken.None);
+
+        await act.Should().ThrowAsync<ArgumentException>();
+        s.Requests.Should().BeEmpty("weder Zugangsdaten noch Anfragen dürfen an fremde Ziele gehen");
+    }
+
+    [Fact]
+    public async Task Id_Unsinn_WirdAbgelehnt()
+    {
+        var (p, _) = Create();
+
+        var act = () => p.DeleteEventAsync("kein-base64-!!", EventScope.Series, CancellationToken.None);
+
+        await act.Should().ThrowAsync<ArgumentException>();
+    }
+
+    [Fact]
+    public async Task Create_SchreibtVtimezone()
+    {
+        var (p, s) = Create();
+
+        var id = await p.CreateEventAsync(new NewEvent("Neu", DateTimeOffset.Parse("2026-12-20T10:00:00+01:00"),
+            DateTimeOffset.Parse("2026-12-20T11:00:00+01:00"), null, null), CancellationToken.None);
+
+        s.Ics(CalDavCalendarProvider.DecodeHref(id)).Should().Contain("BEGIN:VTIMEZONE").And.Contain("TZID:Europe/Berlin");
+    }
+
+    [Fact]
+    public async Task GetEvents_FloatingZeit_AlsLokaleZeit()
+    {
+        var (p, s) = Create();
+        s.Put("f.ics", Cal("BEGIN:VEVENT\r\nUID:f\r\nDTSTART:20261217T100000\r\nDTEND:20261217T110000\r\nSUMMARY:Floating\r\nEND:VEVENT\r\n"));
+
+        var ev = (await p.GetEventsAsync(From, To, CancellationToken.None)).Single();
+
+        ev.Start.Should().Be(DateTimeOffset.Parse("2026-12-17T10:00:00+01:00"));
+        ev.End.Should().Be(DateTimeOffset.Parse("2026-12-17T11:00:00+01:00"));
+    }
+
+    [Fact]
+    public async Task Update_UnbekannterTermin_NotFound()
+    {
+        var (p, _) = Create();
+
+        var act = () => p.UpdateEventAsync(CalDavCalendarProvider.EncodeId(FakeCalDavServer.Collection + "weg.ics", null),
+            new EventUpdate(Title: "x"), EventScope.Instance, CancellationToken.None);
+
+        await act.Should().ThrowAsync<CalendarEventNotFoundException>();
+    }
+
+    [Fact]
+    public async Task Update_EtagKonflikt_Conflict()
+    {
+        var (p, s) = Create();
+        var href = s.Put("e1.ics", Cal(Single));
+        s.ForcePutStatus = System.Net.HttpStatusCode.PreconditionFailed;
+
+        var act = () => p.UpdateEventAsync(CalDavCalendarProvider.EncodeId(href, null),
+            new EventUpdate(Title: "x"), EventScope.Instance, CancellationToken.None);
+
+        await act.Should().ThrowAsync<CalendarConflictException>();
     }
 }

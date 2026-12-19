@@ -73,14 +73,14 @@ public sealed class CalDavCalendarProvider : ICalendarProvider
                 var isSeries = ev.RecurrenceRules.Count > 0 || ev.RecurrenceId is not null;
                 var recurrenceKey = isSeries ? Key(ev.RecurrenceId ?? o.Period.StartTime) : null;
                 result.Add(new CalendarEvent(
-                    Id: recurrenceKey is null ? res.Href : $"{res.Href}#{recurrenceKey}",
+                    Id: EncodeId(res.Href, recurrenceKey),
                     Title: string.IsNullOrWhiteSpace(ev.Summary) ? "(ohne Titel)" : ev.Summary,
                     Start: evStart,
                     End: evEnd,
                     Description: ev.Description,
                     Location: ev.Location,
                     IsAllDay: !o.Period.StartTime.HasTime,
-                    SeriesId: isSeries ? res.Href : null));
+                    SeriesId: isSeries ? EncodeId(res.Href, null) : null));
             }
         }
 
@@ -103,18 +103,19 @@ public sealed class CalDavCalendarProvider : ICalendarProvider
         cal.Events.Add(ical);
         var href = await client.CreateAsync(Serialize(cal), ct);
         _logger.LogInformation("CalDAV-Termin {Href} angelegt (AllDay={AllDay}).", href, ev.IsAllDay);
-        return href;
+        return EncodeId(href, null);
     }
 
     public async Task DeleteEventAsync(string eventId, EventScope scope, CancellationToken ct)
     {
-        var client = await ClientAsync(ct);
         var (href, key) = SplitId(eventId);
+        var client = await ClientAsync(ct);
+        client.Resolve(href);
 
         if (key is null || scope == EventScope.Series)
         {
-            var current = await client.GetAsync(href, ct);
-            await client.DeleteAsync(href, current?.ETag, ct);
+            var current = await client.GetAsync(href, ct) ?? throw new CalendarEventNotFoundException();
+            await client.DeleteAsync(href, current.ETag, ct);
             return;
         }
 
@@ -130,8 +131,9 @@ public sealed class CalDavCalendarProvider : ICalendarProvider
 
     public async Task UpdateEventAsync(string eventId, EventUpdate update, EventScope scope, CancellationToken ct)
     {
-        var client = await ClientAsync(ct);
         var (href, key) = SplitId(eventId);
+        var client = await ClientAsync(ct);
+        client.Resolve(href);
         var (cal, etag) = await LoadAsync(client, href, ct);
         var master = Master(cal);
 
@@ -161,8 +163,7 @@ public sealed class CalDavCalendarProvider : ICalendarProvider
 
     private static async Task<(Ical.Net.Calendar Cal, string? ETag)> LoadAsync(CalDavClient client, string href, CancellationToken ct)
     {
-        var res = await client.GetAsync(href, ct)
-            ?? throw new InvalidOperationException("Termin nicht gefunden.");
+        var res = await client.GetAsync(href, ct) ?? throw new CalendarEventNotFoundException();
         var cal = Ical.Net.Calendar.Load(res.CalendarData)
             ?? throw new InvalidOperationException("Termin ist kein gültiges iCalendar.");
         return (cal, res.ETag);
@@ -172,7 +173,7 @@ public sealed class CalDavCalendarProvider : ICalendarProvider
     /// Entfernt Ausnahme-VEVENTs mit dieser RECURRENCE-ID. <c>Events.Remove</c> vergleicht über die UID
     /// (gleich für Master und Ausnahmen) und träfe den Master – daher per Referenz neu aufbauen.
     /// </summary>
-    private static void RemoveOverrides(Ical.Net.Calendar cal, string key)
+    private void RemoveOverrides(Ical.Net.Calendar cal, string key)
     {
         var doomed = cal.Events.Where(e => e.RecurrenceId is not null && Key(e.RecurrenceId) == key).ToList();
         if (doomed.Count == 0) return;
@@ -239,15 +240,21 @@ public sealed class CalDavCalendarProvider : ICalendarProvider
             var local = t.Date.ToDateTime(TimeOnly.MinValue, DateTimeKind.Unspecified);
             return new DateTimeOffset(local, _zone.GetUtcOffset(local));
         }
+        if (t.IsFloating)
+        {
+            // Floating (ohne TZID/Z) = „Ortszeit des Betrachters“ → App-Zeitzone, nicht UTC.
+            var local = DateTime.SpecifyKind(t.Value, DateTimeKind.Unspecified);
+            return new DateTimeOffset(local, _zone.GetUtcOffset(local));
+        }
         return TimeZoneInfo.ConvertTime(new DateTimeOffset(t.AsUtc, TimeSpan.Zero), _zone);
     }
 
-    private static string Key(CalDateTime t) => t.HasTime
-        ? t.AsUtc.ToString("yyyyMMdd'T'HHmmss'Z'", CultureInfo.InvariantCulture)
+    private string Key(CalDateTime t) => t.HasTime
+        ? ToDto(t).UtcDateTime.ToString("yyyyMMdd'T'HHmmss'Z'", CultureInfo.InvariantCulture)
         : t.Date.ToString("yyyyMMdd", CultureInfo.InvariantCulture);
 
     /// <summary>Wandelt einen ID-Schlüssel zurück in ein Datum im Format des Masters (gleiche Zeitzone).</summary>
-    private static CalDateTime Parse(string key, ICalEvent master)
+    private CalDateTime Parse(string key, ICalEvent master)
     {
         if (key.Length == 8)
         {
@@ -255,16 +262,54 @@ public sealed class CalDavCalendarProvider : ICalendarProvider
         }
         var utc = DateTime.SpecifyKind(
             DateTime.ParseExact(key, "yyyyMMdd'T'HHmmss'Z'", CultureInfo.InvariantCulture), DateTimeKind.Utc);
+        if (master.DtStart is { IsFloating: true, HasTime: true })
+        {
+            var local = TimeZoneInfo.ConvertTimeFromUtc(utc, _zone);
+            return new CalDateTime(local.Year, local.Month, local.Day, local.Hour, local.Minute, local.Second, null);
+        }
         var value = new CalDateTime(utc, "UTC");
         var tz = master.DtStart?.TzId;
         return tz is not null && tz != "UTC" ? value.ToTimeZone(tz) : value;
     }
 
+    /// <summary>
+    /// Nach außen opake ID (base64url von <c>href#key</c>): ohne '/', '#', '%', damit sie in
+    /// REST-Routen und Location-Headern unverändert durchgeht.
+    /// </summary>
+    public static string EncodeId(string href, string? key) =>
+        System.Buffers.Text.Base64Url.EncodeToString(System.Text.Encoding.UTF8.GetBytes(key is null ? href : $"{href}#{key}"));
+
+    public static string DecodeHref(string id) => SplitId(id).Href;
+
     private static (string Href, string? Key) SplitId(string eventId)
     {
-        var i = eventId.LastIndexOf('#');
-        return i < 0 ? (eventId, null) : (eventId[..i], eventId[(i + 1)..]);
+        string raw;
+        try
+        {
+            raw = System.Text.Encoding.UTF8.GetString(System.Buffers.Text.Base64Url.DecodeFromChars(eventId));
+        }
+        catch (FormatException)
+        {
+            throw new ArgumentException("Ungültige Termin-ID.");
+        }
+        var i = raw.LastIndexOf('#');
+        return i < 0 ? (raw, null) : (raw[..i], raw[(i + 1)..]);
     }
 
-    private static string Serialize(Ical.Net.Calendar cal) => new CalendarSerializer().SerializeToString(cal)!;
+    /// <summary>Serialisiert und ergänzt fehlende VTIMEZONE-Blöcke (RFC 5545: jede TZID braucht eine).</summary>
+    private static string Serialize(Ical.Net.Calendar cal)
+    {
+        var used = cal.Events
+            .SelectMany(e => new[] { e.DtStart, e.DtEnd, e.RecurrenceId })
+            .Concat(cal.Events.SelectMany(e => e.ExceptionDates.GetAllDates()))
+            .Select(t => t?.TzId)
+            .Where(tz => tz is not null && tz != "UTC")
+            .Distinct()
+            .ToList();
+        foreach (var tz in used)
+        {
+            if (cal.TimeZones.All(z => z.TzId != tz)) cal.AddTimeZone(tz!);
+        }
+        return new CalendarSerializer().SerializeToString(cal)!;
+    }
 }

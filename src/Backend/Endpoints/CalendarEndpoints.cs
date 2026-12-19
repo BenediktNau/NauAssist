@@ -39,6 +39,16 @@ public static class CalendarEndpoints
                 var dtos = response.Events.Select(MapEvent).ToArray();
                 return Results.Ok(new CalendarRangeDto(dtos));
             }
+            catch (CalendarEventNotFoundException ex)
+            {
+                return Results.NotFound(new { error = ex.Message });
+            }
+            catch (CalendarConflictException ex)
+            {
+                return Results.Json(
+                    new { error = ex.Message, code = "conflict" },
+                    statusCode: StatusCodes.Status409Conflict);
+            }
             catch (NotAuthenticatedException ex)
             {
                 return Results.Json(
@@ -71,6 +81,16 @@ public static class CalendarEndpoints
             {
                 return Results.BadRequest(new { error = ex.Message });
             }
+            catch (CalendarEventNotFoundException ex)
+            {
+                return Results.NotFound(new { error = ex.Message });
+            }
+            catch (CalendarConflictException ex)
+            {
+                return Results.Json(
+                    new { error = ex.Message, code = "conflict" },
+                    statusCode: StatusCodes.Status409Conflict);
+            }
             catch (NotAuthenticatedException ex)
             {
                 return Results.Json(
@@ -99,6 +119,16 @@ public static class CalendarEndpoints
             catch (ArgumentException ex)
             {
                 return Results.BadRequest(new { error = ex.Message });
+            }
+            catch (CalendarEventNotFoundException ex)
+            {
+                return Results.NotFound(new { error = ex.Message });
+            }
+            catch (CalendarConflictException ex)
+            {
+                return Results.Json(
+                    new { error = ex.Message, code = "conflict" },
+                    statusCode: StatusCodes.Status409Conflict);
             }
             catch (NotAuthenticatedException ex)
             {
@@ -138,6 +168,16 @@ public static class CalendarEndpoints
             {
                 return Results.BadRequest(new { error = ex.Message });
             }
+            catch (CalendarEventNotFoundException ex)
+            {
+                return Results.NotFound(new { error = ex.Message });
+            }
+            catch (CalendarConflictException ex)
+            {
+                return Results.Json(
+                    new { error = ex.Message, code = "conflict" },
+                    statusCode: StatusCodes.Status409Conflict);
+            }
             catch (NotAuthenticatedException ex)
             {
                 return Results.Json(
@@ -171,6 +211,16 @@ public static class CalendarEndpoints
                     ct);
                 var dtos = response.Annotations.Select(MapAnnotation).ToArray();
                 return Results.Ok(new FreeSlotsDto(dtos));
+            }
+            catch (CalendarEventNotFoundException ex)
+            {
+                return Results.NotFound(new { error = ex.Message });
+            }
+            catch (CalendarConflictException ex)
+            {
+                return Results.Json(
+                    new { error = ex.Message, code = "conflict" },
+                    statusCode: StatusCodes.Status409Conflict);
             }
             catch (NotAuthenticatedException ex)
             {

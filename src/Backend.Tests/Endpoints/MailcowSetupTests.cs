@@ -234,4 +234,19 @@ public sealed class MailcowSetupTests : IDisposable
         res.StatusCode.Should().Be(HttpStatusCode.BadRequest);
         (await Stored()).CalDav.Should().BeNull();
     }
+
+    [Fact]
+    public async Task CalendarProvider_AndererHostOhnePasswort_SendetGespeichertesNicht()
+    {
+        (await Post("geheim")).EnsureSuccessStatusCode();
+        var before = _dav.Hosts.Count;
+
+        var res = await _derived.CreateClient().PutAsJsonAsync("/api/settings/calendar/provider", new
+        {
+            provider = "caldav", url = "https://anderer.example/cal/", username = "a@example.org", password = (string?)null,
+        });
+
+        res.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        _dav.Hosts.Skip(before).Should().NotContain("anderer.example");
+    }
 }

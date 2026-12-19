@@ -50,7 +50,7 @@ public sealed class CalDavClient
                 Href: (string?)r.Element(Dav + "href") ?? "",
                 ETag: (string?)r.Descendants(Dav + "getetag").FirstOrDefault(),
                 CalendarData: (string?)r.Descendants(Cal + "calendar-data").FirstOrDefault() ?? ""))
-            .Where(r => r.Href.Length > 0 && r.CalendarData.Length > 0)
+            .Where(r => r.Href.Length > 0 && r.CalendarData.Length > 0 && IsOwn(r.Href))
             .ToList();
     }
 
@@ -125,7 +125,29 @@ public sealed class CalDavClient
             ?? calendars.FirstOrDefault();
     }
 
-    private Uri Resolve(string href) => new(_collection, href);
+    /// <summary>
+    /// Href → absolute URL, aber nur innerhalb der eigenen Collection. Sonst könnten eine manipulierte
+    /// Event-ID oder eine Server-Antwort Zugangsdaten an fremde Hosts schicken (oder den SSRF-Schutz umgehen).
+    /// </summary>
+    public Uri Resolve(string href)
+    {
+        if (!Uri.TryCreate(_collection, href, out var uri)
+            || uri.Scheme != _collection.Scheme
+            || !string.Equals(uri.Authority, _collection.Authority, StringComparison.OrdinalIgnoreCase)
+            || !Uri.UnescapeDataString(uri.AbsolutePath).StartsWith(
+                Uri.UnescapeDataString(_collection.AbsolutePath), StringComparison.Ordinal)
+            || uri.AbsolutePath.Contains("/../", StringComparison.Ordinal))
+        {
+            throw new ArgumentException("Termin-ID gehört nicht zu diesem Kalender.");
+        }
+        return uri;
+    }
+
+    private bool IsOwn(string href)
+    {
+        try { Resolve(href); return true; }
+        catch (ArgumentException) { return false; }
+    }
 
     private HttpRequestMessage Request(HttpMethod method, Uri uri, string? body, string mediaType = "application/xml")
     {
@@ -148,6 +170,8 @@ public sealed class CalDavClient
         {
             throw new NotAuthenticatedException("CalDAV-Zugangsdaten falsch.");
         }
+        if (res.StatusCode == HttpStatusCode.PreconditionFailed) throw new CalendarConflictException();
+        if (res.StatusCode == HttpStatusCode.NotFound) throw new CalendarEventNotFoundException();
         res.EnsureSuccessStatusCode();
     }
 
