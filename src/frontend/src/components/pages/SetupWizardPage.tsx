@@ -150,7 +150,7 @@ export function SetupWizardPage({ onNavigate }: SetupWizardPageProps) {
                 className="flex items-center gap-3 font-mono text-[11px] tracking-mono-wide"
               >
                 <span className={doneByStep[x.key] ? "text-nau-accent" : "text-nau-fg-dim"}>
-                  {doneByStep[x.key] ? "●" : "○"}
+                  {doneByStep[x.key] ? "✓" : "–"}
                 </span>
                 <span className={doneByStep[x.key] ? "text-nau-fg" : "text-nau-fg-dim"}>
                   {x.label} {doneByStep[x.key] ? "" : "— ÜBERSPRUNGEN"}

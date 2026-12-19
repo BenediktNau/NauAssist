@@ -3,6 +3,8 @@ import { createPortal } from "react-dom";
 import { addDays, differenceInCalendarDays, format } from "date-fns";
 import { de } from "date-fns/locale";
 import type { ParsedEvent } from "./utils";
+import { categoryColor, useCategoryContext } from "./eventColors";
+import { EventLabel } from "./EventLabel";
 import {
   positionPopover,
   POPOVER_GAP,
@@ -21,11 +23,15 @@ interface EventPopoverProps {
   onClose: () => void;
   onMouseEnter: () => void;
   onMouseLeave: () => void;
+  /** Gesetzt = Termin ist bearbeitbar (Buttons im angehefteten Popover). */
+  onEdit?: (event: ParsedEvent) => void;
+  onDelete?: (event: ParsedEvent) => void;
 }
 
 const MAX_WIDTH = 320;
 
-export function EventPopover({ state, onClose, onMouseEnter, onMouseLeave }: EventPopoverProps) {
+export function EventPopover({ state, onClose, onMouseEnter, onMouseLeave, onEdit, onDelete }: EventPopoverProps) {
+  const catCtx = useCategoryContext();
   const ref = useRef<HTMLDivElement | null>(null);
   const [position, setPosition] = useState<PopoverPosition | null>(null);
   // Viewport-Maße als State halten, damit Resize/Orientation-Change ein
@@ -96,11 +102,23 @@ export function EventPopover({ state, onClose, onMouseEnter, onMouseLeave }: Eve
     >
       <div className="animate-nau-mech-fade">
         <div className="font-sans text-sm font-medium leading-snug text-nau-fg">
-          {event.isSeriesInstance && (
-            <span className="mr-1 text-nau-fg-dim" aria-label="Serie">↻</span>
-          )}
-          {event.title}
+          <EventLabel event={event} />
         </div>
+        {(event.category || event.isImportant) && (
+          <div className="mt-1.5 flex flex-wrap gap-1.5 font-sans text-[11px]">
+            {event.category && (
+              <span
+                className="rounded-full px-2 py-0.5"
+                style={{ background: `${categoryColor(event.category, catCtx)}26`, color: categoryColor(event.category, catCtx) }}
+              >
+                {event.category}
+              </span>
+            )}
+            {event.isImportant && (
+              <span className="rounded-full bg-white/[0.1] px-2 py-0.5 text-nau-fg">Wichtig</span>
+            )}
+          </div>
+        )}
         <div className="mt-1 font-mono text-[10px] tracking-mono text-nau-fg-dim">
           {dateLine}
         </div>
@@ -120,13 +138,33 @@ export function EventPopover({ state, onClose, onMouseEnter, onMouseLeave }: Eve
           </div>
         )}
         {state.pinned && (
-          <button
-            type="button"
-            onClick={onClose}
-            className="mt-3 cursor-pointer rounded-xl border border-nau-line bg-transparent px-2.5 py-1 font-mono text-[10px] tracking-mono-wide text-nau-fg-dim"
-          >
-            SCHLIESSEN
-          </button>
+          <div className="mt-3 flex flex-wrap gap-2">
+            {onEdit && (
+              <button
+                type="button"
+                onClick={() => onEdit(event)}
+                className="cursor-pointer rounded-lg border-none bg-white/[0.1] px-3 py-1.5 font-sans text-xs text-nau-fg hover:bg-white/[0.16]"
+              >
+                Bearbeiten
+              </button>
+            )}
+            {onDelete && (
+              <button
+                type="button"
+                onClick={() => onDelete(event)}
+                className="cursor-pointer rounded-lg border-none bg-transparent px-3 py-1.5 font-sans text-xs text-nau-danger hover:bg-white/[0.05]"
+              >
+                Löschen
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={onClose}
+              className="ml-auto cursor-pointer rounded-lg border border-nau-line bg-transparent px-3 py-1.5 font-sans text-xs text-nau-fg-dim"
+            >
+              Schließen
+            </button>
+          </div>
         )}
       </div>
     </div>

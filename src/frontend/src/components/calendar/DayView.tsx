@@ -12,7 +12,9 @@ import {
   timedEventsForDay,
   type ParsedEvent,
 } from "./utils";
-import { eventColor } from "./eventColors";
+import { useEventColor } from "./eventColors";
+import { useCreateDrag } from "./useCreateDrag";
+import { EventLabel } from "./EventLabel";
 import type { PopoverState } from "./EventPopover";
 import type { ParsedProposal } from "./WeekView";
 import type { SlotInfo } from "@/api/types";
@@ -29,22 +31,30 @@ interface DayViewProps {
   onClickEvent: (state: PopoverState) => void;
   proposals?: ParsedProposal[];
   onPickProposal?: (slot: SlotInfo) => void;
+  /** Klick/Ziehen auf freie Fläche → neuer Termin in diesem Zeitraum. */
+  onCreateAt?: (start: Date, end: Date) => void;
+  /** Verfügbare Höhe in px: Stundenhöhe so wählen, dass das Raster sie ausfüllt. */
+  fitHeight?: number;
 }
 
 const DEFAULT_ROW_HEIGHT = 56;
 const HOUR_LABEL_WIDTH = 52;
+const MIN_FIT_ROW = 36;
 
 export function DayView({
   day,
   events,
   workingHoursStart,
   workingHoursEnd,
-  rowHeight = DEFAULT_ROW_HEIGHT,
+  rowHeight: rowHeightProp = DEFAULT_ROW_HEIGHT,
   onHoverEvent,
   onClickEvent,
   proposals,
   onPickProposal,
+  onCreateAt,
+  fitHeight,
 }: DayViewProps) {
+  const eventColor = useEventColor();
   const timed = useMemo(() => timedEventsForDay(events, day), [events, day]);
   const allDay = useMemo(() => allDayEventsForDay(events, day), [events, day]);
   const positioned = useMemo(() => layoutDay(timed), [timed]);
@@ -82,12 +92,31 @@ export function DayView({
     [range],
   );
 
+  const chrome = (allDay.length > 0 ? 46 : 0) + 2;
+  const rowHeight = fitHeight
+    ? Math.max(MIN_FIT_ROW, Math.floor((fitHeight - chrome) / Math.max(1, hours.length)))
+    : rowHeightProp;
   const minutesInGrid = (range.endHour - range.startHour) * 60;
   const gridHeight = hours.length * rowHeight;
   const minuteToY = (m: number) =>
     ((m - range.startHour * 60) / minutesInGrid) * gridHeight;
 
   const nowY = useNowY(day, minuteToY, range);
+  const yToMinute = (y: number) =>
+    Math.max(0, Math.min(24 * 60, range.startHour * 60 + (y / gridHeight) * minutesInGrid));
+  const { preview, handlers } = useCreateDrag(
+    yToMinute,
+    onCreateAt
+      ? (s, e) => {
+          const base = startOfDay(day);
+          const a = new Date(base);
+          a.setMinutes(s);
+          const b = new Date(base);
+          b.setMinutes(e);
+          onCreateAt(a, b);
+        }
+      : undefined,
+  );
 
   return (
     <div className="rounded-2xl border border-nau-line bg-nau-bg-alt">
@@ -113,8 +142,7 @@ export function DayView({
                 style={{ background: c.bg, color: c.fg }}
                 title={e.isSeriesInstance ? `${e.title} (Serie)` : e.title}
               >
-                {e.isSeriesInstance && <span className="mr-1 opacity-70">↻</span>}
-                {e.title}
+                <EventLabel event={e} />
               </button>
             );
           })}
@@ -127,7 +155,7 @@ export function DayView({
           {hours.map((h, i) => (
             <div
               key={h}
-              className="absolute inset-x-0 border-t"
+              className="pointer-events-none absolute inset-x-0 border-t"
               style={{ top: i * rowHeight, borderColor: "rgba(255,255,255,0.06)" }}
             >
               <span className="absolute left-2 top-0.5 font-mono text-[10px] text-nau-fg-dim">
@@ -137,7 +165,20 @@ export function DayView({
           ))}
 
           {/* Spaltenfläche rechts der Achse */}
-          <div className="absolute inset-y-0 right-0" style={{ left: HOUR_LABEL_WIDTH }}>
+          <div
+            className={`absolute inset-y-0 right-0 select-none ${onCreateAt ? "cursor-cell" : ""}`}
+            style={{ left: HOUR_LABEL_WIDTH }}
+            {...handlers}
+          >
+            {preview && (
+              <div
+                className="pointer-events-none absolute inset-x-[2px] z-10 rounded-[5px] border border-nau-accent bg-nau-accent/15"
+                style={{
+                  top: minuteToY(preview.startMin),
+                  height: minuteToY(preview.endMin) - minuteToY(preview.startMin),
+                }}
+              />
+            )}
             {positioned.map((p) => {
               const top = minuteToY(p.topMinutes);
               const height = Math.max(
@@ -168,9 +209,10 @@ export function DayView({
                   }}
                   title={p.event.isSeriesInstance ? `${p.event.title} (Serie)` : p.event.title}
                 >
-                  <div className="font-sans text-[13px] font-medium leading-tight line-clamp-2">
-                    {p.event.isSeriesInstance && <span className="mr-1 opacity-70">↻</span>}
-                    {p.event.title}
+                  <div
+                    className={`font-sans text-[13px] leading-tight line-clamp-2 ${c.important ? "font-semibold" : "font-medium"}`}
+                  >
+                    <EventLabel event={p.event} />
                   </div>
                   <div className="mt-0.5 font-mono text-[10px] opacity-75">
                     {formatTime(p.event.startDate)}–{formatTime(p.event.endDate)}
@@ -215,8 +257,7 @@ export function DayView({
             {/* Jetzt-Linie */}
             {nowY !== null && (
               <div className="pointer-events-none absolute inset-x-0 z-20" style={{ top: nowY }}>
-                <div className="absolute -left-1 -top-[3px] h-[7px] w-[7px] rounded-full bg-nau-accent" />
-                <div className="h-px w-full bg-nau-accent" />
+                <div className="h-[2px] w-full bg-nau-accent" />
               </div>
             )}
           </div>

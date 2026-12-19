@@ -29,6 +29,20 @@ const TOOL_STATUS_LABEL: Record<string, string> = {
   fetch_webpage: "LESE WEBSEITE",
 };
 
+const CAL_PCT_KEY = "nauassist.calendarWidthPct";
+const DEFAULT_CAL_PCT = 50;
+const MIN_CAL_PCT = 30;
+const MAX_CAL_PCT = 68;
+
+function clampPct(p: number): number {
+  return Math.min(MAX_CAL_PCT, Math.max(MIN_CAL_PCT, p));
+}
+
+function loadCalendarPct(): number {
+  const raw = Number(window.localStorage.getItem(CAL_PCT_KEY));
+  return Number.isFinite(raw) && raw > 0 ? clampPct(raw) : DEFAULT_CAL_PCT;
+}
+
 interface ChatViewProps {
   onNavigate: (page: AppPage) => void;
 }
@@ -84,6 +98,32 @@ export function ChatView({ onNavigate }: ChatViewProps) {
     bottomRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [bubbles, toolStatus, composerSpace]);
 
+  const splitRef = useRef<HTMLDivElement | null>(null);
+  const [calendarPct, setCalendarPct] = useState(loadCalendarPct);
+  useEffect(() => {
+    window.localStorage.setItem(CAL_PCT_KEY, String(Math.round(calendarPct)));
+  }, [calendarPct]);
+
+  const startResize = (e: React.PointerEvent<HTMLDivElement>) => {
+    const container = splitRef.current;
+    if (!container || e.button !== 0) return;
+    e.preventDefault();
+    const rect = container.getBoundingClientRect();
+    const target = e.currentTarget;
+    target.setPointerCapture(e.pointerId);
+    const onMove = (ev: PointerEvent) => {
+      setCalendarPct(clampPct(((rect.right - ev.clientX) / rect.width) * 100));
+    };
+    const onUp = () => {
+      target.removeEventListener("pointermove", onMove);
+      target.removeEventListener("pointerup", onUp);
+      target.removeEventListener("pointercancel", onUp);
+    };
+    target.addEventListener("pointermove", onMove);
+    target.addEventListener("pointerup", onUp);
+    target.addEventListener("pointercancel", onUp);
+  };
+
   const onPickSlot = (slot: SlotInfo) => {
     send(`Ich nehme den Slot ${formatSlot(slot)}.`);
   };
@@ -113,7 +153,7 @@ export function ChatView({ onNavigate }: ChatViewProps) {
   return (
     <>
       <main className="h-full min-h-0 lg:px-10 lg:pb-7 lg:pt-[calc(var(--nau-header-h)+1.5rem)]">
-        <div className="mx-auto flex h-full w-full max-w-[1480px] gap-6">
+        <div ref={splitRef} className="mx-auto flex h-full w-full max-w-[1920px]">
           {/* ── Chat card ───────────────────────────────────── */}
           <section className="relative flex min-w-0 flex-1 flex-col overflow-hidden bg-nau-bg-alt lg:rounded-[20px] lg:border lg:border-white/[0.07]">
             <div
@@ -157,8 +197,31 @@ export function ChatView({ onNavigate }: ChatViewProps) {
             </div>
           </section>
 
+          {/* ── Trenner: Breite der Kalenderspalte ziehen ─── */}
+          <div
+            role="separator"
+            aria-orientation="vertical"
+            aria-label="Breite von Chat und Kalender ändern"
+            aria-valuenow={Math.round(calendarPct)}
+            aria-valuemin={MIN_CAL_PCT}
+            aria-valuemax={MAX_CAL_PCT}
+            tabIndex={0}
+            onPointerDown={startResize}
+            onDoubleClick={() => setCalendarPct(DEFAULT_CAL_PCT)}
+            onKeyDown={(e) => {
+              if (e.key === "ArrowLeft") setCalendarPct((p) => clampPct(p + 2));
+              if (e.key === "ArrowRight") setCalendarPct((p) => clampPct(p - 2));
+            }}
+            className="group hidden w-6 shrink-0 cursor-col-resize touch-none items-center justify-center focus:outline-none lg:flex"
+          >
+            <div className="h-14 w-[3px] rounded-full bg-white/[0.08] transition-colors group-hover:bg-white/[0.25] group-focus-visible:bg-nau-accent" />
+          </div>
+
           {/* ── Calendar column ─────────────────────────── */}
-          <aside className="hidden w-[560px] shrink-0 flex-col gap-5 overflow-y-auto pr-1 lg:flex xl:w-[620px]">
+          <aside
+            className="hidden h-full min-h-0 shrink-0 flex-col lg:flex"
+            style={{ width: `${calendarPct}%` }}
+          >
             <CalendarBoard
               variant="compact"
               onNavigate={onNavigate}

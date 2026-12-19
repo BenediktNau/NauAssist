@@ -56,15 +56,10 @@ export function DayStrip({ weekStart, selected, events, onSelect }: DayStripProp
             >
               {format(d, "d")}
             </span>
+            {/* Strich statt Punkt: zeigt dezent, dass an dem Tag etwas ansteht. */}
             <span
-              className="h-1 w-1 rounded-full"
-              style={{
-                background: hasEvents
-                  ? isSelected
-                    ? "#facc15"
-                    : "#60a5fa"
-                  : "transparent",
-              }}
+              className="h-[2px] w-3 rounded-sm"
+              style={{ background: hasEvents ? "rgba(245,245,244,0.45)" : "transparent" }}
             />
           </button>
         );

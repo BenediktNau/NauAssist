@@ -40,6 +40,7 @@ import { ImapSection } from "@/components/settings/ImapSection";
 import { PersonaSection } from "@/components/settings/PersonaSection";
 import { PushSection } from "@/components/settings/PushSection";
 import { PushoverSection } from "@/components/settings/PushoverSection";
+import { CategoriesSection } from "@/components/settings/CategoriesSection";
 import { WhatsAppSection } from "@/components/settings/WhatsAppSection";
 import { MailcowForm } from "@/components/settings/MailcowForm";
 import { SetupError, setCalendarProvider } from "@/api/setup";
@@ -375,7 +376,10 @@ export function SettingsPage({ onNavigate }: SettingsPageProps) {
         );
       case "calendar":
         return calendar ? (
-          <CalendarSection calendar={calendar} setCalendar={setCalendar} />
+          <>
+            <CalendarSection calendar={calendar} setCalendar={setCalendar} />
+            {calendar.isConnected && <CategoriesSection />}
+          </>
         ) : (
           <SettingsLoading />
         );
@@ -1105,8 +1109,8 @@ export function CalendarSection({
               }
             >
               {calendar.provider === "caldav" && calendar.isConnected
-                ? `● VERBUNDEN — ${calendar.calDavUsername ?? ""}`
-                : "○ NICHT VERBUNDEN"}
+                ? `VERBUNDEN — ${calendar.calDavUsername ?? ""}`
+                : "NICHT VERBUNDEN"}
             </span>
           </Row>
           <div className="py-4">
@@ -1173,7 +1177,7 @@ export function CalendarSection({
                   background: calendar.isConnected ? "rgba(250,204,21,0.08)" : "transparent",
                 }}
               >
-                {calendar.isConnected ? "● VERBUNDEN" : "○ NICHT VERBUNDEN"}
+                {calendar.isConnected ? "VERBUNDEN" : "NICHT VERBUNDEN"}
               </span>
               {calendar.isConnected ? (
                 <SecondaryButton onClick={disconnect}>TRENNEN</SecondaryButton>

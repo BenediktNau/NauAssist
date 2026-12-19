@@ -1,7 +1,7 @@
 import { useCallback } from "react";
 import { endOfDay, format, parseISO, startOfDay } from "date-fns";
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
-import { getCalendarRange, NotConnectedError } from "@/api/calendar";
+import { getCalendarRange, getCategories, NotConnectedError } from "@/api/calendar";
 import { getCalendarSettings } from "@/api/calendar-settings";
 import { getSetupStatus } from "@/api/setup";
 import type { SuggestionStatus } from "@/api/suggestions";
@@ -14,6 +14,7 @@ export const queryKeys = {
     ["calendar-range", fromIso, toIso] as const,
   calendarTodayPrefix: ["calendar-today"] as const,
   calendarToday: (day: string) => ["calendar-today", day] as const,
+  calendarCategories: ["calendar-categories"] as const,
   suggestionsPrefix: ["suggestions"] as const,
   suggestions: (filter: SuggestionStatus | "all") => ["suggestions", filter] as const,
   llmSettings: ["llm-settings"] as const,
@@ -82,4 +83,14 @@ export function useInvalidateCalendar() {
     void queryClient.invalidateQueries({ queryKey: queryKeys.calendarRangePrefix });
     void queryClient.invalidateQueries({ queryKey: queryKeys.calendarTodayPrefix });
   }, [queryClient]);
+}
+
+/** Kategorienliste des Nutzers (Farben im Kalender). */
+export function useCategoriesQuery() {
+  return useQuery({
+    queryKey: queryKeys.calendarCategories,
+    queryFn: getCategories,
+    staleTime: 5 * 60_000,
+    retry: retryUnlessNotConnected,
+  });
 }

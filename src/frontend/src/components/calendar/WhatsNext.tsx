@@ -5,6 +5,7 @@ import { NotConnectedError } from "@/api/calendar";
 import { useTodayEventsQuery } from "@/hooks/queries";
 import { parseEvents, type ParsedEvent } from "./utils";
 import type { PopoverState } from "./EventPopover";
+import { AgendaRow } from "./AgendaRow";
 
 interface WhatsNextProps {
   onHoverEvent: (state: PopoverState | null) => void;
@@ -29,17 +30,13 @@ export function WhatsNext({ onHoverEvent, onClickEvent }: WhatsNextProps) {
       .sort((a, b) => a.startDate.getTime() - b.startDate.getTime());
   }, [raw]);
 
-  const dateLabel = format(new Date(), "EEEE · d. MMMM", { locale: de }).toUpperCase();
+  const dateLabel = format(new Date(), "EEEE, d. MMMM", { locale: de });
 
   return (
     <div className="rounded-2xl border border-nau-line bg-nau-bg-alt p-4">
       <div className="mb-3 flex items-center justify-between">
-        <span className="font-mono text-[11px] tracking-mono text-nau-accent">
-          // HEUTE
-        </span>
-        <span className="font-mono text-[9px] tracking-mono text-nau-fg-dim">
-          {dateLabel}
-        </span>
+        <span className="font-sans text-[15px] font-semibold text-nau-fg">Heute</span>
+        <span className="font-sans text-[12px] text-nau-fg-dim">{dateLabel}</span>
       </div>
 
       {query.isPending ? (
@@ -51,9 +48,7 @@ export function WhatsNext({ onHoverEvent, onClickEvent }: WhatsNextProps) {
           // {errorMessage}
         </div>
       ) : items.length === 0 ? (
-        <div className="font-mono text-[10px] tracking-mono text-nau-fg-dim">
-          // NICHTS MEHR HEUTE
-        </div>
+        <div className="font-sans text-sm text-nau-fg-dim">Heute steht nichts mehr an.</div>
       ) : (
         <ul className="flex flex-col gap-1.5">
           {items.map((e) => (
@@ -78,49 +73,5 @@ interface WhatsNextItemProps {
 }
 
 function WhatsNextItem({ event, onHoverEvent, onClickEvent }: WhatsNextItemProps) {
-  const timeLabel = event.isAllDay
-    ? "GANZTAG"
-    : `${format(event.startDate, "HH:mm")}–${format(event.endDate, "HH:mm")}`;
-
-  return (
-    <button
-      type="button"
-      onMouseEnter={(ev) =>
-        onHoverEvent({
-          event,
-          anchor: ev.currentTarget.getBoundingClientRect(),
-          pinned: false,
-        })
-      }
-      onMouseLeave={() => onHoverEvent(null)}
-      onClick={(ev) =>
-        onClickEvent({
-          event,
-          anchor: ev.currentTarget.getBoundingClientRect(),
-          pinned: true,
-        })
-      }
-      className="grid w-full cursor-pointer grid-cols-[96px_1fr] items-baseline gap-3 rounded-none border-l-2 bg-transparent px-2 py-1.5 text-left transition-colors hover:bg-white/[0.03]"
-      style={{
-        borderLeftColor: event.isAllDay ? "#60a5fa" : "#f5f5f4",
-      }}
-    >
-      <span className="font-mono text-[10px] tracking-mono text-nau-fg-dim">
-        {timeLabel}
-      </span>
-      <div className="min-w-0">
-        <div className="truncate font-sans text-[13px] text-nau-fg">
-          {event.isSeriesInstance && (
-            <span className="mr-1 text-nau-fg-dim" aria-label="Serie">↻</span>
-          )}
-          {event.title}
-        </div>
-        {event.location && (
-          <div className="truncate font-sans text-[11px] text-nau-fg-dim">
-            @ {event.location}
-          </div>
-        )}
-      </div>
-    </button>
-  );
+  return <AgendaRow event={event} now={new Date()} onHoverEvent={onHoverEvent} onClickEvent={onClickEvent} />;
 }

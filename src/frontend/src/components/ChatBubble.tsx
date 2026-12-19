@@ -71,7 +71,6 @@ export function ChatBubble({ bubble, onPickSlot, pickDisabled }: ChatBubbleProps
   return (
     <div className="mb-6 max-w-[88%]">
       <div className="mb-2 flex items-center gap-2">
-        <span className="h-[7px] w-[7px] rounded-full bg-nau-accent" />
         <span className="font-mono text-[11px] tracking-mono text-nau-accent">
           NAU · {stamp}
         </span>
