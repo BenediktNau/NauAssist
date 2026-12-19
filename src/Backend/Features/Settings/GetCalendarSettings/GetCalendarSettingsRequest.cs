@@ -11,4 +11,7 @@ public sealed record GetCalendarSettingsResult(
     int DefaultDurationMinutes,
     int SearchHorizonDays,
     bool HasGoogleCredentials,
-    bool IsConnected);
+    bool IsConnected,
+    string Provider,
+    string? CalDavUrl,
+    string? CalDavUsername);

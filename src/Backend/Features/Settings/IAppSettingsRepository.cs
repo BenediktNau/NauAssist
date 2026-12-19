@@ -18,6 +18,16 @@ public interface IAppSettingsRepository
     Task<CalendarUserSettings> GetCalendarAsync(CancellationToken ct);
     Task SetCalendarAsync(CalendarUserSettings settings, CancellationToken ct);
 
+    /// <summary>Kalender-Anbieter des Nutzers (Standard: Google).</summary>
+    Task<CalendarProviderKind> GetCalendarProviderAsync(CancellationToken ct);
+    Task SetCalendarProviderAsync(CalendarProviderKind kind, CancellationToken ct);
+
+    /// <summary>CalDAV-Zugang des Nutzers; null, wenn keine URL gespeichert ist.</summary>
+    Task<CalDavSettings?> GetCalDavAsync(CancellationToken ct);
+
+    /// <summary>Speichert den CalDAV-Zugang (Passwort verschlüsselt) und stellt den Anbieter auf CalDAV.</summary>
+    Task SetCalDavAsync(CalDavSettings settings, CancellationToken ct);
+
     /// <summary>Null, wenn ClientId leer ist; sonst gefülltes Record.</summary>
     Task<GoogleCredentials?> GetGoogleCredentialsAsync(CancellationToken ct);
 

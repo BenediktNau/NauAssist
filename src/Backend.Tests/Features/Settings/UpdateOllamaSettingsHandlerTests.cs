@@ -204,6 +204,10 @@ public sealed class UpdateOllamaSettingsHandlerTests
         public Task<LlmSettings> GetLlmAsync(CancellationToken ct) =>
             Task.FromResult(new LlmSettings("gemma4:26b"));
         public Task SetLlmAsync(LlmSettings s, CancellationToken ct) => Task.CompletedTask;
+        public Task<CalendarProviderKind> GetCalendarProviderAsync(CancellationToken ct) => Task.FromResult(CalendarProviderKind.Google);
+        public Task SetCalendarProviderAsync(CalendarProviderKind kind, CancellationToken ct) => Task.CompletedTask;
+        public Task<CalDavSettings?> GetCalDavAsync(CancellationToken ct) => Task.FromResult<CalDavSettings?>(null);
+        public Task SetCalDavAsync(CalDavSettings settings, CancellationToken ct) => Task.CompletedTask;
         public Task<CalendarUserSettings> GetCalendarAsync(CancellationToken ct) =>
             Task.FromResult(new CalendarUserSettings("primary", new(9, 0), new(18, 0), 60, 14));
         public Task SetCalendarAsync(CalendarUserSettings s, CancellationToken ct) =>

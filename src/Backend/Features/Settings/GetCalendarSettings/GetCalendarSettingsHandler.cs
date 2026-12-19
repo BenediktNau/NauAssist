@@ -28,8 +28,11 @@ public sealed class GetCalendarSettingsHandler
         var cal = await _settings.GetCalendarAsync(ct);
         var creds = await _settings.GetGoogleCredentialsAsync(ct);
 
-        var token = await _dataStore.GetAsync<TokenResponse>(_user.UserId);
-        var isConnected = token is not null;
+        var provider = await _settings.GetCalendarProviderAsync(ct);
+        var calDav = await _settings.GetCalDavAsync(ct);
+        var isConnected = provider == CalendarProviderKind.CalDav
+            ? calDav is not null
+            : await _dataStore.GetAsync<TokenResponse>(_user.UserId) is not null;
 
         return new GetCalendarSettingsResult(
             CalendarId: cal.CalendarId,
@@ -38,6 +41,9 @@ public sealed class GetCalendarSettingsHandler
             DefaultDurationMinutes: cal.DefaultDurationMinutes,
             SearchHorizonDays: cal.SearchHorizonDays,
             HasGoogleCredentials: creds is not null,
-            IsConnected: isConnected);
+            IsConnected: isConnected,
+            Provider: provider == CalendarProviderKind.CalDav ? "caldav" : "google",
+            CalDavUrl: calDav?.Url,
+            CalDavUsername: calDav?.Username);
     }
 }

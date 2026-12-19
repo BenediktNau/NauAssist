@@ -40,6 +40,8 @@ import { PersonaSection } from "@/components/settings/PersonaSection";
 import { PushSection } from "@/components/settings/PushSection";
 import { PushoverSection } from "@/components/settings/PushoverSection";
 import { WhatsAppSection } from "@/components/settings/WhatsAppSection";
+import { MailcowForm } from "@/components/settings/MailcowForm";
+import { SetupError, setCalendarProvider } from "@/api/setup";
 import { getCapabilities } from "@/api/capabilities";
 import { useAuth } from "@/lib/authContext";
 
@@ -286,14 +288,7 @@ function ModelCombobox({
 }
 
 type SectionKey =
-  | "llm"
-  | "calendar"
-  | "persona"
-  | "push"
-  | "pushover"
-  | "imap"
-  | "whatsapp"
-  | "konto";
+  "llm" | "calendar" | "persona" | "push" | "pushover" | "imap" | "whatsapp" | "konto";
 
 interface NavMeta {
   label: string;
@@ -741,7 +736,8 @@ function LlmSection({
 
       {!ollama.configured && (
         <div className="mb-2 rounded-xl border border-nau-accent/60 bg-white/[0.02] px-4 py-3 font-mono text-[11px] tracking-mono text-nau-accent">
-          // NOCH KEIN EIGENES MODELL — ANBIETER WÄHLEN, KEY EINTRAGEN, VERBINDUNG SPEICHERN, MODELL WÄHLEN.
+          // NOCH KEIN EIGENES MODELL — ANBIETER WÄHLEN, KEY EINTRAGEN, VERBINDUNG SPEICHERN, MODELL
+          WÄHLEN.
         </div>
       )}
 
@@ -771,18 +767,31 @@ function LlmSection({
       </Row>
 
       {isOllama && (
-        <Row label="Ollama-Host" hint="Z.B. http://mein-server:11434 oder hinter einem Reverse-Proxy.">
-          <TextInput value={hostDraft} onChange={setHostDraft} placeholder="http://mein-server:11434" />
+        <Row
+          label="Ollama-Host"
+          hint="Z.B. http://mein-server:11434 oder hinter einem Reverse-Proxy."
+        >
+          <TextInput
+            value={hostDraft}
+            onChange={setHostDraft}
+            placeholder="http://mein-server:11434"
+          />
         </Row>
       )}
 
       <Row
         label="API-Key"
-        hint={isOllama ? "Optional – nötig, wenn dein Server einen Key verlangt." : "Pflicht. Bleibt verschlüsselt gespeichert."}
+        hint={
+          isOllama
+            ? "Optional – nötig, wenn dein Server einen Key verlangt."
+            : "Pflicht. Bleibt verschlüsselt gespeichert."
+        }
       >
         {keyStored && !editingOllamaKey ? (
           <div className="flex flex-col gap-3 lg:flex-row lg:items-center">
-            <span className="font-mono text-[12px] tracking-mono text-nau-fg-dim">•••••• GESPEICHERT</span>
+            <span className="font-mono text-[12px] tracking-mono text-nau-fg-dim">
+              •••••• GESPEICHERT
+            </span>
             <SecondaryButton onClick={() => setEditingOllamaKey(true)}>ÄNDERN</SecondaryButton>
           </div>
         ) : (
@@ -840,7 +849,9 @@ function LlmSection({
           VERBINDUNG SPEICHERN ↵
         </PrimaryButton>
         {testResult && (
-          <span className="font-mono text-[10px] tracking-mono-wide text-nau-fg-dim">{testResult}</span>
+          <span className="font-mono text-[10px] tracking-mono-wide text-nau-fg-dim">
+            {testResult}
+          </span>
         )}
         {ollamaError && (
           <span className="font-mono text-[10px] tracking-mono-wide text-nau-danger">
@@ -931,6 +942,14 @@ function CalendarSection({
   setCalendar: (c: CalendarSettings) => void;
 }) {
   const { isAdmin } = useAuth();
+  const queryClient = useQueryClient();
+  const [view, setView] = useState<"google" | "caldav">(calendar.provider);
+  const [providerBusy, setProviderBusy] = useState(false);
+  const [providerError, setProviderError] = useState<string | null>(null);
+  const [showCustomDav, setShowCustomDav] = useState(false);
+  const [davUrl, setDavUrl] = useState(calendar.calDavUrl ?? "");
+  const [davUser, setDavUser] = useState(calendar.calDavUsername ?? "");
+  const [davPassword, setDavPassword] = useState("");
   const [calendarId, setCalendarId] = useState(calendar.calendarId);
   const [whStart, setWhStart] = useState(calendar.workingHoursStart);
   const [whEnd, setWhEnd] = useState(calendar.workingHoursEnd);
@@ -1011,131 +1030,275 @@ function CalendarSection({
     setCalendar(fresh);
   };
 
+  const refreshAfterProviderChange = async () => {
+    setCalendar(await getCalendarSettings());
+    await Promise.all([
+      queryClient.invalidateQueries({ queryKey: queryKeys.setupStatus }),
+      queryClient.invalidateQueries({ queryKey: queryKeys.calendarRangePrefix }),
+      queryClient.invalidateQueries({ queryKey: queryKeys.calendarTodayPrefix }),
+    ]);
+  };
+
+  const changeProvider = async (payload: Parameters<typeof setCalendarProvider>[0]) => {
+    setProviderBusy(true);
+    setProviderError(null);
+    try {
+      await setCalendarProvider(payload);
+      setDavPassword("");
+      await refreshAfterProviderChange();
+    } catch (e) {
+      setProviderError(e instanceof SetupError ? e.message : String((e as Error).message ?? e));
+    } finally {
+      setProviderBusy(false);
+    }
+  };
+
+  const selectView = (next: "google" | "caldav") => {
+    setView(next);
+    setProviderError(null);
+    // Zurück zu Google sofort; CalDAV gilt erst nach erfolgreicher Verbindung.
+    if (next === "google" && calendar.provider === "caldav")
+      void changeProvider({ provider: "google" });
+  };
+
+  const usesCalDav = view === "caldav";
+
   return (
     <div id="section-calendar">
       <SectionHead
         n={2}
         label="KALENDER"
-        title="Google-Kalender."
-        kicker="OAuth-Credentials + Verhalten von Nau gegenüber deinem Kalender."
+        title={usesCalDav ? "Mailcow-Kalender." : "Google-Kalender."}
+        kicker="Woher Nau deine Termine liest + wie es sich in deinem Kalender verhält."
       />
 
-      <Row label="Verbindungsstatus" hint="">
-        <div className="flex flex-col items-start gap-3 lg:flex-row lg:items-center">
-          <span
-            className="px-2.5 py-1 font-mono text-[10px] tracking-mono-wide"
-            style={{
-              color: calendar.isConnected ? "#facc15" : "#888885",
-              border: calendar.isConnected
-                ? "1px solid #facc15"
-                : "1px solid rgba(255,255,255,0.10)",
-              background: calendar.isConnected ? "rgba(250,204,21,0.08)" : "transparent",
-            }}
-          >
-            {calendar.isConnected ? "● VERBUNDEN" : "○ NICHT VERBUNDEN"}
-          </span>
-          {calendar.isConnected ? (
-            <SecondaryButton onClick={disconnect}>TRENNEN</SecondaryButton>
-          ) : (
-            <PrimaryButton onClick={startAuth} disabled={!calendar.hasGoogleCredentials}>
-              MIT GOOGLE VERBINDEN →
-            </PrimaryButton>
-          )}
+      <Row label="Anbieter" hint="Google per OAuth oder ein CalDAV-Kalender wie Mailcow/SOGo.">
+        <div className="grid grid-cols-2 gap-2 lg:max-w-[420px]">
+          {(
+            [
+              { key: "google", label: "GOOGLE", hint: "Google-Konto" },
+              { key: "caldav", label: "MAILCOW / CALDAV", hint: "Mail-Server-Konto" },
+            ] as const
+          ).map((p) => {
+            const active = p.key === view;
+            return (
+              <button
+                key={p.key}
+                type="button"
+                onClick={() => selectView(p.key)}
+                disabled={providerBusy}
+                aria-pressed={active}
+                className={
+                  "flex min-h-16 cursor-pointer flex-col items-start justify-center gap-1 rounded-xl border px-3 py-2.5 text-left transition-colors " +
+                  (active
+                    ? "border-nau-accent bg-nau-accent/10 text-nau-accent"
+                    : "border-nau-line bg-white/[0.02] text-nau-fg hover:border-nau-accent hover:text-nau-accent")
+                }
+              >
+                <span className="font-mono text-[11px] tracking-mono-wide">{p.label}</span>
+                <span className="font-sans text-[11px] text-nau-fg-dim">{p.hint}</span>
+              </button>
+            );
+          })}
         </div>
       </Row>
+      {providerError && (
+        <div className="border-b border-nau-line py-3 font-mono text-[10px] tracking-mono-wide text-nau-danger">
+          // FEHLER: {providerError}
+        </div>
+      )}
 
-      {authState && (
-        <div className="rounded-xl border border-nau-line bg-white/[0.015] px-4 py-4 my-4">
-          <div className="mb-3 font-mono text-[10px] tracking-mono-xwide text-nau-fg-dim">
-            // GOOGLE-AUTORISIERUNG
-          </div>
-          <ol className="m-0 mb-3 list-decimal pl-5 font-sans text-[13px] leading-relaxed text-nau-fg-dim">
-            <li>Öffne die URL in einem Browser und klicke „Erlauben".</li>
-            <li>
-              Nach „Erlauben" landet der Browser auf einer nicht-erreichbaren Seite (Absicht).
-            </li>
-            <li>
-              Kopiere aus der Adresszeile den Wert hinter <code>code=</code> bis zum nächsten{" "}
-              <code>&amp;</code>.
-            </li>
-          </ol>
-          <div className="mb-3 max-w-[600px] break-all rounded-xl border border-nau-line bg-nau-bg px-3 py-2 font-mono text-[11px] text-nau-fg">
-            {authState.url}
-          </div>
-          <div className="flex flex-col gap-3 lg:flex-row lg:items-center">
-            <input
-              type="text"
-              value={authCode}
-              onChange={(e) => setAuthCode(e.target.value)}
-              placeholder="code=..."
-              className="min-h-11 w-full rounded-xl border border-nau-line bg-white/[0.03] px-3.5 py-3 font-sans text-sm text-nau-fg lg:max-w-[360px] lg:flex-1"
-            />
-            <PrimaryButton onClick={completeAuth} disabled={authCode.trim().length === 0}>
-              CODE ÜBERMITTELN ↵
-            </PrimaryButton>
-            <SecondaryButton
-              onClick={() => {
-                setAuthState(null);
-                setAuthCode("");
-              }}
+      {usesCalDav && (
+        <>
+          <Row label="Verbindungsstatus" hint="">
+            <span
+              className={
+                "px-2.5 py-1 font-mono text-[10px] tracking-mono-wide " +
+                (calendar.provider === "caldav" && calendar.isConnected
+                  ? "rounded-md border border-nau-accent bg-nau-accent/10 text-nau-accent"
+                  : "rounded-md border border-nau-line text-nau-fg-dim")
+              }
             >
-              ABBRECHEN
-            </SecondaryButton>
+              {calendar.provider === "caldav" && calendar.isConnected
+                ? `● VERBUNDEN — ${calendar.calDavUsername ?? ""}`
+                : "○ NICHT VERBUNDEN"}
+            </span>
+          </Row>
+          <div className="py-4">
+            <MailcowForm
+              initialEmail={calendar.calDavUsername ?? ""}
+              onDone={() => void refreshAfterProviderChange()}
+            />
           </div>
-          {authError && (
-            <div className="mt-3 font-mono text-[10px] tracking-mono-wide text-nau-danger">
-              // FEHLER: {authError}
+          <div className="pb-4">
+            <button
+              type="button"
+              onClick={() => setShowCustomDav((v) => !v)}
+              className="cursor-pointer font-mono text-[10px] tracking-mono-wide text-nau-fg-dim hover:text-nau-accent"
+            >
+              {showCustomDav ? "▾" : "▸"} ANDERE CALDAV-ADRESSE
+            </button>
+          </div>
+          {showCustomDav && (
+            <>
+              <Row label="CalDAV-Adresse" hint="Adresse der Kalender-Sammlung (https).">
+                <TextInput
+                  value={davUrl}
+                  onChange={setDavUrl}
+                  placeholder="https://…/calendars/du/personal/"
+                />
+              </Row>
+              <Row label="Benutzername" hint="">
+                <TextInput value={davUser} onChange={setDavUser} />
+              </Row>
+              <Row label="Passwort" hint="Leer lassen, um das gespeicherte Passwort zu behalten.">
+                <TextInput type="password" value={davPassword} onChange={setDavPassword} />
+              </Row>
+              <div className="py-4">
+                <PrimaryButton
+                  onClick={() =>
+                    void changeProvider({
+                      provider: "caldav",
+                      url: davUrl.trim(),
+                      username: davUser.trim(),
+                      password: davPassword === "" ? null : davPassword,
+                    })
+                  }
+                  disabled={providerBusy || davUrl.trim() === "" || davUser.trim() === ""}
+                >
+                  {providerBusy ? "PRÜFE …" : "CALDAV SPEICHERN ↵"}
+                </PrimaryButton>
+              </div>
+            </>
+          )}
+        </>
+      )}
+
+      {!usesCalDav && (
+        <>
+          <Row label="Verbindungsstatus" hint="">
+            <div className="flex flex-col items-start gap-3 lg:flex-row lg:items-center">
+              <span
+                className="px-2.5 py-1 font-mono text-[10px] tracking-mono-wide"
+                style={{
+                  color: calendar.isConnected ? "#facc15" : "#888885",
+                  border: calendar.isConnected
+                    ? "1px solid #facc15"
+                    : "1px solid rgba(255,255,255,0.10)",
+                  background: calendar.isConnected ? "rgba(250,204,21,0.08)" : "transparent",
+                }}
+              >
+                {calendar.isConnected ? "● VERBUNDEN" : "○ NICHT VERBUNDEN"}
+              </span>
+              {calendar.isConnected ? (
+                <SecondaryButton onClick={disconnect}>TRENNEN</SecondaryButton>
+              ) : (
+                <PrimaryButton onClick={startAuth} disabled={!calendar.hasGoogleCredentials}>
+                  MIT GOOGLE VERBINDEN →
+                </PrimaryButton>
+              )}
+            </div>
+          </Row>
+
+          {authState && (
+            <div className="rounded-xl border border-nau-line bg-white/[0.015] px-4 py-4 my-4">
+              <div className="mb-3 font-mono text-[10px] tracking-mono-xwide text-nau-fg-dim">
+                // GOOGLE-AUTORISIERUNG
+              </div>
+              <ol className="m-0 mb-3 list-decimal pl-5 font-sans text-[13px] leading-relaxed text-nau-fg-dim">
+                <li>Öffne die URL in einem Browser und klicke „Erlauben".</li>
+                <li>
+                  Nach „Erlauben" landet der Browser auf einer nicht-erreichbaren Seite (Absicht).
+                </li>
+                <li>
+                  Kopiere aus der Adresszeile den Wert hinter <code>code=</code> bis zum nächsten{" "}
+                  <code>&amp;</code>.
+                </li>
+              </ol>
+              <div className="mb-3 max-w-[600px] break-all rounded-xl border border-nau-line bg-nau-bg px-3 py-2 font-mono text-[11px] text-nau-fg">
+                {authState.url}
+              </div>
+              <div className="flex flex-col gap-3 lg:flex-row lg:items-center">
+                <input
+                  type="text"
+                  value={authCode}
+                  onChange={(e) => setAuthCode(e.target.value)}
+                  placeholder="code=..."
+                  className="min-h-11 w-full rounded-xl border border-nau-line bg-white/[0.03] px-3.5 py-3 font-sans text-sm text-nau-fg lg:max-w-[360px] lg:flex-1"
+                />
+                <PrimaryButton onClick={completeAuth} disabled={authCode.trim().length === 0}>
+                  CODE ÜBERMITTELN ↵
+                </PrimaryButton>
+                <SecondaryButton
+                  onClick={() => {
+                    setAuthState(null);
+                    setAuthCode("");
+                  }}
+                >
+                  ABBRECHEN
+                </SecondaryButton>
+              </div>
+              {authError && (
+                <div className="mt-3 font-mono text-[10px] tracking-mono-wide text-nau-danger">
+                  // FEHLER: {authError}
+                </div>
+              )}
             </div>
           )}
-        </div>
+
+          {!calendar.hasGoogleCredentials && !authState && (
+            <div className="my-4 rounded-xl border border-nau-line bg-white/[0.015] px-4 py-3 font-mono text-[11px] tracking-mono text-nau-fg-dim">
+              // GOOGLE-CLIENT-ID / -SECRET FEHLEN — BITTE UNTEN EINTRAGEN UND SPEICHERN
+            </div>
+          )}
+
+          {!isAdmin && <AdminOnlyNotice />}
+          <Row
+            label="Google Client-ID"
+            hint="Aus Google Cloud Console → OAuth-Client (Desktop App)."
+          >
+            {calendar.hasGoogleCredentials && !editingCreds ? (
+              <div className="flex flex-col gap-3 lg:flex-row lg:items-center">
+                <span className="font-mono text-[12px] tracking-mono text-nau-fg-dim">
+                  GESPEICHERT
+                </span>
+                <SecondaryButton onClick={() => setEditingCreds(true)}>ÄNDERN</SecondaryButton>
+              </div>
+            ) : (
+              <TextInput
+                value={clientIdDraft}
+                onChange={(v) => {
+                  setClientIdDraft(v);
+                  setEditingCreds(true);
+                }}
+                placeholder="123-abc.apps.googleusercontent.com"
+              />
+            )}
+          </Row>
+
+          <Row label="Google Client-Secret" hint="Aus derselben OAuth-Client-Definition.">
+            {calendar.hasGoogleCredentials && !editingCreds ? (
+              <span className="font-mono text-[12px] tracking-mono text-nau-fg-dim">
+                •••••• GESPEICHERT
+              </span>
+            ) : (
+              <TextInput
+                type="password"
+                value={clientSecretDraft}
+                onChange={(v) => {
+                  setClientSecretDraft(v);
+                  setEditingCreds(true);
+                }}
+                placeholder="GOCSPX-..."
+              />
+            )}
+          </Row>
+
+          <Row label="Calendar-ID" hint='„primary" oder eine konkrete Kalender-Adresse.'>
+            <TextInput value={calendarId} onChange={setCalendarId} />
+          </Row>
+        </>
       )}
-
-      {!calendar.hasGoogleCredentials && !authState && (
-        <div className="my-4 rounded-xl border border-nau-line bg-white/[0.015] px-4 py-3 font-mono text-[11px] tracking-mono text-nau-fg-dim">
-          // GOOGLE-CLIENT-ID / -SECRET FEHLEN — BITTE UNTEN EINTRAGEN UND SPEICHERN
-        </div>
-      )}
-
-      {!isAdmin && <AdminOnlyNotice />}
-      <Row label="Google Client-ID" hint="Aus Google Cloud Console → OAuth-Client (Desktop App).">
-        {calendar.hasGoogleCredentials && !editingCreds ? (
-          <div className="flex flex-col gap-3 lg:flex-row lg:items-center">
-            <span className="font-mono text-[12px] tracking-mono text-nau-fg-dim">GESPEICHERT</span>
-            <SecondaryButton onClick={() => setEditingCreds(true)}>ÄNDERN</SecondaryButton>
-          </div>
-        ) : (
-          <TextInput
-            value={clientIdDraft}
-            onChange={(v) => {
-              setClientIdDraft(v);
-              setEditingCreds(true);
-            }}
-            placeholder="123-abc.apps.googleusercontent.com"
-          />
-        )}
-      </Row>
-
-      <Row label="Google Client-Secret" hint="Aus derselben OAuth-Client-Definition.">
-        {calendar.hasGoogleCredentials && !editingCreds ? (
-          <span className="font-mono text-[12px] tracking-mono text-nau-fg-dim">
-            •••••• GESPEICHERT
-          </span>
-        ) : (
-          <TextInput
-            type="password"
-            value={clientSecretDraft}
-            onChange={(v) => {
-              setClientSecretDraft(v);
-              setEditingCreds(true);
-            }}
-            placeholder="GOCSPX-..."
-          />
-        )}
-      </Row>
-
-      <Row label="Calendar-ID" hint='„primary" oder eine konkrete Kalender-Adresse.'>
-        <TextInput value={calendarId} onChange={setCalendarId} />
-      </Row>
 
       <Row label="Arbeitszeiten" hint="Außerhalb dieser Zeiten schlägt Nau nichts vor.">
         <div className="flex items-center gap-2 lg:gap-3">

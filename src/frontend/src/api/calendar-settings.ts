@@ -7,6 +7,9 @@ export interface CalendarSettings {
   searchHorizonDays: number;
   hasGoogleCredentials: boolean;
   isConnected: boolean;
+  provider: "google" | "caldav";
+  calDavUrl: string | null;
+  calDavUsername: string | null;
 }
 
 export interface UpdateCalendarSettingsPayload {

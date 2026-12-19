@@ -1,3 +1,4 @@
+using NauAssist.Backend.Features.Calendar.CalDav;
 using Mediator;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
@@ -87,7 +88,12 @@ builder.Services.AddSingleton<SqliteDataStore>();
 builder.Services.AddMemoryCache();
 builder.Services.AddSingleton<AuthSessionStore>();
 builder.Services.AddScoped<GoogleAuthService>();
-builder.Services.AddScoped<ICalendarProvider, GoogleCalendarProvider>();
+builder.Services.AddScoped<GoogleCalendarProvider>();
+builder.Services.AddScoped<CalDavCalendarProvider>();
+builder.Services.AddScoped<ICalendarProvider>(sp => new CalendarProviderResolver(
+    sp.GetRequiredService<IAppSettingsRepository>(),
+    () => sp.GetRequiredService<GoogleCalendarProvider>(),
+    () => sp.GetRequiredService<CalDavCalendarProvider>()));
 builder.Services.AddScoped(sp =>
 {
     var settings = sp.GetRequiredService<IAppSettingsRepository>();
@@ -144,6 +150,7 @@ builder.Services.AddScoped<SuggestionRepository>();
 builder.Services.AddScoped<SourceAccountRepository>();
 builder.Services.AddScoped<SourceCursorRepository>();
 builder.Services.AddScoped<ImapClient>();
+builder.Services.AddScoped<IImapProbe>(sp => sp.GetRequiredService<ImapClient>());
 builder.Services.AddScoped<ISourceObserver, ImapObserver>();
 builder.Services.AddScoped<ISourceSender, SmtpSender>();
 

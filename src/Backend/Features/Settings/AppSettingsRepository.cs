@@ -21,6 +21,10 @@ public sealed class AppSettingsRepository : IAppSettingsRepository
     private const string KeyWorkingEnd      = "calendar.working_hours_end";
     private const string KeyDefaultDuration = "calendar.default_duration_min";
     private const string KeySearchHorizon   = "calendar.search_horizon_days";
+    private const string KeyCalendarProvider   = "calendar.provider";
+    private const string KeyCalDavUrl          = "caldav.url";
+    private const string KeyCalDavUsername     = "caldav.username";
+    private const string KeyCalDavPassword     = "caldav.password";
     private const string KeyGoogleClientId     = "calendar.google.client_id";
     private const string KeyGoogleClientSecret = "calendar.google.client_secret";
     private const string KeyUserPersona        = "agent.user_persona";
@@ -236,6 +240,33 @@ public sealed class AppSettingsRepository : IAppSettingsRepository
             DefaultDurationMinutes: int.Parse(map.GetValueOrDefault(KeyDefaultDuration, "60")),
             SearchHorizonDays: int.Parse(map.GetValueOrDefault(KeySearchHorizon, "14")));
     }
+
+    // Kalender-Anbieter und CalDAV-Zugang gehören allein dem Nutzer (kein globaler Fallback).
+    public async Task<CalendarProviderKind> GetCalendarProviderAsync(CancellationToken ct)
+    {
+        var own = await ReadUserAsync(ct, KeyCalendarProvider);
+        return own.GetValueOrDefault(KeyCalendarProvider) == "caldav" ? CalendarProviderKind.CalDav : CalendarProviderKind.Google;
+    }
+
+    public Task SetCalendarProviderAsync(CalendarProviderKind kind, CancellationToken ct) =>
+        WriteUserAsync(ct, (KeyCalendarProvider, kind == CalendarProviderKind.CalDav ? "caldav" : "google"));
+
+    public async Task<CalDavSettings?> GetCalDavAsync(CancellationToken ct)
+    {
+        var own = await ReadUserAsync(ct, KeyCalDavUrl, KeyCalDavUsername, KeyCalDavPassword);
+        var url = own.GetValueOrDefault(KeyCalDavUrl);
+        if (string.IsNullOrWhiteSpace(url)) return null;
+        return new CalDavSettings(
+            url,
+            own.GetValueOrDefault(KeyCalDavUsername, ""),
+            _secrets.Unprotect(own.GetValueOrDefault(KeyCalDavPassword, "")));
+    }
+
+    public Task SetCalDavAsync(CalDavSettings settings, CancellationToken ct) => WriteUserAsync(ct,
+        (KeyCalDavUrl, settings.Url),
+        (KeyCalDavUsername, settings.Username),
+        (KeyCalDavPassword, _secrets.Protect(settings.Password)),
+        (KeyCalendarProvider, "caldav"));
 
     public async Task SetCalendarAsync(CalendarUserSettings settings, CancellationToken ct)
     {

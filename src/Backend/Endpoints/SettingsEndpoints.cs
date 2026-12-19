@@ -199,7 +199,8 @@ public static class SettingsEndpoints
             return Results.Ok(new CalendarSettingsDto(
                 r.CalendarId, r.WorkingHoursStart, r.WorkingHoursEnd,
                 r.DefaultDurationMinutes, r.SearchHorizonDays,
-                r.HasGoogleCredentials, r.IsConnected));
+                r.HasGoogleCredentials, r.IsConnected,
+                r.Provider, r.CalDavUrl, r.CalDavUsername));
         });
 
         app.MapPut("/api/settings/calendar", async (
@@ -344,7 +345,10 @@ public static class SettingsEndpoints
         int DefaultDurationMinutes,
         int SearchHorizonDays,
         bool HasGoogleCredentials,
-        bool IsConnected);
+        bool IsConnected,
+        string Provider,
+        string? CalDavUrl,
+        string? CalDavUsername);
 
     public sealed record UpdatePushoverPayload(string? Token, string? UserKey);
     private sealed record PushoverSettingsDto(bool HasToken, bool HasUserKey);
