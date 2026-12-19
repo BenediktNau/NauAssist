@@ -15,16 +15,20 @@ public sealed class ChatRun
     private readonly TaskCompletionSource _completion = NewSignal();
     private bool _completed;
 
-    internal ChatRun(string userId, DateTimeOffset startedAt, CancellationTokenSource cts)
+    internal ChatRun(string id, string userId, DateTimeOffset startedAt, CancellationTokenSource cts)
     {
+        Id = id;
         UserId = userId;
         StartedAt = startedAt;
         Cts = cts;
     }
 
+    /// <summary>Vom Client vergebene Lauf-ID (sonst eine GUID) — Wiederverbinden trifft nur diesen Lauf.</summary>
+    public string Id { get; }
     public string UserId { get; }
     public DateTimeOffset StartedAt { get; }
-    public DateTimeOffset? CompletedAt { get; private set; }
+    private DateTimeOffset? _completedAt;
+    public DateTimeOffset? CompletedAt { get { lock (_lock) return _completedAt; } }
     public bool IsCompleted { get { lock (_lock) return _completed; } }
 
     /// <summary>Abgeschlossen, sobald der Lauf vorbei ist (Ende, Fehler oder Abbruch).</summary>
@@ -45,7 +49,7 @@ public sealed class ChatRun
     {
         lock (_lock)
         {
-            CompletedAt = at;
+            _completedAt = at;
             _completed = true;
             SignalLocked();
         }

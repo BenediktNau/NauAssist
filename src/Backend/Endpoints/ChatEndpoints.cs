@@ -22,7 +22,6 @@ public static class ChatEndpoints
     {
         app.MapPost("/api/chat", async (
             SendMessagePayload payload,
-            IMediator mediator,
             IAppSettingsRepository settings,
             ChatRunRegistry runs,
             IUserContext user,
@@ -50,7 +49,14 @@ public static class ChatEndpoints
                 return;
             }
 
-            var run = runs.TryStart(user.UserId, payload.Message);
+            if (payload.RunId is { Length: > MaxRunIdChars })
+            {
+                ctx.Response.StatusCode = StatusCodes.Status400BadRequest;
+                await ctx.Response.WriteAsJsonAsync(new { error = "run_id_too_long" }, ct);
+                return;
+            }
+
+            var run = runs.TryStart(user.UserId, payload.Message, payload.RunId);
             if (run is null)
             {
                 ctx.Response.StatusCode = StatusCodes.Status409Conflict;
@@ -64,8 +70,11 @@ public static class ChatEndpoints
         // Wiederverbinden: laufenden oder gerade beendeten Lauf (erneut) streamen.
         // activeOnly: beim Öffnen der App nur einen noch laufenden Lauf zeigen — ein
         // beendeter steht schon im Verlauf und würde sonst doppelt erscheinen.
+        // runId: nach einem Abbruch nur genau den eigenen Lauf wieder aufnehmen — kam die
+        // Nachricht nie an, darf kein älterer Lauf an ihrer Stelle abgespielt werden.
         app.MapGet("/api/chat/stream", async (
             bool? activeOnly,
+            string? runId,
             ChatRunRegistry runs,
             IUserContext user,
             ChatStreamOptions streamOptions,
@@ -73,7 +82,9 @@ public static class ChatEndpoints
             CancellationToken ct) =>
         {
             var run = runs.Get(user.UserId);
-            if (run is null || (activeOnly == true && run.IsCompleted))
+            if (run is null
+                || (activeOnly == true && run.IsCompleted)
+                || (runId is not null && run.Id != runId))
             {
                 ctx.Response.StatusCode = StatusCodes.Status204NoContent;
                 return;
@@ -115,13 +126,16 @@ public static class ChatEndpoints
         using var subscription = CancellationTokenSource.CreateLinkedTokenSource(ct);
         var events = run.SubscribeAsync(subscription.Token).GetAsyncEnumerator(subscription.Token);
         Task<bool>? pending = null;
+        Task? beat = null;
         try
         {
             await ctx.Response.StartAsync(ct);
             while (true)
             {
                 pending ??= events.MoveNextAsync().AsTask();
-                var winner = await Task.WhenAny(pending, Task.Delay(heartbeat, subscription.Token));
+                // Eine Wartezeit je Ping-Takt (nicht eine pro Token): pingt höchstens alle Heartbeat.
+                beat ??= Task.Delay(heartbeat, subscription.Token);
+                var winner = await Task.WhenAny(pending, beat);
                 if (winner == pending)
                 {
                     var hasNext = await pending;
@@ -131,6 +145,7 @@ public static class ChatEndpoints
                 }
                 else
                 {
+                    beat = null;
                     ct.ThrowIfCancellationRequested();
                     await writer.WriteAsync(new SsePing(), ct);
                 }
@@ -164,7 +179,10 @@ public static class ChatEndpoints
         m.Incomplete,
         m.CreatedAt);
 
-    public sealed record SendMessagePayload(string Message);
+    /// <summary>RunId: vom Client vergeben, damit er nach einem Abbruch genau diesen Lauf wiederfindet.</summary>
+    public sealed record SendMessagePayload(string Message, string? RunId = null);
+
+    private const int MaxRunIdChars = 64;
 
     private sealed record ChatHistoryDto(
         IReadOnlyList<MessageDto> Messages,

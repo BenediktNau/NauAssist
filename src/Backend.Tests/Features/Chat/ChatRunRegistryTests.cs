@@ -156,6 +156,22 @@ public sealed class ChatRunRegistryTests : IDisposable
     }
 
     [Fact]
+    public async Task StopAsync_WaitsForActiveRunsToSave()
+    {
+        var gate = new TaskCompletionSource();
+        _fakeLlm.QueueResponse(new TextDeltaChunk("Teil"), new GateChunk(gate.Task), new TextDeltaChunk("nie"));
+
+        var run = Registry.TryStart(User, "Hi")!;
+        await run.WaitForEventsAsync(1).WaitAsync(Timeout);
+
+        App.Services.GetRequiredService<Microsoft.Extensions.Hosting.IHostApplicationLifetime>().StopApplication();
+        await Registry.StopAsync(CancellationToken.None).WaitAsync(Timeout);
+
+        run.Completion.IsCompleted.Should().BeTrue();
+        (await HistoryAsync()).Last().Content.Should().Be("Teil");
+    }
+
+    [Fact]
     public async Task Exception_EmitsInternal_AndFreesUser()
     {
         _fakeLlm.QueueResponse(new TextDeltaChunk("Teil"), new FailChunk(new InvalidOperationException("geheim")));

@@ -59,6 +59,7 @@ builder.Services.AddSingleton<ProactiveEventBroker>();
 // Chat-Läufe: losgelöst vom Request, damit ein Verbindungsabbruch den Agenten nicht stoppt.
 builder.Services.AddSingleton(new ChatRunClock(() => DateTimeOffset.UtcNow));
 builder.Services.AddSingleton<ChatRunRegistry>();
+builder.Services.AddHostedService(sp => sp.GetRequiredService<ChatRunRegistry>());
 builder.Services.AddSingleton(new ChatStreamOptions());
 
 // User-Kontext: scoped, beide Interfaces auf derselben Instanz. Default = Single-User;

@@ -145,6 +145,25 @@ public sealed class ChatEndpointTests : IDisposable
     }
 
     [Fact]
+    public async Task GetStream_WithRunId_OnlyMatchesThatRun()
+    {
+        _fakeLlm.QueueResponse(new TextDeltaChunk("x"));
+
+        using var client = Build().CreateClient();
+        using (var post = await client.PostAsJsonAsync("/api/chat", new { message = "Hi", runId = "run-a" }))
+        {
+            await post.Content.ReadAsStringAsync();
+        }
+
+        // Nachricht B kam nie an: Wiederverbinden mit B darf nicht Lauf A abspielen.
+        using var other = await client.GetAsync("/api/chat/stream?runId=run-b");
+        other.StatusCode.Should().Be(System.Net.HttpStatusCode.NoContent);
+
+        using var same = await client.GetAsync("/api/chat/stream?runId=run-a");
+        same.StatusCode.Should().Be(System.Net.HttpStatusCode.OK);
+    }
+
+    [Fact]
     public async Task PostChat_WhileActive_Returns409RunActive()
     {
         var gate = new TaskCompletionSource();

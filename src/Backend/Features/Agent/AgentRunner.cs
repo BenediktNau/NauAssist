@@ -101,6 +101,7 @@ public sealed class AgentRunner
 
             foreach (var call in pendingToolCalls)
             {
+                ct.ThrowIfCancellationRequested();
                 if (call.Name == PresentProposalsTool.ToolName)
                 {
                     var slots = ParseSlotsFromPresentProposalsArgs(call.Arguments);
@@ -138,8 +139,9 @@ public sealed class AgentRunner
                     result = await tool.ExecuteAsync(call.Arguments, ct);
                     ok = true;
                 }
-                catch (Exception ex)
+                catch (Exception ex) when (!(ex is OperationCanceledException && ct.IsCancellationRequested))
                 {
+                    // Abbruch (Stopp, Neustart) läuft durch: keine weiteren Werkzeuge mehr ausführen.
                     _logger.LogWarning(ex, "Tool {Name} hat geworfen.", call.Name);
                     var errObj = new { error = ex.GetType().Name, message = ex.Message };
                     result = JsonSerializer.SerializeToElement(errObj);
