@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   addDays,
   differenceInCalendarDays,
@@ -11,6 +11,7 @@ import {
 import { de } from "date-fns/locale";
 import {
   computeGridRange,
+  eventsForDay,
   formatTime,
   layoutDay,
   timedEventsForDay,
@@ -21,6 +22,7 @@ import {
 import { useEventColor } from "./eventColors";
 import { useCreateDrag } from "./useCreateDrag";
 import { EventLabel } from "./EventLabel";
+import { EventDots } from "./EventDots";
 import type { PopoverState } from "./EventPopover";
 import type { SlotInfo } from "@/api/types";
 
@@ -44,6 +46,11 @@ interface WeekViewProps {
   onCreateAt?: (start: Date, end: Date) => void;
   /** Verfügbare Höhe in px: Stundenhöhe so wählen, dass das Raster sie ausfüllt. */
   fitHeight?: number;
+  /**
+   * Handy: nur so viele Tagesspalten gleichzeitig zeigen (breit genug zum Lesen);
+   * der Rest der Woche ist seitlich wischbar, eine Wochenleiste gibt den Überblick.
+   */
+  visibleDays?: number;
 }
 
 const DEFAULT_ROW_HEIGHT = 44;
@@ -64,6 +71,7 @@ export function WeekView({
   onPickProposal,
   onCreateAt,
   fitHeight,
+  visibleDays,
 }: WeekViewProps) {
   const eventColor = useEventColor();
   const days = useMemo(
@@ -135,15 +143,115 @@ export function WeekView({
   const todayInWeek = days.some((d) => isToday(d));
   const nowY = useNowY(todayInWeek, minuteToY, range);
 
+  // Handy: seitlich wischbares Raster mit `visibleDays` sichtbaren Spalten.
+  const paged = visibleDays !== undefined && visibleDays < 7;
+  const scrollerRef = useRef<HTMLDivElement | null>(null);
+  const [firstVisible, setFirstVisible] = useState(0);
+  const maxFirst = paged ? 7 - visibleDays : 0;
+  const columnWidth = (el: HTMLElement) =>
+    (el.clientWidth - HOUR_LABEL_WIDTH) / (visibleDays ?? 7);
+
+  // Beim Wochenwechsel: heute nach vorn holen, sonst am Montag beginnen.
+  const weekStartMs = weekStart.getTime();
+  useLayoutEffect(() => {
+    const el = scrollerRef.current;
+    if (!el || !paged) return;
+    const todayIdx = Array.from({ length: 7 }, (_, i) => addDays(new Date(weekStartMs), i)).findIndex(
+      (d) => isToday(d),
+    );
+    const idx = Math.min(Math.max(todayIdx, 0), maxFirst);
+    el.scrollLeft = idx * columnWidth(el);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [weekStartMs, paged, maxFirst]);
+
+  const handleScroll = paged
+    ? (ev: React.UIEvent<HTMLDivElement>) => {
+        const el = ev.currentTarget;
+        const idx = Math.min(maxFirst, Math.max(0, Math.round(el.scrollLeft / columnWidth(el))));
+        setFirstVisible((prev) => (prev === idx ? prev : idx));
+      }
+    : undefined;
+
+  const scrollToDay = (i: number) => {
+    const el = scrollerRef.current;
+    if (!el) return;
+    // Getippten Tag möglichst in die Mitte der sichtbaren Spalten holen.
+    const idx = Math.min(maxFirst, Math.max(0, i - Math.floor((visibleDays ?? 7) / 2)));
+    el.scrollTo({ left: idx * columnWidth(el), behavior: "smooth" });
+  };
+
   return (
-    <div className="rounded-2xl border border-nau-line bg-nau-bg-alt">
+    <div className={`rounded-2xl border border-nau-line bg-nau-bg-alt ${paged ? "overflow-hidden" : ""}`}>
+      {paged && (
+        <div className="grid grid-cols-7 gap-0.5 border-b border-nau-line px-1 py-1">
+          {days.map((d, i) => {
+            const today = isToday(d);
+            const visible = i >= firstVisible && i < firstVisible + visibleDays;
+            const dayEvents = eventsForDay(events, d);
+            return (
+              <button
+                key={d.toISOString()}
+                type="button"
+                onClick={() => scrollToDay(i)}
+                aria-label={`${format(d, "EEEE, d. MMMM", { locale: de })}, ${
+                  dayEvents.length === 1 ? "1 Termin" : `${dayEvents.length} Termine`
+                }`}
+                className="flex cursor-pointer flex-col items-center gap-0.5 rounded-lg border-none pb-1.5 pt-1 transition-colors"
+                style={{ background: visible ? "rgba(255,255,255,0.07)" : "transparent" }}
+              >
+                <span
+                  className="font-sans text-[11px]"
+                  style={{ color: today ? "#facc15" : "#888885" }}
+                >
+                  {format(d, "EEEEEE", { locale: de })}
+                </span>
+                <span
+                  className="flex h-6 w-6 items-center justify-center rounded-full font-sans text-[13px] tabular-nums"
+                  style={{
+                    background: today ? "#facc15" : "transparent",
+                    color: today ? "#0a0a0a" : "#f5f5f4",
+                    fontWeight: today ? 600 : 400,
+                  }}
+                >
+                  {format(d, "d")}
+                </span>
+                <EventDots events={dayEvents} />
+              </button>
+            );
+          })}
+        </div>
+      )}
+      <div
+        ref={scrollerRef}
+        onScroll={handleScroll}
+        className={paged ? "nau-no-scrollbar snap-x snap-mandatory overflow-x-auto overscroll-x-contain" : ""}
+        style={paged ? { scrollPaddingLeft: HOUR_LABEL_WIDTH } : undefined}
+      >
+      <div
+        style={
+          paged
+            ? { width: `calc(${HOUR_LABEL_WIDTH}px + (100% - ${HOUR_LABEL_WIDTH}px) * ${7 / visibleDays})` }
+            : undefined
+        }
+      >
       <div
         className="grid border-b border-nau-line"
         style={{ gridTemplateColumns: `${HOUR_LABEL_WIDTH}px repeat(7, minmax(0, 1fr))` }}
       >
-        <span />
+        <span className="sticky left-0 z-30 bg-nau-bg-alt" />
         {days.map((d) => {
           const today = isToday(d);
+          if (paged) {
+            return (
+              <div
+                key={d.toISOString()}
+                className="snap-start border-l border-nau-line py-1.5 text-center font-sans text-[12px]"
+                style={{ color: today ? "#facc15" : "#c9c9c6", fontWeight: today ? 600 : 400 }}
+              >
+                {format(d, "EEEEEE d.M.", { locale: de })}
+              </div>
+            );
+          }
           return (
             <div
               key={d.toISOString()}
@@ -181,7 +289,7 @@ export function WeekView({
           }}
         >
           <div
-            className="self-start px-2 pt-0.5 font-mono text-[9px] tracking-mono text-nau-fg-dim"
+            className="sticky left-0 z-30 self-stretch bg-nau-bg-alt px-2 pt-0.5 font-mono text-[9px] tracking-mono text-nau-fg-dim"
             style={{
               gridColumn: "1 / 2",
               gridRow: `1 / span ${allDayLayout.lanes}`,
@@ -236,7 +344,7 @@ export function WeekView({
         </div>
       )}
 
-      <div className="relative overflow-x-auto">
+      <div className="relative">
         <div
           className="relative grid"
           style={{
@@ -244,7 +352,7 @@ export function WeekView({
             height: gridHeight,
           }}
         >
-          <div className="relative">
+          <div className="sticky left-0 z-30 bg-nau-bg-alt">
             {hours.map((h, i) => (
               <div
                 key={h}
@@ -282,6 +390,8 @@ export function WeekView({
             </div>
           )}
         </div>
+      </div>
+      </div>
       </div>
     </div>
   );

@@ -1,7 +1,8 @@
 import { useMemo } from "react";
 import { addDays, format, isSameDay, isToday } from "date-fns";
 import { de } from "date-fns/locale";
-import { allDayEventsForDay, timedEventsForDay, type ParsedEvent } from "./utils";
+import { eventsForDay, type ParsedEvent } from "./utils";
+import { EventDots } from "./EventDots";
 
 interface DayStripProps {
   /** Montag der angezeigten Woche. */
@@ -28,9 +29,7 @@ export function DayStrip({ weekStart, selected, events, onSelect }: DayStripProp
       {days.map((d) => {
         const isSelected = isSameDay(d, selected);
         const today = isToday(d);
-        const hasEvents =
-          timedEventsForDay(events, d).length > 0 ||
-          allDayEventsForDay(events, d).length > 0;
+        const dayEvents = eventsForDay(events, d);
 
         return (
           <button
@@ -56,11 +55,8 @@ export function DayStrip({ weekStart, selected, events, onSelect }: DayStripProp
             >
               {format(d, "d")}
             </span>
-            {/* Strich statt Punkt: zeigt dezent, dass an dem Tag etwas ansteht. */}
-            <span
-              className="h-[2px] w-3 rounded-sm"
-              style={{ background: hasEvents ? "rgba(245,245,244,0.45)" : "transparent" }}
-            />
+            {/* Farbige Punkte: zeigen, ob und womit der Tag belegt ist. */}
+            <EventDots events={dayEvents} />
           </button>
         );
       })}

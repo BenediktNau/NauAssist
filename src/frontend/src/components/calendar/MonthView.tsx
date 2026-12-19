@@ -5,6 +5,7 @@ import {
   endOfMonth,
   endOfWeek,
   format,
+  isSameDay,
   isSameMonth,
   isToday,
   startOfMonth,
@@ -18,6 +19,9 @@ import {
   type ParsedEvent,
   type TimedEvent,
 } from "./utils";
+import { eventsForDay } from "./utils";
+import { EventDots } from "./EventDots";
+import { AgendaRow } from "./AgendaRow";
 import type { PopoverState } from "./EventPopover";
 
 interface MonthViewProps {
@@ -27,6 +31,14 @@ interface MonthViewProps {
   minCellHeight?: number;
   onHoverEvent: (state: PopoverState | null) => void;
   onClickEvent: (state: PopoverState) => void;
+  /**
+   * Handy: kompaktes Raster mit farbigen Punkten; die Termine des gewählten
+   * Tages stehen lesbar als Liste darunter.
+   */
+  mobile?: boolean;
+  /** Gewählter Tag (nur `mobile`). */
+  selectedDay?: Date;
+  onSelectDay?: (day: Date) => void;
 }
 
 const MAX_CHIPS = 3;
@@ -38,6 +50,9 @@ export function MonthView({
   minCellHeight = 110,
   onHoverEvent,
   onClickEvent,
+  mobile = false,
+  selectedDay,
+  onSelectDay,
 }: MonthViewProps) {
   const cells = useMemo(() => {
     const first = startOfWeek(startOfMonth(monthAnchor), { weekStartsOn: 1 });
@@ -51,6 +66,19 @@ export function MonthView({
       format(addDays(base, i), "EEE", { locale: de }).toUpperCase(),
     );
   }, []);
+
+  if (mobile) {
+    return (
+      <MobileMonth
+        monthAnchor={monthAnchor}
+        cells={cells}
+        events={events}
+        selectedDay={selectedDay ?? monthAnchor}
+        onSelectDay={onSelectDay}
+        onClickEvent={onClickEvent}
+      />
+    );
+  }
 
   return (
     <div className="rounded-2xl border border-nau-line bg-nau-bg-alt">
@@ -116,6 +144,108 @@ export function MonthView({
           );
         })}
       </div>
+    </div>
+  );
+}
+
+interface MobileMonthProps {
+  monthAnchor: Date;
+  cells: Date[];
+  events: ParsedEvent[];
+  selectedDay: Date;
+  onSelectDay?: (day: Date) => void;
+  onClickEvent: (state: PopoverState) => void;
+}
+
+const WEEKDAYS_SHORT = ["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"];
+
+function MobileMonth({
+  monthAnchor,
+  cells,
+  events,
+  selectedDay,
+  onSelectDay,
+  onClickEvent,
+}: MobileMonthProps) {
+  const selectedEvents = eventsForDay(events, selectedDay);
+  const now = new Date();
+
+  return (
+    <div className="flex flex-col gap-4">
+      <div className="rounded-2xl border border-nau-line bg-nau-bg-alt px-1.5 pb-1.5 pt-2">
+        <div className="grid grid-cols-7">
+          {WEEKDAYS_SHORT.map((d) => (
+            <div key={d} className="pb-1 text-center font-sans text-[11px] text-nau-fg-dim">
+              {d}
+            </div>
+          ))}
+        </div>
+        <div className="grid grid-cols-7 gap-y-0.5">
+          {cells.map((day) => {
+            const inMonth = isSameMonth(day, monthAnchor);
+            const today = isToday(day);
+            const selected = isSameDay(day, selectedDay);
+            const dayEvents = eventsForDay(events, day);
+            return (
+              <button
+                key={day.toISOString()}
+                type="button"
+                onClick={() => onSelectDay?.(day)}
+                aria-pressed={selected}
+                aria-label={`${format(day, "EEEE, d. MMMM", { locale: de })}, ${
+                  dayEvents.length === 0
+                    ? "keine Termine"
+                    : dayEvents.length === 1
+                      ? "1 Termin"
+                      : `${dayEvents.length} Termine`
+                }`}
+                className="flex cursor-pointer flex-col items-center gap-1 rounded-xl border-none bg-transparent pb-1.5 pt-1"
+                style={{
+                  background: selected ? "rgba(255,255,255,0.07)" : "transparent",
+                  opacity: inMonth ? 1 : 0.4,
+                }}
+              >
+                <span
+                  className="flex h-7 w-7 items-center justify-center rounded-full font-sans text-[14px] tabular-nums"
+                  style={{
+                    background: selected ? "#facc15" : "transparent",
+                    color: selected ? "#0a0a0a" : today ? "#facc15" : "#f5f5f4",
+                    fontWeight: selected || today ? 600 : 400,
+                    boxShadow: today && !selected ? "inset 0 0 0 1.5px #facc15" : "none",
+                  }}
+                >
+                  {format(day, "d")}
+                </span>
+                <EventDots events={dayEvents} />
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      <section>
+        <h3 className="mb-2 flex items-baseline gap-2 font-sans">
+          <span className="text-[15px] font-semibold text-nau-fg">
+            {format(selectedDay, "EEEE, d. MMMM", { locale: de })}
+          </span>
+          {selectedEvents.length > 0 && (
+            <span className="text-[13px] text-nau-fg-dim">
+              {selectedEvents.length === 1 ? "1 Termin" : `${selectedEvents.length} Termine`}
+            </span>
+          )}
+        </h3>
+        {selectedEvents.length === 0 ? (
+          <p className="font-sans text-sm text-nau-fg-dim">Keine Termine an diesem Tag.</p>
+        ) : (
+          <ul className="flex list-none flex-col gap-1.5 p-0">
+            {selectedEvents.map((e) => (
+              <li key={e.id}>
+                <AgendaRow event={e} now={now} onClickEvent={onClickEvent} />
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
     </div>
   );
 }

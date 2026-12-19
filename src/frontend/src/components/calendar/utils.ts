@@ -47,6 +47,14 @@ export function allDayEventsForDay(events: ParsedEvent[], day: Date): AllDayEven
   );
 }
 
+/** Alle Termine eines Tages: Ganztägige zuerst, dann nach Beginn sortiert. */
+export function eventsForDay(events: ParsedEvent[], day: Date): ParsedEvent[] {
+  const timed = timedEventsForDay(events, day).sort(
+    (a, b) => a.startDate.getTime() - b.startDate.getTime(),
+  );
+  return [...allDayEventsForDay(events, day), ...timed];
+}
+
 export interface PositionedEvent {
   event: TimedEvent;
   /** 0..1 — fraction of day-column */
