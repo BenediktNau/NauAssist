@@ -140,6 +140,22 @@ public sealed class ChatRunRegistryTests : IDisposable
     }
 
     [Fact]
+    public async Task Shutdown_EmitsRestart_AndPersistsPartial()
+    {
+        var gate = new TaskCompletionSource();
+        _fakeLlm.QueueResponse(new TextDeltaChunk("Teil"), new GateChunk(gate.Task), new TextDeltaChunk("nie"));
+
+        var run = Registry.TryStart(User, "Hi")!;
+        await run.WaitForEventsAsync(1).WaitAsync(Timeout);
+
+        App.Services.GetRequiredService<Microsoft.Extensions.Hosting.IHostApplicationLifetime>().StopApplication();
+        var events = await ReadAll(run).WaitAsync(Timeout);
+
+        events.Last().Should().BeOfType<SseError>().Which.Code.Should().Be("restart");
+        (await HistoryAsync()).Last().Incomplete.Should().BeTrue();
+    }
+
+    [Fact]
     public async Task Exception_EmitsInternal_AndFreesUser()
     {
         _fakeLlm.QueueResponse(new TextDeltaChunk("Teil"), new FailChunk(new InvalidOperationException("geheim")));

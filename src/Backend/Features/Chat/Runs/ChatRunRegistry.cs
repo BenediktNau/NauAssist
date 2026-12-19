@@ -104,6 +104,11 @@ public sealed class ChatRunRegistry
                 run.Publish(ev);
             }
         }
+        catch (OperationCanceledException) when (_lifetime.ApplicationStopping.IsCancellationRequested)
+        {
+            // Neustart (z. B. Deploy): Teiltext ist gespeichert, die Nachricht muss neu gesendet werden.
+            run.Publish(new SseError("Der Server wurde neu gestartet – bitte erneut senden.", Code: "restart"));
+        }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
             run.Publish(new SseError("Abgebrochen.", Code: "cancelled"));

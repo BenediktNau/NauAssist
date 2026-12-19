@@ -8,6 +8,8 @@ interface ChatBubbleProps {
   bubble: MessageBubble;
   onPickSlot: (slot: SlotInfo) => void;
   pickDisabled: boolean;
+  /** Markierung „Abgebrochen“ zeigen (aus, wenn darunter schon eine Fehlerzeile steht). */
+  showIncomplete?: boolean;
 }
 
 const MARKDOWN_COMPONENTS: Components = {
@@ -47,11 +49,17 @@ function formatStamp(iso: string): string {
   return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
 }
 
-export function ChatBubble({ bubble, onPickSlot, pickDisabled }: ChatBubbleProps) {
+export function ChatBubble({ bubble, onPickSlot, pickDisabled, showIncomplete = true }: ChatBubbleProps) {
   const isUser = bubble.role === "user";
   const stamp = formatStamp(bubble.createdAt);
 
   if (!isUser && bubble.streaming && bubble.content.length === 0) {
+    return null;
+  }
+
+  // Leere Antwort (z. B. sofort gestoppt): nichts zeigen, wenn darunter schon die Fehlerzeile steht.
+  const empty = !bubble.content && !(bubble.proposals && bubble.proposals.length > 0);
+  if (!isUser && empty && !(bubble.incomplete && showIncomplete)) {
     return null;
   }
 
@@ -81,9 +89,9 @@ export function ChatBubble({ bubble, onPickSlot, pickDisabled }: ChatBubbleProps
             {bubble.content}
           </ReactMarkdown>
         ) : null}
-        {bubble.incomplete && (
-          <div className="mt-2 inline-block rounded-md border border-nau-danger px-2 py-0.5 font-mono text-[11px] tracking-mono-wide text-nau-danger">
-            ! UNVOLLSTÄNDIG
+        {bubble.incomplete && showIncomplete && (
+          <div className="mt-2 inline-block rounded-md border border-nau-danger px-2 py-0.5 font-sans text-xs text-nau-danger">
+            Abgebrochen
           </div>
         )}
       </div>

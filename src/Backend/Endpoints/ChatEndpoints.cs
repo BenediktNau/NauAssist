@@ -62,7 +62,10 @@ public static class ChatEndpoints
         }).RequireRateLimiting(LlmRateLimitPolicy);
 
         // Wiederverbinden: laufenden oder gerade beendeten Lauf (erneut) streamen.
+        // activeOnly: beim Öffnen der App nur einen noch laufenden Lauf zeigen — ein
+        // beendeter steht schon im Verlauf und würde sonst doppelt erscheinen.
         app.MapGet("/api/chat/stream", async (
+            bool? activeOnly,
             ChatRunRegistry runs,
             IUserContext user,
             ChatStreamOptions streamOptions,
@@ -70,7 +73,7 @@ public static class ChatEndpoints
             CancellationToken ct) =>
         {
             var run = runs.Get(user.UserId);
-            if (run is null)
+            if (run is null || (activeOnly == true && run.IsCompleted))
             {
                 ctx.Response.StatusCode = StatusCodes.Status204NoContent;
                 return;

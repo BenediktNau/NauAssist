@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { clearSession, getHistory } from "@/api/client";
-import { sendMessage } from "@/api/chatStream";
+import { RateLimitedError, RunActiveError, cancelRun, openRun, type RunSource } from "@/api/chatStream";
 import { LlmNotConfiguredError } from "@/api/setup";
 import type { ClearMarkerDto, MessageDto, SlotInfo } from "@/api/types";
 import { queryKeys, useInvalidateCalendar } from "@/hooks/queries";
@@ -22,6 +22,14 @@ export interface MessageBubble {
   createdAt: string;
 }
 
+/** Fehler des letzten Laufs — steht unter der letzten Antwort, bis zur nächsten Nachricht. */
+export interface RunFailure {
+  kind: "cancelled" | "rate_limited" | "connection" | "agent" | "internal" | "busy" | "restart";
+  message: string;
+  /** Nachricht, die „Erneut senden“ wiederholt (null, wenn es keine gibt). */
+  retryText: string | null;
+}
+
 export interface ClearMarkerBubble {
   kind: "clear-marker";
   id: number;
@@ -34,10 +42,14 @@ export function isMessageBubble(b: ChatBubble): b is MessageBubble {
   return b.kind === "message";
 }
 
-export interface ToolStatus {
-  name: string;
-  state: "started" | "finished";
-  ok?: boolean;
+/** Was Nau gerade tut — für die Statuszeile. */
+export interface RunActivity {
+  /** Date.now() beim Start (bzw. beim Wiederaufnehmen eines fremden Laufs). */
+  startedAt: number;
+  phase: "thinking" | "writing" | "tool";
+  tool: string | null;
+  /** Date.now() des letzten Ereignisses — „Schreibt“ gilt nur, solange Text fließt. */
+  lastEventAt: number;
 }
 
 export interface ActiveProposals {
@@ -48,7 +60,8 @@ export interface ActiveProposals {
 
 export interface ChatState {
   bubbles: ChatBubble[];
-  toolStatus: ToolStatus | null;
+  activity: RunActivity | null;
+  failure: RunFailure | null;
   error: string | null;
   sending: boolean;
   historyPending: boolean;
@@ -59,6 +72,19 @@ export interface ChatState {
   freeSlotsModalOpen: boolean;
   deleteEventsModalOpen: boolean;
   moveEventsModalOpen: boolean;
+}
+
+function newAgentBubble(): MessageBubble {
+  return {
+    kind: "message",
+    id: freshTempId(),
+    role: "assistant",
+    content: "",
+    proposals: null,
+    incomplete: false,
+    streaming: true,
+    createdAt: new Date().toISOString(),
+  };
 }
 
 const TEMP_ID_OFFSET = -1; // temporäre IDs sind negativ, dann gibt es keine Kollision mit DB-IDs
@@ -75,6 +101,23 @@ function parseProposals(json: string | null): SlotInfo[] | null {
 }
 
 const DAY_START_HOUR = 5;
+
+/** Ohne jedes Lebenszeichen so lange → Verbindung gilt als tot, neu verbinden. */
+const WATCHDOG_MS = 45_000;
+/** App wieder sichtbar nach so viel Stille → sofort neu verbinden. */
+const VISIBLE_STALE_MS = 15_000;
+const MAX_RECONNECTS = 2;
+
+const CONNECTION_LOST = "Verbindung verloren – die Antwort erscheint, sobald sie fertig ist.";
+
+type FailureInfo = Omit<RunFailure, "retryText">;
+
+function failureFromServer(data: { message: string; code?: string }): FailureInfo {
+  if (data.code === "cancelled") return { kind: "cancelled", message: "Abgebrochen." };
+  if (data.code === "internal") return { kind: "internal", message: "Interner Fehler." };
+  if (data.code === "restart") return { kind: "restart", message: data.message };
+  return { kind: "agent", message: data.message };
+}
 
 /**
  * Jüngste vergangene 5-Uhr-Marke in der Browser-Lokalzeit.
@@ -122,6 +165,8 @@ function mapHistory(msgs: MessageDto[], markers: ClearMarkerDto[]): ChatBubble[]
 
 export function useChat(): ChatState & {
   send: (text: string) => void;
+  stop: () => void;
+  retry: () => void;
   closeRulesModal: () => void;
   closeNewEventModal: () => void;
   closeWeekViewModal: () => void;
@@ -131,9 +176,10 @@ export function useChat(): ChatState & {
   bumpCalendarReload: () => void;
 } {
   const [bubbles, setBubbles] = useState<ChatBubble[]>([]);
-  const [toolStatus, setToolStatus] = useState<ToolStatus | null>(null);
+  const [activity, setActivity] = useState<RunActivity | null>(null);
+  const [failure, setFailure] = useState<RunFailure | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [sending, setSending] = useState(false);
+  const [sending, setSendingState] = useState(false);
   const [rulesModalOpen, setRulesModalOpen] = useState(false);
   const [newEventModalOpen, setNewEventModalOpen] = useState(false);
   const [weekViewModalOpen, setWeekViewModalOpen] = useState(false);
@@ -141,7 +187,22 @@ export function useChat(): ChatState & {
   const [deleteEventsModalOpen, setDeleteEventsModalOpen] = useState(false);
   const [moveEventsModalOpen, setMoveEventsModalOpen] = useState(false);
 
+  // Lauf-Zustand in Refs: Stream-Callbacks und Wachhund brauchen den aktuellen Stand.
+  const sendingRef = useRef(false);
   const abortRef = useRef<AbortController | null>(null);
+  /** Abbruch durch Wachhund/Sichtbarkeit → neu verbinden (sonst: Unmount/Stopp, nichts tun). */
+  const staleAbortRef = useRef(false);
+  const lastActivityRef = useRef(0);
+  /** Temp-ID der Antwort-Bubble des aktuellen Laufs. */
+  const agentIdRef = useRef<number | null>(null);
+  const retryTextRef = useRef<string | null>(null);
+  const reconnectsRef = useRef(0);
+  const openedRef = useRef(false);
+
+  const setSending = useCallback((v: boolean) => {
+    sendingRef.current = v;
+    setSendingState(v);
+  }, []);
 
   const queryClient = useQueryClient();
   const invalidateCalendar = useInvalidateCalendar();
@@ -167,8 +228,198 @@ export function useChat(): ChatState & {
     await queryClient.invalidateQueries({ queryKey: queryKeys.chatHistory });
   }, [queryClient]);
 
+  const patchAgent = useCallback((patch: (b: MessageBubble) => MessageBubble) => {
+    const id = agentIdRef.current;
+    if (id === null) return;
+    setBubbles((prev) => prev.map((b) => (isMessageBubble(b) && b.id === id ? patch(b) : b)));
+  }, []);
+
+  /** Lauf ist vorbei (egal wie): Eingabe frei, Verlauf und Kalender neu laden. */
+  const finishRun = useCallback(() => {
+    patchAgent((b) => ({ ...b, streaming: false }));
+    // Snapshots, die vor/während des Streams gefetcht wurden, beim Sync
+    // überspringen — sonst blitzt kurz eine History ohne die eben
+    // gestreamten Nachrichten auf, bis der frische Refetch landet.
+    lastSyncedAtRef.current = queryClient.getQueryState(queryKeys.chatHistory)?.dataUpdatedAt ?? 0;
+    abortRef.current = null;
+    agentIdRef.current = null;
+    reconnectsRef.current = 0;
+    setSending(false);
+    setActivity(null);
+    invalidateCalendar();
+    void queryClient.invalidateQueries({ queryKey: queryKeys.chatHistory });
+  }, [patchAgent, queryClient, invalidateCalendar, setSending]);
+
+  const failRun = useCallback(
+    (info: FailureInfo) => {
+      patchAgent((b) => ({ ...b, incomplete: true }));
+      setFailure({ ...info, retryText: retryTextRef.current });
+      finishRun();
+    },
+    [patchAgent, finishRun],
+  );
+
+  const startRunRef = useRef<(source: RunSource) => void>(() => {});
+
+  const startRun = useCallback(
+    (source: RunSource) => {
+      const ctrl = new AbortController();
+      abortRef.current = ctrl;
+      staleAbortRef.current = false;
+      lastActivityRef.current = Date.now();
+      let finished = false;
+
+      const reconnect = () => {
+        if (agentIdRef.current === null) {
+          abortRef.current = null; // Nachschau beim Öffnen fehlgeschlagen: still aufgeben.
+          return;
+        }
+        if (reconnectsRef.current >= MAX_RECONNECTS) {
+          failRun({ kind: "connection", message: CONNECTION_LOST });
+          return;
+        }
+        reconnectsRef.current += 1;
+        window.setTimeout(
+          () => startRunRef.current({ kind: "resume", activeOnly: false }),
+          1000 * reconnectsRef.current,
+        );
+      };
+
+      const ignored = () => finished || (ctrl.signal.aborted && !staleAbortRef.current);
+
+      openRun({
+        source,
+        signal: ctrl.signal,
+        onActivity: () => {
+          lastActivityRef.current = Date.now();
+        },
+        onOpen: () => {
+          openedRef.current = true;
+          if (source.kind !== "resume") return;
+          if (agentIdRef.current === null) {
+            // Beim Öffnen der App läuft noch ein Lauf (z. B. Handy war gesperrt): sichtbar machen.
+            const bubble = newAgentBubble();
+            agentIdRef.current = bubble.id;
+            retryTextRef.current = null;
+            setFailure(null);
+            setBubbles((prev) => [...prev, bubble]);
+            setSending(true);
+            setActivity({ startedAt: Date.now(), phase: "thinking", tool: null, lastEventAt: Date.now() });
+          } else {
+            // Der Server wiederholt alle Ereignisse des Laufs — Antwort neu aufbauen.
+            patchAgent((b) => ({ ...b, content: "", proposals: null }));
+          }
+        },
+        onEvent: (ev) => {
+          switch (ev.event) {
+            case "token":
+              patchAgent((b) => ({ ...b, content: b.content + ev.data.text }));
+              setActivity((a) => a && { ...a, phase: "writing", tool: null, lastEventAt: Date.now() });
+              break;
+            case "tool_started":
+              setActivity((a) => a && { ...a, phase: "tool", tool: ev.data.name, lastEventAt: Date.now() });
+              break;
+            case "tool_finished":
+              setActivity((a) => a && { ...a, phase: "thinking", tool: null, lastEventAt: Date.now() });
+              break;
+            case "proposals":
+              patchAgent((b) => ({ ...b, proposals: ev.data }));
+              break;
+            case "done":
+              finished = true;
+              patchAgent((b) => ({ ...b, id: ev.data.messageId, streaming: false }));
+              finishRun();
+              break;
+            case "error":
+              finished = true;
+              failRun(failureFromServer(ev.data));
+              break;
+          }
+        },
+      })
+        .then((result) => {
+          if (ignored()) return;
+          if (result === "none") {
+            if (agentIdRef.current === null) {
+              abortRef.current = null; // Beim Öffnen: kein Lauf aktiv.
+            } else if (!openedRef.current) {
+              // Die Nachricht ist nie beim Server angekommen.
+              failRun({ kind: "connection", message: "Nachricht nicht angekommen – bitte erneut senden." });
+            } else {
+              finishRun(); // Lauf schon vorbei — die Antwort steht im Verlauf.
+            }
+            return;
+          }
+          reconnect(); // Stream endete ohne done/error.
+        })
+        .catch((e: unknown) => {
+          if (ignored()) return;
+          if (e instanceof LlmNotConfiguredError) {
+            // Chat-Sperre übernimmt die Anzeige (Status neu laden statt Fehlertext).
+            void queryClient.invalidateQueries({ queryKey: queryKeys.setupStatus });
+            finishRun();
+          } else if (e instanceof RateLimitedError) {
+            failRun({ kind: "rate_limited", message: e.message });
+          } else if (e instanceof RunActiveError) {
+            failRun({ kind: "busy", message: e.message });
+          } else {
+            reconnect();
+          }
+        });
+    },
+    [failRun, finishRun, patchAgent, queryClient, setSending],
+  );
+  useEffect(() => {
+    startRunRef.current = startRun;
+  }, [startRun]);
+
+  // Wachhund: ohne Lebenszeichen gilt die Verbindung als tot → neu verbinden.
+  // Wird die App wieder sichtbar (Handy entsperrt), schon nach kürzerer Stille.
+  useEffect(() => {
+    if (!sending) return;
+    const check = (thresholdMs: number) => {
+      const ctrl = abortRef.current;
+      if (!ctrl || Date.now() - lastActivityRef.current <= thresholdMs) return;
+      staleAbortRef.current = true;
+      ctrl.abort();
+    };
+    const interval = window.setInterval(() => check(WATCHDOG_MS), 5_000);
+    const onVisible = () => {
+      if (document.visibilityState === "visible") check(VISIBLE_STALE_MS);
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      window.clearInterval(interval);
+      document.removeEventListener("visibilitychange", onVisible);
+    };
+  }, [sending]);
+
+  // Beim Öffnen und beim Zurückkehren in die App: läuft auf dem Server noch ein Lauf?
+  const resumeIfIdle = useCallback(() => {
+    if (sendingRef.current || abortRef.current) return;
+    openedRef.current = false;
+    startRun({ kind: "resume", activeOnly: true });
+  }, [startRun]);
+
+  const historyLoaded = historyQuery.isSuccess;
+  const probedOnStartRef = useRef(false);
+  useEffect(() => {
+    if (!historyLoaded || probedOnStartRef.current) return;
+    probedOnStartRef.current = true;
+    resumeIfIdle();
+  }, [historyLoaded, resumeIfIdle]);
+
+  useEffect(() => {
+    const onVisible = () => {
+      if (document.visibilityState === "visible") resumeIfIdle();
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => document.removeEventListener("visibilitychange", onVisible);
+  }, [resumeIfIdle]);
+
   useEffect(() => {
     return () => {
+      staleAbortRef.current = false;
       abortRef.current?.abort();
     };
   }, []);
@@ -181,6 +432,7 @@ export function useChat(): ChatState & {
 
       if (trimmed === "/clear") {
         setError(null);
+        setFailure(null);
         setSending(true);
         clearSession()
           .then(() => reloadHistory())
@@ -221,7 +473,13 @@ export function useChat(): ChatState & {
         return;
       }
 
-      const nowIso = new Date().toISOString();
+      // Eine laufende Nachschau (beim Öffnen) verwerfen — jetzt startet ein eigener Lauf.
+      if (abortRef.current) {
+        staleAbortRef.current = false;
+        abortRef.current.abort();
+        abortRef.current = null;
+      }
+
       const userBubble: MessageBubble = {
         kind: "message",
         id: freshTempId(),
@@ -230,125 +488,45 @@ export function useChat(): ChatState & {
         proposals: null,
         incomplete: false,
         streaming: false,
-        createdAt: nowIso,
+        createdAt: new Date().toISOString(),
       };
-      const agentBubble: MessageBubble = {
-        kind: "message",
-        id: freshTempId(),
-        role: "assistant",
-        content: "",
-        proposals: null,
-        incomplete: false,
-        streaming: true,
-        createdAt: nowIso,
-      };
-      const agentTempId = agentBubble.id;
+      const agentBubble = newAgentBubble();
 
       setBubbles((prev) => [...prev, userBubble, agentBubble]);
       setError(null);
-      setToolStatus(null);
+      setFailure(null);
+      agentIdRef.current = agentBubble.id;
+      retryTextRef.current = text;
+      reconnectsRef.current = 0;
+      openedRef.current = false;
       setSending(true);
+      setActivity({ startedAt: Date.now(), phase: "thinking", tool: null, lastEventAt: Date.now() });
 
-      const ctrl = new AbortController();
-      abortRef.current = ctrl;
-
-      let doneSeen = false;
-
-      sendMessage({
-        message: text,
-        signal: ctrl.signal,
-        onEvent: (ev) => {
-          switch (ev.event) {
-            case "token":
-              setBubbles((prev) =>
-                prev.map((b) =>
-                  isMessageBubble(b) && b.id === agentTempId
-                    ? { ...b, content: b.content + ev.data.text }
-                    : b,
-                ),
-              );
-              break;
-            case "tool_started":
-              setToolStatus({ name: ev.data.name, state: "started" });
-              break;
-            case "tool_finished":
-              setToolStatus({ name: ev.data.name, state: "finished", ok: ev.data.ok });
-              break;
-            case "proposals":
-              setBubbles((prev) =>
-                prev.map((b) =>
-                  isMessageBubble(b) && b.id === agentTempId
-                    ? { ...b, proposals: ev.data }
-                    : b,
-                ),
-              );
-              break;
-            case "done":
-              doneSeen = true;
-              setBubbles((prev) =>
-                prev.map((b) =>
-                  isMessageBubble(b) && b.id === agentTempId
-                    ? { ...b, id: ev.data.messageId, streaming: false }
-                    : b,
-                ),
-              );
-              setToolStatus(null);
-              break;
-            case "error":
-              setError(ev.data.message);
-              setBubbles((prev) =>
-                prev.map((b) =>
-                  isMessageBubble(b) && b.id === agentTempId
-                    ? { ...b, streaming: false, incomplete: true }
-                    : b,
-                ),
-              );
-              break;
-          }
-        },
-      })
-        .then(() => {
-          if (!doneSeen) {
-            setError("Verbindung wurde unerwartet beendet.");
-            setBubbles((prev) =>
-              prev.map((b) =>
-                isMessageBubble(b) && b.id === agentTempId
-                  ? { ...b, streaming: false, incomplete: true }
-                  : b,
-              ),
-            );
-          }
-        })
-        .catch((e: unknown) => {
-          if (e instanceof LlmNotConfiguredError) {
-            // Chat-Sperre übernimmt die Anzeige (Status neu laden statt Fehlertext).
-            void queryClient.invalidateQueries({ queryKey: queryKeys.setupStatus });
-          } else {
-            setError(e instanceof Error ? e.message : "Stream-Fehler");
-          }
-          setBubbles((prev) =>
-            prev.map((b) =>
-              isMessageBubble(b) && b.id === agentTempId
-                ? { ...b, streaming: false, incomplete: true }
-                : b,
-            ),
-          );
-        })
-        .finally(() => {
-          // Snapshots, die vor/während des Streams gefetcht wurden, beim Sync
-          // überspringen — sonst blitzt kurz eine History ohne die eben
-          // gestreamten Nachrichten auf, bis der frische Refetch landet.
-          lastSyncedAtRef.current =
-            queryClient.getQueryState(queryKeys.chatHistory)?.dataUpdatedAt ?? 0;
-          setSending(false);
-          setToolStatus(null);
-          abortRef.current = null;
-          invalidateCalendar();
-          void queryClient.invalidateQueries({ queryKey: queryKeys.chatHistory });
-        });
+      startRun({ kind: "send", message: text });
     },
-    [sending, reloadHistory, invalidateCalendar, queryClient],
+    [sending, reloadHistory, setSending, startRun],
   );
+
+  /** Stopp-Knopf: Lauf auf dem Server abbrechen. Ist der nicht erreichbar, lokal beenden. */
+  const stop = useCallback(() => {
+    if (!sendingRef.current || agentIdRef.current === null) return;
+    const stopLocally = () => {
+      if (!sendingRef.current) return;
+      staleAbortRef.current = false;
+      abortRef.current?.abort();
+      failRun({ kind: "cancelled", message: "Abgebrochen." });
+    };
+    cancelRun()
+      .then((stopped) => {
+        // Gestoppt: der Server meldet sich gleich mit error/cancelled im Stream.
+        if (!stopped) stopLocally();
+      })
+      .catch(stopLocally);
+  }, [failRun]);
+
+  const retry = useCallback(() => {
+    if (failure?.retryText) send(failure.retryText);
+  }, [failure, send]);
 
   const activeProposals = useMemo<ActiveProposals | null>(() => {
     for (let i = bubbles.length - 1; i >= 0; i--) {
@@ -372,11 +550,14 @@ export function useChat(): ChatState & {
 
   return {
     bubbles,
-    toolStatus,
+    activity,
+    failure,
     error: error ?? (historyQuery.error ? (historyQuery.error as Error).message : null),
     sending,
     historyPending: historyQuery.isPending,
     send,
+    stop,
+    retry,
     activeProposals,
     rulesModalOpen,
     closeRulesModal,

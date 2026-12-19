@@ -127,6 +127,24 @@ public sealed class ChatEndpointTests : IDisposable
     }
 
     [Fact]
+    public async Task GetStream_ActiveOnly_SkipsFinishedRun()
+    {
+        _fakeLlm.QueueResponse(new TextDeltaChunk("x"));
+
+        using var client = Build().CreateClient();
+        using (var post = await client.PostAsJsonAsync("/api/chat", new { message = "Hi" }))
+        {
+            await post.Content.ReadAsStringAsync();
+        }
+
+        using var activeOnly = await client.GetAsync("/api/chat/stream?activeOnly=true");
+        activeOnly.StatusCode.Should().Be(System.Net.HttpStatusCode.NoContent);
+
+        using var any = await client.GetAsync("/api/chat/stream");
+        any.StatusCode.Should().Be(System.Net.HttpStatusCode.OK);
+    }
+
+    [Fact]
     public async Task PostChat_WhileActive_Returns409RunActive()
     {
         var gate = new TaskCompletionSource();
