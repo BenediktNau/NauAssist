@@ -1,0 +1,97 @@
+namespace NauAssist.Backend.Features.Mail.Rules;
+
+/// <summary>Reine Auswertung von Mail-Regeln — ohne DB und IMAP.</summary>
+public static class MailRuleMatcher
+{
+    private static readonly HashSet<string> TrashNames = new(StringComparer.OrdinalIgnoreCase)
+    {
+        MailFolders.Trash, "papierkorb", "deleted items", "deleted messages", "gelöschte elemente",
+    };
+
+    public static bool Matches(MailRuleConditions c, MailMessage mail)
+    {
+        if (c.IsEmpty) return false;
+        var from = mail.FromAddress.Trim();
+
+        if (!string.IsNullOrWhiteSpace(c.FromAddress)
+            && !string.Equals(from, c.FromAddress.Trim(), StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        if (!string.IsNullOrWhiteSpace(c.FromDomain))
+        {
+            var domain = NormalizeDomain(c.FromDomain);
+            var at = from.LastIndexOf('@');
+            var mailDomain = at >= 0 ? from[(at + 1)..].ToLowerInvariant() : "";
+            if (mailDomain != domain && !mailDomain.EndsWith("." + domain, StringComparison.Ordinal)) return false;
+        }
+
+        if (!string.IsNullOrWhiteSpace(c.ToContains)
+            && !mail.ToAddresses.Contains(c.ToContains.Trim(), StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        if (!string.IsNullOrWhiteSpace(c.SubjectContains)
+            && !mail.Subject.Contains(c.SubjectContains.Trim(), StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        return true;
+    }
+
+    /// <summary>
+    /// Wertet alle Regeln für eine Mail aus. Stichtag ist <c>max(EffectiveFrom, accountCreatedAt)</c>;
+    /// <paramref name="ignoreEffectiveFrom"/> hebt nur den Regel-Stichtag auf, nie den des Kontos.
+    /// </summary>
+    public static MailRuleOutcome Evaluate(
+        IReadOnlyList<MailRule> rules,
+        MailMessage mail,
+        DateTimeOffset accountCreatedAt,
+        bool ignoreEffectiveFrom = false)
+    {
+        if (mail.ReceivedAt < accountCreatedAt) return new MailRuleOutcome(null, false, null, []);
+
+        var matched = rules
+            .Where(r => r.Enabled)
+            .Where(r => r.AccountId is null || r.AccountId == mail.AccountId)
+            .Where(r => ignoreEffectiveFrom || mail.ReceivedAt >= r.EffectiveFrom)
+            .OrderBy(r => r.Priority)
+            .ThenBy(r => r.Id)
+            .Where(r => Matches(r.Conditions, mail))
+            .ToList();
+
+        return new MailRuleOutcome(
+            matched.FirstOrDefault(r => !string.IsNullOrWhiteSpace(r.Actions.MoveToFolder)),
+            matched.Any(r => r.Actions.MarkSeen),
+            matched.Select(r => r.Actions.SetImportance).FirstOrDefault(i => i is not null),
+            matched);
+    }
+
+    /// <summary>Stabiler Schlüssel einer Mail über UID-Wechsel hinweg.</summary>
+    public static string MailKey(MailMessage mail) =>
+        !string.IsNullOrWhiteSpace(mail.MessageId)
+            ? mail.MessageId
+            : $"{mail.FromAddress.Trim().ToLowerInvariant()}|{mail.Subject}|{mail.ReceivedAt:O}";
+
+    public static string NormalizeDomain(string input)
+    {
+        var d = input.Trim().ToLowerInvariant();
+        if (d.StartsWith("*@", StringComparison.Ordinal)) d = d[2..];
+        else if (d.StartsWith('@')) d = d[1..];
+        return d.Trim();
+    }
+
+    public static MailRuleValidation Validate(MailRuleConditions c, MailRuleActions a)
+    {
+        if (c.IsEmpty) return MailRuleValidation.Fail("Mindestens eine Bedingung angeben (Absender, Domain, Empfänger oder Betreff).");
+        if (a.IsEmpty) return MailRuleValidation.Fail("Mindestens eine Aktion angeben (move_to_folder, mark_seen oder set_importance).");
+        if (!string.IsNullOrWhiteSpace(a.MoveToFolder) && TrashNames.Contains(a.MoveToFolder.Trim()))
+        {
+            return MailRuleValidation.Fail("Regeln dürfen nicht in den Papierkorb verschieben — Löschen läuft über propose_mail_deletion.");
+        }
+        return MailRuleValidation.Valid;
+    }
+}
