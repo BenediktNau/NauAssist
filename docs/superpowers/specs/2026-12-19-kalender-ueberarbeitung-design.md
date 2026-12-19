@@ -197,7 +197,8 @@ anbieterneutrale Texte („Dein Kalender“).
 - Fortschritt des Knopfs: Der Knopf-Lauf läuft synchron im Request (Batches, Zeitraum = sichtbare
   Ansicht, gedeckelt auf 200 Termine) und liefert die Zählung zurück – kein Polling/SSE nötig.
 - „Demnächst“ zeigt fest 30 Tage mit Knopf „Weitere 30 Tage“.
-- Monatsansicht: Klick auf einen Tag öffnet „Neuer Termin“ um 9:00.
+- Monatsansicht: Klick auf einen Tag springt weiter in die Woche (wie bisher); Anlegen dort über „+ Termin“.
+- Handy: Tippen auf einen Termin öffnet direkt den Editor (kein Popover); kein Ziehen zum Anlegen (würde Scrollen blockieren), nur Tippen.
 
 ## Offene Punkte für den Builder (bewusst nicht entschieden)
 

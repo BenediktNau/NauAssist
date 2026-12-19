@@ -197,7 +197,7 @@ export function DayView({
                   onClick={(ev) =>
                     onClickEvent({ event: p.event, anchor: ev.currentTarget.getBoundingClientRect(), pinned: true })
                   }
-                  className="absolute cursor-pointer overflow-hidden rounded-[5px] border-none px-2 py-1 text-left"
+                  className="absolute flex cursor-pointer flex-col justify-start overflow-hidden rounded-[5px] border-none px-2 py-1 text-left"
                   style={{
                     top,
                     left: `calc(${p.left * 100}% + 2px)`,

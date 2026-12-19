@@ -420,7 +420,11 @@ export function CalendarBoard({
   const body = compact ? (
     <div className="flex h-full min-h-0 flex-col gap-3">
       {header}
-      <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">{grid}</div>
+      <div
+        className={`flex min-h-0 flex-1 flex-col ${view === "week" || view === "day" ? "" : "overflow-y-auto"}`}
+      >
+        {grid}
+      </div>
     </div>
   ) : (
     <div className="flex flex-col gap-4">
@@ -468,8 +472,9 @@ function FitBox({
 }) {
   if (!compact) return <>{children}</>;
   return (
-    <div ref={fitRef} className="min-h-0 flex-1">
-      {children}
+    <div ref={fitRef} className="relative min-h-0 flex-1">
+      {/* Absolut, damit die gemessene Höhe nicht vom Inhalt abhängt. */}
+      <div className="absolute inset-0 overflow-y-auto">{children}</div>
     </div>
   );
 }

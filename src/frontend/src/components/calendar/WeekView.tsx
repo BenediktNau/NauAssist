@@ -122,7 +122,7 @@ export function WeekView({
   );
 
   // Kopfzeile + Ganztagsbereich gehen von der verfügbaren Höhe ab.
-  const chrome = 48 + (allDayLayout.lanes > 0 ? allDayLayout.lanes * ALL_DAY_LANE_HEIGHT + ALL_DAY_PAD * 2 + 1 : 0);
+  const chrome = 56 + (allDayLayout.lanes > 0 ? allDayLayout.lanes * ALL_DAY_LANE_HEIGHT + ALL_DAY_PAD * 2 + 1 : 0);
   const rowHeight = fitHeight
     ? Math.max(MIN_FIT_ROW, Math.floor((fitHeight - chrome) / Math.max(1, hours.length)))
     : rowHeightProp;
@@ -379,7 +379,7 @@ function DayColumn({
                 pinned: true,
               })
             }
-            className="absolute cursor-pointer overflow-hidden rounded-lg border-none text-left"
+            className="absolute flex cursor-pointer flex-col justify-start overflow-hidden rounded-lg border-none text-left"
             style={{
               top,
               left: `calc(${p.left * 100}% + 2px)`,

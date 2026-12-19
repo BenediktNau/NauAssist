@@ -46,6 +46,7 @@ export function AgendaRow({ event, now, onHoverEvent, onClickEvent }: AgendaRowP
           <span className="mt-0.5 flex min-w-0 gap-2 font-sans text-[12px] opacity-80">
             {running && <span className="shrink-0 font-medium">läuft gerade</span>}
             {event.category && <span className="shrink-0">{event.category}</span>}
+            {event.category && event.location && <span aria-hidden>·</span>}
             {event.location && <span className="truncate">{event.location}</span>}
           </span>
         )}
