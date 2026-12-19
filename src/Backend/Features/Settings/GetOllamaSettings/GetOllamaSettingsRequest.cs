@@ -8,4 +8,6 @@ public sealed record GetOllamaSettingsResult(
     string Host,
     bool HasApiKey,
     int NumCtx,
-    double Temperature);
+    double Temperature,
+    string Provider,
+    bool Configured);

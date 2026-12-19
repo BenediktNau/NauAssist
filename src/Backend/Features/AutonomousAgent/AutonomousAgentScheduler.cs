@@ -1,3 +1,4 @@
+using NauAssist.Backend.Features.Settings;
 using System.Text.Json;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -153,6 +154,13 @@ public sealed class AutonomousAgentScheduler : BackgroundService
             using var scope = _services.CreateScope();
             var sp = scope.ServiceProvider;
             sp.GetRequiredService<IUserContextSetter>().Set(userId);
+
+            if (!await sp.GetRequiredService<IAppSettingsRepository>().IsLlmConfiguredAsync(ct))
+            {
+                // Ohne eigenes Modell kein Tick: Signale bleiben an der Quelle, bis eins eingerichtet ist.
+                _logger.LogDebug("User {UserId} hat kein Sprachmodell – autonomer Tick übersprungen.", userId);
+                return new TickResult(false, 0, 0, 0, 0, 0);
+            }
 
             var observers = sp.GetServices<ISourceObserver>().ToList();
             var audit = sp.GetRequiredService<AuditLogRepository>();

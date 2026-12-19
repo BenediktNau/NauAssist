@@ -36,6 +36,7 @@ var builder = WebApplication.CreateBuilder(args);
 
 builder.Services.Configure<PersistenceOptions>(builder.Configuration.GetSection("Persistence"));
 builder.Services.Configure<AuthOptions>(builder.Configuration.GetSection("Auth"));
+builder.Services.Configure<NetworkOptions>(builder.Configuration.GetSection("Network"));
 builder.Services.Configure<AgentOptions>(builder.Configuration.GetSection("Agent"));
 builder.Services.Configure<AutonomousAgentOptions>(builder.Configuration.GetSection("AutonomousAgent"));
 builder.Services.Configure<TimeOptions>(builder.Configuration.GetSection("Time"));
@@ -306,10 +307,12 @@ if (authOptions.Enabled)
 
 // Nach der Authentifizierung, damit pro User (statt nur pro IP) limitiert wird.
 app.UseRateLimiter();
+app.UseMiddleware<LlmNotConfiguredMiddleware>();
 
 app.MapHealthEndpoints();
 app.MapRulesEndpoints();
 app.MapChatEndpoints();
+app.MapSetupEndpoints();
 app.MapSettingsEndpoints();
 app.MapCalendarAuthEndpoints();
 app.MapCalendarEndpoints();

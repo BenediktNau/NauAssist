@@ -1,3 +1,4 @@
+using NauAssist.Backend.Features.Settings;
 using Mediator;
 using NauAssist.Backend.Features.Chat;
 using NauAssist.Backend.Features.Chat.ChatHistory;
@@ -21,9 +22,17 @@ public static class ChatEndpoints
         app.MapPost("/api/chat", async (
             SendMessagePayload payload,
             IMediator mediator,
+            IAppSettingsRepository settings,
             HttpContext ctx,
             CancellationToken ct) =>
         {
+            // Vor dem SSE-Stream prüfen: ohne eigenes Modell gibt es keinen Chat (und nie das des Betreibers).
+            if (!await settings.IsLlmConfiguredAsync(ct))
+            {
+                await LlmNotConfiguredMiddleware.WriteAsync(ctx.Response, ct);
+                return;
+            }
+
             if (string.IsNullOrWhiteSpace(payload.Message))
             {
                 ctx.Response.StatusCode = StatusCodes.Status400BadRequest;

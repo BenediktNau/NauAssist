@@ -1,4 +1,7 @@
 using AwesomeAssertions;
+using Microsoft.Extensions.Options;
+using NauAssist.Backend.Features.Infrastructure.Auth;
+using NauAssist.Backend.Features.Infrastructure.Llm;
 using NauAssist.Backend.Features.Settings;
 using NauAssist.Backend.Features.Settings.UpdateOllamaSettings;
 
@@ -98,10 +101,94 @@ public sealed class UpdateOllamaSettingsHandlerTests
         repo.Current.Temperature.Should().Be(0.7);
     }
 
+    private static UpdateOllamaSettingsHandler Handler(InMemoryRepo repo, bool authEnabled = true) =>
+        new(repo,
+            Options.Create(new NetworkOptions { TrustedHosts = ["ollama.lan"] }),
+            Options.Create(new AuthOptions { Enabled = authEnabled }));
+
+    [Fact]
+    public async Task OpenAI_HostWirdIgnoriert_FesteUrlGespeichert()
+    {
+        var repo = new InMemoryRepo();
+        var r = await Handler(repo).Handle(
+            new UpdateOllamaSettingsRequest("http://irgendwas", "sk", 16384, 0.3, "openai"), CancellationToken.None);
+
+        r.Ok.Should().BeTrue();
+        repo.Current.Provider.Should().Be(LlmProvider.OpenAI);
+        repo.Current.Host.Should().Be("https://api.openai.com/v1/");
+    }
+
+    [Fact]
+    public async Task OpenAI_OhneKey_Fehler()
+    {
+        var r = await Handler(new InMemoryRepo()).Handle(
+            new UpdateOllamaSettingsRequest("", null, 16384, 0.3, "openai"), CancellationToken.None);
+
+        r.Ok.Should().BeFalse();
+        r.Error.Should().Contain("API-Key");
+    }
+
+    [Fact]
+    public async Task Anthropic_MitKey_Ok()
+    {
+        var repo = new InMemoryRepo();
+        var r = await Handler(repo).Handle(
+            new UpdateOllamaSettingsRequest("", "sk-ant", 16384, 0.3, "anthropic"), CancellationToken.None);
+
+        r.Ok.Should().BeTrue();
+        repo.Current.Provider.Should().Be(LlmProvider.Anthropic);
+        repo.Current.ApiKey.Should().Be("sk-ant");
+    }
+
+    [Fact]
+    public async Task Ollama_TrustedHostOhneKey_Fehler()
+    {
+        var r = await Handler(new InMemoryRepo()).Handle(
+            new UpdateOllamaSettingsRequest("http://ollama.lan:11434", "", 16384, 0.3, "ollama"), CancellationToken.None);
+
+        r.Ok.Should().BeFalse();
+        r.Error.Should().Contain("API-Key");
+    }
+
+    [Fact]
+    public async Task Ollama_FremderHostOhneKey_Ok()
+    {
+        var r = await Handler(new InMemoryRepo()).Handle(
+            new UpdateOllamaSettingsRequest("http://alice-home:11434", "", 16384, 0.3, "ollama"), CancellationToken.None);
+
+        r.Ok.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task ProviderWechsel_KeyNull_AlterKeyWirdNichtUebernommen()
+    {
+        var repo = new InMemoryRepo();
+        await repo.SetOllamaAsync(new OllamaUserSettings("https://api.openai.com/v1/", "sk-openai", 16384, 0.3, LlmProvider.OpenAI),
+            CancellationToken.None);
+
+        var r = await Handler(repo).Handle(
+            new UpdateOllamaSettingsRequest("http://alice-home:11434", null, 16384, 0.3, "ollama"), CancellationToken.None);
+
+        r.Ok.Should().BeTrue();
+        repo.Current.ApiKey.Should().BeNull("der OpenAI-Key darf nicht an den neuen Ollama-Host gehen");
+    }
+
+    [Fact]
+    public async Task UnbekannterProvider_Fehler()
+    {
+        var r = await Handler(new InMemoryRepo()).Handle(
+            new UpdateOllamaSettingsRequest("http://h", null, 16384, 0.3, "gemini"), CancellationToken.None);
+
+        r.Ok.Should().BeFalse();
+        r.Error.Should().Be("Unbekannter Anbieter.");
+    }
+
     private sealed class InMemoryRepo : IAppSettingsRepository
     {
         public OllamaUserSettings Current { get; private set; } =
             new("http://localhost:11434", null, 16384, 0.3);
+
+        public Task<bool> IsLlmConfiguredAsync(CancellationToken ct) => Task.FromResult(true);
 
         public Task<OllamaUserSettings> GetOllamaAsync(CancellationToken ct) =>
             Task.FromResult(Current);

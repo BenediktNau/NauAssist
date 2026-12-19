@@ -1,3 +1,4 @@
+using NauAssist.Backend.Features.Settings;
 using AwesomeAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -57,6 +58,35 @@ public sealed class WatchJobSchedulerTests
         jobs.Single(j => j.Id == futureJob.Id).CheckCount.Should().Be(0);
     }
 
+    [Fact]
+    public async Task NutzerOhneModell_JobBleibtFaellig()
+    {
+        using var temp = new TempSqliteDb();
+        var llm = new FakeLlmClient();
+        var provider = BuildProvider(temp.AppDb, llm, llmConfigured: false);
+
+        WatchJob dueJob;
+        using (var scope = provider.CreateScope())
+        {
+            dueJob = await InsertJobAsync(scope.ServiceProvider.GetRequiredService<WatchJobRepository>(), "due", Now.AddMinutes(-1));
+        }
+
+        var scheduler = new WatchJobScheduler(
+            provider,
+            Options.Create(new WatchJobOptions { MaxConcurrent = 4 }),
+            () => Now,
+            NullLogger<WatchJobScheduler>.Instance);
+
+        var result = await scheduler.RunTickAsync(CancellationToken.None);
+
+        result.Checked.Should().Be(0);
+        using var verifyScope = provider.CreateScope();
+        var job = (await verifyScope.ServiceProvider.GetRequiredService<WatchJobRepository>()
+            .ListDueAsync(Now, 10, CancellationToken.None)).Single();
+        job.Id.Should().Be(dueJob.Id);
+        job.CheckCount.Should().Be(0);
+    }
+
     private static Task<WatchJob> InsertJobAsync(WatchJobRepository repo, string title, DateTimeOffset nextDueAt)
         => repo.InsertAsync(
             title: title,
@@ -70,7 +100,7 @@ public sealed class WatchJobSchedulerTests
             now: Now,
             CancellationToken.None);
 
-    private static ServiceProvider BuildProvider(AppDb db, FakeLlmClient llm)
+    private static ServiceProvider BuildProvider(AppDb db, FakeLlmClient llm, bool llmConfigured = true)
     {
         var services = new ServiceCollection();
         services.AddLogging();
@@ -82,6 +112,7 @@ public sealed class WatchJobSchedulerTests
             MinIntervalSeconds = 30,
         }));
         services.AddSingleton<ILlmClient>(llm);
+        services.AddSingleton<IAppSettingsRepository>(new FakeSettingsRepo { LlmConfigured = llmConfigured });
         services.AddSingleton<IWebSearch>(new StubWebSearch());
         services.AddSingleton<IWebFetch>(new StubWebFetch());
 

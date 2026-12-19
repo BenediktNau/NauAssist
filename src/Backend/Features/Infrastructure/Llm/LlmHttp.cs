@@ -4,8 +4,8 @@ namespace NauAssist.Backend.Features.Infrastructure.Llm;
 
 /// <summary>
 /// Auswahl des HTTP-Clients für LLM-Aufrufe (Chat und Verbindungstest).
-/// Der Betreiber-Host (globale Vorgabe, typischerweise ein Ollama im LAN) ist vertraut.
-/// Jeder vom User eingetragene Host läuft über den SSRF-gehärteten Client
+/// Hosts auf <see cref="NetworkOptions.TrustedHosts"/> (typischerweise das Ollama im LAN) sind vertraut.
+/// Jeder andere vom User eingetragene Host läuft über den SSRF-gehärteten Client
 /// (<see cref="NauAssist.Backend.Features.Web.SsrfGuard"/>), damit ein User den Server nicht als Türöffner ins interne
 /// Netz nutzen kann. Ohne Auth (Single-User) gibt es keine fremden User ⇒ kein Filter.
 /// </summary>
@@ -14,18 +14,13 @@ public static class LlmHttp
     public const string TrustedClientName = "Ollama";
     public const string GuardedClientName = "LlmGuarded";
 
-    public static string ClientNameFor(string host, string? operatorHost, bool authEnabled)
+    public static string ClientNameFor(string url, NetworkOptions network, bool authEnabled)
     {
         if (!authEnabled) return TrustedClientName;
-        return SameHost(host, operatorHost) ? TrustedClientName : GuardedClientName;
+        return network.IsTrusted(url) ? TrustedClientName : GuardedClientName;
     }
 
-    /// <summary>Gleicher Host, unabhängig von Groß-/Kleinschreibung und abschließendem Schrägstrich.</summary>
-    public static bool SameHost(string? a, string? b) =>
-        a is not null && b is not null &&
-        string.Equals(a.Trim().TrimEnd('/'), b.Trim().TrimEnd('/'), StringComparison.OrdinalIgnoreCase);
-
-    /// <summary>Obergrenze für die Antwort des Verbindungstests (<c>/api/tags</c>).</summary>
+    /// <summary>Obergrenze für die Antwort des Verbindungstests (Modell-Liste).</summary>
     public const int MaxTagsResponseBytes = 1024 * 1024;
 
     /// <summary>
@@ -48,10 +43,16 @@ public static class LlmHttp
 
         buffer.Position = 0;
         using var doc = await JsonDocument.ParseAsync(buffer, cancellationToken: ct);
-        return doc.RootElement.TryGetProperty("models", out var arr) && arr.ValueKind == JsonValueKind.Array
-            ? arr.EnumerateArray()
-                .Select(m => m.TryGetProperty("name", out var n) ? n.GetString() : null)
-                .Where(n => n is not null).Cast<string>().ToArray()
-            : [];
+        // Ollama: {"models":[{"name":…}]}; OpenAI/Anthropic: {"data":[{"id":…}]}
+        var root = doc.RootElement;
+        if (root.TryGetProperty("models", out var arr) && arr.ValueKind == JsonValueKind.Array)
+            return Names(arr, "name");
+        if (root.TryGetProperty("data", out var data) && data.ValueKind == JsonValueKind.Array)
+            return Names(data, "id");
+        return [];
+
+        static string[] Names(JsonElement array, string prop) => array.EnumerateArray()
+            .Select(m => m.ValueKind == JsonValueKind.Object && m.TryGetProperty(prop, out var n) ? n.GetString() : null)
+            .Where(n => n is not null).Cast<string>().ToArray();
     }
 }

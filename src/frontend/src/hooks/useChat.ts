@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { clearSession, getHistory } from "@/api/client";
 import { sendMessage } from "@/api/chatStream";
+import { LlmNotConfiguredError } from "@/api/setup";
 import type { ClearMarkerDto, MessageDto, SlotInfo } from "@/api/types";
 import { queryKeys, useInvalidateCalendar } from "@/hooks/queries";
 
@@ -319,7 +320,12 @@ export function useChat(): ChatState & {
           }
         })
         .catch((e: unknown) => {
-          setError(e instanceof Error ? e.message : "Stream-Fehler");
+          if (e instanceof LlmNotConfiguredError) {
+            // Chat-Sperre übernimmt die Anzeige (Status neu laden statt Fehlertext).
+            void queryClient.invalidateQueries({ queryKey: queryKeys.setupStatus });
+          } else {
+            setError(e instanceof Error ? e.message : "Stream-Fehler");
+          }
           setBubbles((prev) =>
             prev.map((b) =>
               isMessageBubble(b) && b.id === agentTempId

@@ -18,6 +18,7 @@ public sealed class LlmClientFactory : ILlmClientFactory
     private readonly IAppSettingsRepository _settings;
     private readonly OllamaOptions _ollamaDefaults;
     private readonly bool _authEnabled;
+    private readonly NetworkOptions _network;
     private readonly ILoggerFactory _loggerFactory;
 
     public LlmClientFactory(
@@ -25,8 +26,10 @@ public sealed class LlmClientFactory : ILlmClientFactory
         IAppSettingsRepository settings,
         IOptions<OllamaOptions> ollamaDefaults,
         IOptions<AuthOptions> auth,
+        IOptions<NetworkOptions> network,
         ILoggerFactory loggerFactory)
     {
+        _network = network.Value;
         _authEnabled = auth.Value.Enabled;
         _httpFactory = httpFactory;
         _settings = settings;
@@ -56,13 +59,16 @@ public sealed class LlmClientFactory : ILlmClientFactory
     private async Task<(ILlmClient Client, HttpClient Http, OpenAICompatibleLlmOptions Options)> BuildAsync(
         CancellationToken ct)
     {
+        if (!await _settings.IsLlmConfiguredAsync(ct)) throw new LlmNotConfiguredException();
+
         var s = await _settings.GetLlmAsync(ct);
         var ollamaUser = await _settings.GetOllamaAsync(ct);
 
         // Vom User eingetragene Hosts laufen über den SSRF-gehärteten Client.
-        var http = _httpFactory.CreateClient(
-            LlmHttp.ClientNameFor(ollamaUser.Host, ollamaUser.OperatorHost, _authEnabled));
-        http.BaseAddress = new Uri(ollamaUser.Host.TrimEnd('/') + "/v1/");
+        var preset = LlmProviderPresets.For(ollamaUser.Provider);
+        var baseUrl = LlmProviderPresets.BaseUrlFor(ollamaUser.Provider, ollamaUser.Host);
+        var http = _httpFactory.CreateClient(LlmHttp.ClientNameFor(baseUrl, _network, _authEnabled));
+        http.BaseAddress = new Uri(baseUrl);
 
         if (!string.IsNullOrWhiteSpace(ollamaUser.ApiKey))
         {
@@ -79,8 +85,8 @@ public sealed class LlmClientFactory : ILlmClientFactory
             InitialTimeoutSeconds: _ollamaDefaults.InitialTimeoutSeconds,
             TokenTimeoutSeconds: _ollamaDefaults.TokenTimeoutSeconds,
             SystemPrompt: systemPrompt,
-            Temperature: ollamaUser.Temperature,
-            NumCtx: ollamaUser.NumCtx);
+            Temperature: preset.SendTemperature ? ollamaUser.Temperature : null,
+            NumCtx: preset.SendNumCtx ? ollamaUser.NumCtx : null);
 
         var logger = _loggerFactory.CreateLogger<OpenAICompatibleLlmClient>();
         return (new OpenAICompatibleLlmClient(http, options, logger), http, options);

@@ -1,3 +1,4 @@
+using NauAssist.Backend.Features.Infrastructure.Llm;
 using Mediator;
 
 namespace NauAssist.Backend.Features.Settings.GetOllamaSettings;
@@ -20,6 +21,8 @@ public sealed class GetOllamaSettingsHandler
             Host: s.Host,
             HasApiKey: !string.IsNullOrEmpty(s.ApiKey),
             NumCtx: s.NumCtx,
-            Temperature: s.Temperature);
+            Temperature: s.Temperature,
+            Provider: LlmProviderPresets.ToKey(s.Provider),
+            Configured: await _settings.IsLlmConfiguredAsync(ct));
     }
 }

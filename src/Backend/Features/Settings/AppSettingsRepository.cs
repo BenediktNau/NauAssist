@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Options;
 using Microsoft.EntityFrameworkCore;
 using NauAssist.Backend.Features.Infrastructure.Auth;
 using NauAssist.Backend.Features.Infrastructure.Llm;
@@ -8,6 +9,7 @@ namespace NauAssist.Backend.Features.Settings;
 
 public sealed class AppSettingsRepository : IAppSettingsRepository
 {
+    private const string KeyLlmProvider = "llm.provider";
     private const string KeyOllamaModel = "llm.ollama.model";
     private const string KeyOllamaSystemPrompt = "llm.system_prompt";
     private const string KeyOllamaHost = "ollama.host";
@@ -37,12 +39,24 @@ public sealed class AppSettingsRepository : IAppSettingsRepository
     /// Verschlüsselung für Geheimnisse (API-Keys, Tokens). In der App immer per DI gesetzt;
     /// <c>null</c> (nur Unit-Tests) speichert unverschlüsselt.
     /// </param>
-    public AppSettingsRepository(AppDb db, IUserContext user, ISecretProtector? secrets = null)
+    /// <param name="auth">Auth aus (oder <c>null</c>, nur Unit-Tests) = Single-User-Betrieb mit globalen LLM-Vorgaben.</param>
+    /// <param name="network">Vertrauenswürdige Hosts; dort ist für Ollama ein eigener Key Pflicht.</param>
+    public AppSettingsRepository(
+        AppDb db,
+        IUserContext user,
+        ISecretProtector? secrets = null,
+        IOptions<AuthOptions>? auth = null,
+        IOptions<NetworkOptions>? network = null)
     {
         _db = db;
         _user = user;
         _secrets = secrets ?? SecretProtector.None;
+        _authEnabled = auth?.Value.Enabled ?? false;
+        _network = network?.Value ?? new NetworkOptions();
     }
+
+    private readonly bool _authEnabled;
+    private readonly NetworkOptions _network;
 
     // --- Helfer: globale Einstellungen (app_settings) ---
 
@@ -117,13 +131,28 @@ public sealed class AppSettingsRepository : IAppSettingsRepository
         return (values, userRows.Keys.ToHashSet());
     }
 
-    // LLM-/Ollama-Einstellungen sind user-scoped: Lesen = User-Wert, sonst globale Vorgabe
-    // des Betreibers; Schreiben nur in user_settings.
+    // LLM-Einstellungen gehören dem Nutzer. Echte Nutzer (Auth an) lesen ausschließlich ihre eigenen
+    // Zeilen – nie globale Werte oder den Key des Betreibers. Nur der Single-User ohne Auth
+    // (DefaultUser) nutzt wie früher die globalen Vorgaben als Fallback.
+    // Entscheidend ist der Betriebsmodus, nicht die User-ID: mit Auth bekommt auch der
+    // (geseedete) DefaultUser keine globalen Werte.
+    private bool IsSingleUser => !_authEnabled;
+
+    private static readonly string[] LlmKeys =
+        [KeyLlmProvider, KeyOllamaModel, KeyOllamaSystemPrompt, KeyOllamaHost, KeyOllamaApiKey, KeyOllamaNumCtx, KeyOllamaTemperature];
+
+    private async Task<Dictionary<string, string>> ReadLlmRowsAsync(CancellationToken ct, params string[] keys)
+    {
+        if (!IsSingleUser) return await ReadUserAsync(ct, keys);
+        var (map, _) = await ReadWithUserOverrideAsync(ct, keys);
+        return map;
+    }
+
     public async Task<LlmSettings> GetLlmAsync(CancellationToken ct)
     {
-        var (map, _) = await ReadWithUserOverrideAsync(ct, KeyOllamaModel, KeyOllamaSystemPrompt);
+        var map = await ReadLlmRowsAsync(ct, KeyOllamaModel, KeyOllamaSystemPrompt);
 
-        var model = map.GetValueOrDefault(KeyOllamaModel) ?? "gemma4:26b";
+        var model = map.GetValueOrDefault(KeyOllamaModel) ?? (IsSingleUser ? "gemma4:26b" : "");
         var promptRaw = map.GetValueOrDefault(KeyOllamaSystemPrompt);
         var systemPrompt = string.IsNullOrEmpty(promptRaw) ? null : promptRaw;
 
@@ -136,28 +165,46 @@ public sealed class AppSettingsRepository : IAppSettingsRepository
 
     public async Task<OllamaUserSettings> GetOllamaAsync(CancellationToken ct)
     {
-        var global = await ReadAsync(ct, KeyOllamaHost, KeyOllamaApiKey, KeyOllamaNumCtx, KeyOllamaTemperature);
-        var own = await ReadUserAsync(ct, KeyOllamaHost, KeyOllamaApiKey, KeyOllamaNumCtx, KeyOllamaTemperature);
-        string Get(string key, string fallback) =>
-            own.GetValueOrDefault(key) ?? global.GetValueOrDefault(key) ?? fallback;
+        var map = await ReadLlmRowsAsync(ct, KeyLlmProvider, KeyOllamaHost, KeyOllamaApiKey, KeyOllamaNumCtx, KeyOllamaTemperature);
+        string Get(string key, string fallback) => map.GetValueOrDefault(key) ?? fallback;
 
-        var host = Get(KeyOllamaHost, "http://localhost:11434");
-
-        // Eigener Key des Users hat Vorrang. Der Key des Betreibers gilt nur, solange der User
-        // dessen Host nutzt – er geht nie an einen anderen Host und wird nie kopiert.
-        var ownKey = _secrets.Unprotect(own.GetValueOrDefault(KeyOllamaApiKey, ""));
-        var apiKey = !string.IsNullOrEmpty(ownKey)
-            ? ownKey
-            : LlmHttp.SameHost(host, global.GetValueOrDefault(KeyOllamaHost))
-                ? _secrets.Unprotect(global.GetValueOrDefault(KeyOllamaApiKey, ""))
-                : "";
-
+        var apiKey = _secrets.Unprotect(Get(KeyOllamaApiKey, ""));
         return new OllamaUserSettings(
-            Host: host,
+            Host: Get(KeyOllamaHost, IsSingleUser ? "http://localhost:11434" : ""),
             ApiKey: string.IsNullOrEmpty(apiKey) ? null : apiKey,
             NumCtx: int.Parse(Get(KeyOllamaNumCtx, "16384")),
             Temperature: double.Parse(Get(KeyOllamaTemperature, "0.3"), System.Globalization.CultureInfo.InvariantCulture),
-            OperatorHost: global.GetValueOrDefault(KeyOllamaHost, "http://localhost:11434"));
+            Provider: LlmProviderPresets.TryParse(map.GetValueOrDefault(KeyLlmProvider), out var p) ? p : LlmProvider.Ollama);
+    }
+
+    public async Task<bool> IsLlmConfiguredAsync(CancellationToken ct)
+    {
+        if (IsSingleUser) return true;
+
+        var own = await ReadUserAsync(ct, LlmKeys);
+        if (string.IsNullOrWhiteSpace(own.GetValueOrDefault(KeyOllamaModel))) return false;
+
+        LlmProvider provider;
+        if (own.TryGetValue(KeyLlmProvider, out var raw))
+        {
+            if (!LlmProviderPresets.TryParse(raw, out provider)) return false;
+        }
+        else
+        {
+            // Bestand vor der Anbieter-Auswahl: eigener Host + eigenes Modell ⇒ Ollama.
+            if (string.IsNullOrWhiteSpace(own.GetValueOrDefault(KeyOllamaHost))) return false;
+            provider = LlmProvider.Ollama;
+        }
+
+        var host = own.GetValueOrDefault(KeyOllamaHost);
+        if (provider == LlmProvider.Ollama && string.IsNullOrWhiteSpace(host)) return false;
+        var hasKey = !string.IsNullOrEmpty(_secrets.Unprotect(own.GetValueOrDefault(KeyOllamaApiKey, "")));
+        if (hasKey) return true;
+
+        // Ohne Key: nur Anbieter ohne Key-Pflicht – und nie ein vertrauenswürdiger Heimnetz-Host
+        // (sonst nutzt ein Alt-Eintrag mit dem Betreiber-Host dessen offenes Ollama mit).
+        return !LlmProviderPresets.For(provider).KeyRequired
+            && !(provider == LlmProvider.Ollama && _network.IsTrusted(host));
     }
 
     public async Task<string?> GetOwnOllamaApiKeyAsync(CancellationToken ct)
@@ -168,6 +215,7 @@ public sealed class AppSettingsRepository : IAppSettingsRepository
     }
 
     public Task SetOllamaAsync(OllamaUserSettings settings, CancellationToken ct) => WriteUserAsync(ct,
+        (KeyLlmProvider, LlmProviderPresets.ToKey(settings.Provider)),
         (KeyOllamaHost, settings.Host),
         (KeyOllamaApiKey, _secrets.Protect(settings.ApiKey ?? "")),
         (KeyOllamaNumCtx, settings.NumCtx.ToString()),

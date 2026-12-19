@@ -38,7 +38,12 @@ export async function updateLlmSettings(
   }
 }
 
+export type LlmProvider = "ollama" | "openai" | "anthropic";
+
 export interface OllamaSettings {
+  provider: LlmProvider;
+  /** true, wenn der Nutzer ein vollständiges eigenes Modell eingerichtet hat. */
+  configured: boolean;
   host: string;
   hasApiKey: boolean;
   numCtx: number;
@@ -46,6 +51,7 @@ export interface OllamaSettings {
 }
 
 export interface UpdateOllamaSettingsPayload {
+  provider: LlmProvider;
   host: string;
   apiKey: string | null;
   numCtx: number;
@@ -78,17 +84,18 @@ export interface OllamaTestResult {
   error?: string | null;
 }
 
-export async function testOllamaConnection(
+export async function testLlmConnection(
+  provider: LlmProvider,
   host: string,
   apiKey: string | null,
 ): Promise<OllamaTestResult> {
-  const res = await fetch("/api/settings/ollama/test", {
+  const res = await fetch("/api/settings/llm/test", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ host, apiKey }),
+    body: JSON.stringify({ provider, host, apiKey }),
   });
-  if (res.status === 403) {
-    return { ok: false, error: describeApiError("admin_required", "Nicht erlaubt") };
+  if (!res.ok) {
+    return { ok: false, error: `HTTP ${res.status}` };
   }
   return res.json();
 }

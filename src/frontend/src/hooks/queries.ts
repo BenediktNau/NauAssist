@@ -3,6 +3,7 @@ import { endOfDay, format, parseISO, startOfDay } from "date-fns";
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
 import { getCalendarRange, NotConnectedError } from "@/api/calendar";
 import { getCalendarSettings } from "@/api/calendar-settings";
+import { getSetupStatus } from "@/api/setup";
 import type { SuggestionStatus } from "@/api/suggestions";
 
 /** Zentrale Query-Keys — Prefixe für partielle Invalidierung. */
@@ -20,7 +21,17 @@ export const queryKeys = {
   capabilities: ["capabilities"] as const,
   chatHistory: ["chat-history"] as const,
   watchJobs: ["watch-jobs"] as const,
+  setupStatus: ["setup-status"] as const,
 };
+
+/** Einrichtungsstand des Nutzers (z. B. ob ein eigenes Sprachmodell existiert). */
+export function useSetupStatusQuery() {
+  return useQuery({
+    queryKey: queryKeys.setupStatus,
+    queryFn: getSetupStatus,
+    staleTime: 60_000,
+  });
+}
 
 /**
  * NotConnected (409) ändert sich nicht von allein — kein Retry darauf.
