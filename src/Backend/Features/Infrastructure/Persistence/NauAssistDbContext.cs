@@ -31,6 +31,9 @@ public abstract class NauAssistDbContext : DbContext
     public DbSet<MailMessageRow> MailMessages => Set<MailMessageRow>();
     public DbSet<MailDeletionRequestRow> MailDeletionRequests => Set<MailDeletionRequestRow>();
     public DbSet<MailTrashLogRow> MailTrashLog => Set<MailTrashLogRow>();
+    public DbSet<MailRuleRow> MailRules => Set<MailRuleRow>();
+    public DbSet<MailRuleLogRow> MailRuleLog => Set<MailRuleLogRow>();
+    public DbSet<MailRuleProposalRow> MailRuleProposals => Set<MailRuleProposalRow>();
     public DbSet<WhatsAppSessionRow> WhatsAppSessions => Set<WhatsAppSessionRow>();
 
     protected override void OnModelCreating(ModelBuilder b)
@@ -136,7 +139,22 @@ public abstract class NauAssistDbContext : DbContext
                 .IsUnique().HasDatabaseName("ux_mail_messages_key");
             e.HasIndex(x => new { x.UserId, x.Direction, x.NeedsReply, x.RepliedAt }).HasDatabaseName("ix_mail_messages_open");
             e.HasIndex(x => new { x.UserId, x.MessageId }).HasDatabaseName("ix_mail_messages_msgid");
+            e.HasIndex(x => new { x.UserId, x.Direction, x.RulesCheckedAt }).HasDatabaseName("ix_mail_messages_rules");
         });
+
+        b.Entity<MailRuleRow>(e =>
+        {
+            e.ToTable("mail_rules");
+            e.HasIndex(x => x.UserId).HasDatabaseName("ix_mail_rules_user");
+        });
+
+        b.Entity<MailRuleLogRow>(e =>
+        {
+            e.ToTable("mail_rule_log");
+            e.HasIndex(x => new { x.UserId, x.RuleId, x.MailKey }).HasDatabaseName("ix_mail_rule_log_key");
+        });
+
+        b.Entity<MailRuleProposalRow>(e => e.ToTable("mail_rule_proposals"));
 
         b.Entity<MailDeletionRequestRow>(e => e.ToTable("mail_deletion_requests"));
 

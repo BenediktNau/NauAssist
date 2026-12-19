@@ -14,7 +14,7 @@ partial class SqliteNauAssistDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261217143952_Baseline";
+    public override string LastMigrationId => "20261219130514_MailRules";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -344,6 +344,18 @@ partial class SqliteNauAssistDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("TEXT")
                     .HasColumnName("replied_at");
 
+                b.Property<int>("RuleAttempts")
+                    .HasColumnType("INTEGER")
+                    .HasColumnName("rule_attempts");
+
+                b.Property<string>("RuleImportance")
+                    .HasColumnType("TEXT")
+                    .HasColumnName("rule_importance");
+
+                b.Property<string>("RulesCheckedAt")
+                    .HasColumnType("TEXT")
+                    .HasColumnName("rules_checked_at");
+
                 b.Property<bool>("Seen")
                     .HasColumnType("INTEGER")
                     .HasColumnName("seen");
@@ -389,6 +401,9 @@ partial class SqliteNauAssistDbContextModelSnapshot : ModelSnapshot
                 b.HasIndex("UserId", "MessageId")
                     .HasDatabaseName("ix_mail_messages_msgid");
 
+                b.HasIndex("UserId", "Direction", "RulesCheckedAt")
+                    .HasDatabaseName("ix_mail_messages_rules");
+
                 b.HasIndex("UserId", "Direction", "NeedsReply", "RepliedAt")
                     .HasDatabaseName("ix_mail_messages_open");
 
@@ -397,6 +412,202 @@ partial class SqliteNauAssistDbContextModelSnapshot : ModelSnapshot
                     .HasDatabaseName("ux_mail_messages_key");
 
                 b.ToTable("mail_messages");
+            });
+
+        modelBuilder.Entity("NauAssist.Backend.Features.Infrastructure.Persistence.MailRuleLogRow", b =>
+            {
+                b.Property<long>("Id")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("INTEGER")
+                    .HasColumnName("id");
+
+                b.Property<long>("AccountId")
+                    .HasColumnType("INTEGER")
+                    .HasColumnName("account_id");
+
+                b.Property<string>("Actions")
+                    .IsRequired()
+                    .HasColumnType("TEXT")
+                    .HasColumnName("actions");
+
+                b.Property<string>("AppliedAt")
+                    .IsRequired()
+                    .HasColumnType("TEXT")
+                    .HasColumnName("applied_at");
+
+                b.Property<string>("FromAddress")
+                    .IsRequired()
+                    .HasColumnType("TEXT")
+                    .HasColumnName("from_address");
+
+                b.Property<string>("MailKey")
+                    .IsRequired()
+                    .HasColumnType("TEXT")
+                    .HasColumnName("mail_key");
+
+                b.Property<string>("MessageId")
+                    .HasColumnType("TEXT")
+                    .HasColumnName("message_id");
+
+                b.Property<long>("RuleId")
+                    .HasColumnType("INTEGER")
+                    .HasColumnName("rule_id");
+
+                b.Property<string>("RuleName")
+                    .IsRequired()
+                    .HasColumnType("TEXT")
+                    .HasColumnName("rule_name");
+
+                b.Property<string>("SourceFolder")
+                    .IsRequired()
+                    .HasColumnType("TEXT")
+                    .HasColumnName("source_folder");
+
+                b.Property<string>("Subject")
+                    .IsRequired()
+                    .HasColumnType("TEXT")
+                    .HasColumnName("subject");
+
+                b.Property<string>("TargetFolder")
+                    .HasColumnType("TEXT")
+                    .HasColumnName("target_folder");
+
+                b.Property<string>("UserId")
+                    .IsRequired()
+                    .HasColumnType("TEXT")
+                    .HasColumnName("user_id");
+
+                b.HasKey("Id");
+
+                b.HasIndex("UserId", "RuleId", "MailKey")
+                    .HasDatabaseName("ix_mail_rule_log_key");
+
+                b.ToTable("mail_rule_log");
+            });
+
+        modelBuilder.Entity("NauAssist.Backend.Features.Infrastructure.Persistence.MailRuleProposalRow", b =>
+            {
+                b.Property<long>("Id")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("INTEGER")
+                    .HasColumnName("id");
+
+                b.Property<string>("CreatedAt")
+                    .IsRequired()
+                    .HasColumnType("TEXT")
+                    .HasColumnName("created_at");
+
+                b.Property<string>("ExecutedAt")
+                    .HasColumnType("TEXT")
+                    .HasColumnName("executed_at");
+
+                b.Property<string>("Kind")
+                    .IsRequired()
+                    .HasColumnType("TEXT")
+                    .HasColumnName("kind");
+
+                b.Property<string>("PayloadJson")
+                    .IsRequired()
+                    .HasColumnType("TEXT")
+                    .HasColumnName("payload_json");
+
+                b.Property<long?>("RuleId")
+                    .HasColumnType("INTEGER")
+                    .HasColumnName("rule_id");
+
+                b.Property<string>("Status")
+                    .IsRequired()
+                    .HasColumnType("TEXT")
+                    .HasColumnName("status");
+
+                b.Property<string>("UserId")
+                    .IsRequired()
+                    .HasColumnType("TEXT")
+                    .HasColumnName("user_id");
+
+                b.HasKey("Id");
+
+                b.ToTable("mail_rule_proposals");
+            });
+
+        modelBuilder.Entity("NauAssist.Backend.Features.Infrastructure.Persistence.MailRuleRow", b =>
+            {
+                b.Property<long>("Id")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("INTEGER")
+                    .HasColumnName("id");
+
+                b.Property<long?>("AccountId")
+                    .HasColumnType("INTEGER")
+                    .HasColumnName("account_id");
+
+                b.Property<string>("CreatedAt")
+                    .IsRequired()
+                    .HasColumnType("TEXT")
+                    .HasColumnName("created_at");
+
+                b.Property<string>("EffectiveFrom")
+                    .IsRequired()
+                    .HasColumnType("TEXT")
+                    .HasColumnName("effective_from");
+
+                b.Property<bool>("Enabled")
+                    .HasColumnType("INTEGER")
+                    .HasColumnName("enabled");
+
+                b.Property<string>("FromAddress")
+                    .HasColumnType("TEXT")
+                    .HasColumnName("from_address");
+
+                b.Property<string>("FromDomain")
+                    .HasColumnType("TEXT")
+                    .HasColumnName("from_domain");
+
+                b.Property<bool>("MarkSeen")
+                    .HasColumnType("INTEGER")
+                    .HasColumnName("mark_seen");
+
+                b.Property<string>("MoveToFolder")
+                    .HasColumnType("TEXT")
+                    .HasColumnName("move_to_folder");
+
+                b.Property<string>("Name")
+                    .IsRequired()
+                    .HasColumnType("TEXT")
+                    .HasColumnName("name");
+
+                b.Property<int>("Priority")
+                    .HasColumnType("INTEGER")
+                    .HasColumnName("priority");
+
+                b.Property<string>("SetImportance")
+                    .HasColumnType("TEXT")
+                    .HasColumnName("set_importance");
+
+                b.Property<string>("SubjectContains")
+                    .HasColumnType("TEXT")
+                    .HasColumnName("subject_contains");
+
+                b.Property<string>("ToContains")
+                    .HasColumnType("TEXT")
+                    .HasColumnName("to_contains");
+
+                b.Property<string>("UpdatedAt")
+                    .IsRequired()
+                    .HasColumnType("TEXT")
+                    .HasColumnName("updated_at");
+
+                b.Property<string>("UserId")
+                    .IsRequired()
+                    .HasColumnType("TEXT")
+                    .HasColumnName("user_id");
+
+                b.HasKey("Id");
+
+                b.HasIndex("UserId")
+                    .HasDatabaseName("ix_mail_rules_user");
+
+                b.ToTable("mail_rules");
             });
 
         modelBuilder.Entity("NauAssist.Backend.Features.Infrastructure.Persistence.MailTrashLogRow", b =>
