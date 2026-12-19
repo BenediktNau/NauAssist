@@ -68,7 +68,7 @@ public sealed class ImapObserver : ISourceObserver
                 {
                     try
                     {
-                        await PollFolderAsync(client, folderName, cursor, all, ct);
+                        await PollFolderAsync(client, folderName, cursor, creds, all, ct);
                     }
                     catch (Exception ex)
                     {
@@ -94,6 +94,7 @@ public sealed class ImapObserver : ISourceObserver
         MailKit.Net.Imap.ImapClient client,
         string folderName,
         Dictionary<string, FolderCursor> cursor,
+        ImapCredentials creds,
         List<RawSignal> output,
         CancellationToken ct)
     {
@@ -117,7 +118,7 @@ public sealed class ImapObserver : ISourceObserver
 
         var lastUid = prev!.LastUid;
         var search = SearchQuery.Uids(new UniqueIdRange(new UniqueId(lastUid + 1), UniqueId.MaxValue));
-        var hits = await folder.SearchAsync(search, ct);
+        var hits = OnlyNewerThan(await folder.SearchAsync(search, ct), lastUid);
         if (hits.Count == 0) return;
 
         foreach (var uid in hits)
@@ -125,7 +126,9 @@ public sealed class ImapObserver : ISourceObserver
             try
             {
                 var message = await folder.GetMessageAsync(uid, ct);
-                var signal = BuildSignal(message, folderName);
+                // Eigene Mails (z. B. die eigene Antwort im Thread oder im Gesendet-Ordner)
+                // sind keine Anfragen an den Nutzer — kein Antwort-Entwurf darauf.
+                var signal = IsOwnMessage(message, creds) ? null : BuildSignal(message, folderName);
                 if (signal is not null)
                 {
                     output.Add(signal);
@@ -141,6 +144,27 @@ public sealed class ImapObserver : ISourceObserver
             }
         }
     }
+
+    /// <summary>
+    /// IMAP-Eigenheit: <c>UID n:*</c> liefert immer mindestens die neueste Mail des Ordners,
+    /// auch wenn deren UID kleiner als n ist (<c>*</c> = höchste UID, der Bereich wird dann
+    /// umgedreht). Ohne diesen Filter würde die letzte Mail bei jedem Tick erneut verarbeitet —
+    /// und eine verworfene Empfehlung käme immer wieder.
+    /// </summary>
+    internal static IReadOnlyList<UniqueId> OnlyNewerThan(IEnumerable<UniqueId> hits, uint lastUid)
+        => hits.Where(uid => uid.Id > lastUid).ToList();
+
+    /// <summary>true, wenn die Mail vom Kontoinhaber selbst stammt (Absender = eigene Adresse).</summary>
+    internal static bool IsOwnMessage(MimeMessage message, ImapCredentials creds)
+    {
+        var from = message.From.Mailboxes.FirstOrDefault()?.Address;
+        if (string.IsNullOrWhiteSpace(from)) return false;
+        return IsSameAddress(from, creds.FromAddress) || IsSameAddress(from, creds.Username);
+    }
+
+    private static bool IsSameAddress(string address, string? own)
+        => !string.IsNullOrWhiteSpace(own)
+           && string.Equals(address.Trim(), own.Trim(), StringComparison.OrdinalIgnoreCase);
 
     private static RawSignal? BuildSignal(MimeMessage message, string folderName)
     {
