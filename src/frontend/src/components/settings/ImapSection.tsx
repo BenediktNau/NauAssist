@@ -1,3 +1,4 @@
+import { SectionHead } from "@/components/settings/SectionHead";
 import { useQueryClient } from "@tanstack/react-query";
 import { queryKeys } from "@/hooks/queries";
 import { useEffect, useState } from "react";
@@ -46,23 +47,17 @@ export function ImapSection({ anchor }: ImapSectionProps) {
 
   return (
     <div id={anchor}>
-      <div className="mb-6 pt-2">
-        <div className="mb-4 flex items-center gap-3.5">
-          <span className="font-mono text-[13px] font-bold text-nau-accent">05</span>
-          <span className="h-px w-8 bg-nau-line" />
-          <span className="font-mono text-[10px] tracking-mono-xwide text-nau-fg-dim">
-            E-MAIL (IMAP/SMTP)
-          </span>
-        </div>
-        <h2 className="m-0 mb-2 font-sans text-3xl font-normal leading-tight tracking-tight text-nau-fg">
-          Postfächer.
-        </h2>
-        <p className="m-0 max-w-[640px] font-sans text-sm leading-relaxed text-nau-fg-dim">
-          IMAP fürs Lesen, SMTP für Antworten. Für Gmail braucht's ein App-Passwort
-          (2FA → Sicherheit → App-Passwörter). Du wählst pro Account, welche Ordner
-          der Agent beobachten darf.
-        </p>
-      </div>
+      <SectionHead
+        label="E-Mail (IMAP/SMTP)"
+        title="Postfächer."
+        kicker={
+          <>
+            IMAP fürs Lesen, SMTP für Antworten. Für Gmail braucht's ein App-Passwort (2FA →
+            Sicherheit → App-Passwörter). Du wählst pro Account, welche Ordner der Agent beobachten
+            darf.
+          </>
+        }
+      />
 
       {error && (
         <div className="mb-4 rounded-xl border border-nau-danger bg-white/[0.02] px-4 py-3 font-mono text-[11px] tracking-mono text-nau-danger">
@@ -133,9 +128,7 @@ function ImapAccountCard({ account, onChanged }: AccountCardProps) {
   };
 
   const toggle = (f: string) =>
-    setDraftAllowlist((prev) =>
-      prev.includes(f) ? prev.filter((x) => x !== f) : [...prev, f],
-    );
+    setDraftAllowlist((prev) => (prev.includes(f) ? prev.filter((x) => x !== f) : [...prev, f]));
 
   const saveAllowlist = async () => {
     setSavingAllowlist(true);
@@ -172,8 +165,8 @@ function ImapAccountCard({ account, onChanged }: AccountCardProps) {
   };
 
   const dirty =
-    draftAllowlist.length !== account.allowlist.length
-    || draftAllowlist.some((r) => !account.allowlist.includes(r));
+    draftAllowlist.length !== account.allowlist.length ||
+    draftAllowlist.some((r) => !account.allowlist.includes(r));
 
   return (
     <li className="rounded-xl border border-nau-line bg-white/[0.02] p-4">
@@ -332,7 +325,11 @@ function AddImapForm({ onCreated, onCancel }: AddFormProps) {
     setBusy(true);
     setError(null);
     try {
-      await createImapAccount(displayName.trim() || username.trim() || "Postfach", creds(), allowlist);
+      await createImapAccount(
+        displayName.trim() || username.trim() || "Postfach",
+        creds(),
+        allowlist,
+      );
       await onCreated();
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
@@ -369,7 +366,11 @@ function AddImapForm({ onCreated, onCancel }: AddFormProps) {
           <div className="flex items-center gap-3">
             <Input value={imapPort} onChange={setImapPort} className="max-w-[120px]" />
             <label className="flex items-center gap-2 font-mono text-[11px] text-nau-fg-dim">
-              <input type="checkbox" checked={imapSsl} onChange={(e) => setImapSsl(e.target.checked)} />
+              <input
+                type="checkbox"
+                checked={imapSsl}
+                onChange={(e) => setImapSsl(e.target.checked)}
+              />
               SSL
             </label>
           </div>

@@ -1,3 +1,4 @@
+import { SectionHead } from "@/components/settings/SectionHead";
 import { useEffect, useState } from "react";
 import { getPersona, resetPersona, type PersonaDto } from "@/api/settings";
 
@@ -25,7 +26,8 @@ export function PersonaSection({ anchor }: PersonaSectionProps) {
   }, []);
 
   const onReset = async () => {
-    if (!confirm("Persona-Memory wirklich zurücksetzen? Der Agent fängt dann wieder bei Null an.")) return;
+    if (!confirm("Persona-Memory wirklich zurücksetzen? Der Agent fängt dann wieder bei Null an."))
+      return;
     setBusy(true);
     setError(null);
     try {
@@ -40,23 +42,17 @@ export function PersonaSection({ anchor }: PersonaSectionProps) {
 
   return (
     <div id={anchor}>
-      <div className="mb-6 pt-2">
-        <div className="mb-4 flex items-center gap-3.5">
-          <span className="font-mono text-[13px] font-bold text-nau-accent">03</span>
-          <span className="h-px w-8 bg-nau-line" />
-          <span className="font-mono text-[10px] tracking-mono-xwide text-nau-fg-dim">
-            PERSONA-MEMORY
-          </span>
-        </div>
-        <h2 className="m-0 mb-2 font-sans text-3xl font-normal leading-tight tracking-tight text-nau-fg">
-          Was der Agent über dich gelernt hat.
-        </h2>
-        <p className="m-0 max-w-[640px] font-sans text-sm leading-relaxed text-nau-fg-dim">
-          Der autonome Agent darf hier (und nur hier) sein eigenes Kontextfeld pflegen
-          &mdash; Schreibstil, aktuelle Prioritäten, Projekte, Freizeit. Read-only im Chat-Agent.
-          Hartes Limit 400 Zeichen.
-        </p>
-      </div>
+      <SectionHead
+        label="Persona-Memory"
+        title="Was der Agent über dich gelernt hat."
+        kicker={
+          <>
+            Der autonome Agent darf hier (und nur hier) sein eigenes Kontextfeld pflegen &mdash;
+            Schreibstil, aktuelle Prioritäten, Projekte, Freizeit. Read-only im Chat-Agent. Hartes
+            Limit 400 Zeichen.
+          </>
+        }
+      />
 
       {error && (
         <div className="mb-4 rounded-xl border border-nau-danger bg-white/[0.02] px-4 py-3 font-mono text-[11px] tracking-mono text-nau-danger">

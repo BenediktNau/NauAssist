@@ -115,7 +115,7 @@ export function WatchersPage() {
                 <p className="mb-3 text-sm text-nau-fg-dim">{job.goal}</p>
 
                 {job.lastSummary && (
-                  <p className="mb-3 border-l-2 border-nau-line pl-3 text-sm text-nau-fg">
+                  <p className="mb-3 rounded-xl bg-white/[0.03] px-3 py-2 text-sm text-nau-fg">
                     {job.lastSummary}
                   </p>
                 )}

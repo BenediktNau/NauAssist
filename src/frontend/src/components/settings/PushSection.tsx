@@ -1,3 +1,4 @@
+import { SectionHead } from "@/components/settings/SectionHead";
 import { useEffect, useState } from "react";
 import {
   deleteSubscription,
@@ -104,23 +105,17 @@ export function PushSection({ anchor }: PushSectionProps) {
 
   return (
     <div id={anchor}>
-      <div className="mb-6 pt-2">
-        <div className="mb-4 flex items-center gap-3.5">
-          <span className="font-mono text-[13px] font-bold text-nau-accent">04</span>
-          <span className="h-px w-8 bg-nau-line" />
-          <span className="font-mono text-[10px] tracking-mono-xwide text-nau-fg-dim">
-            PUSH-NOTIFICATIONS
-          </span>
-        </div>
-        <h2 className="m-0 mb-2 font-sans text-3xl font-normal leading-tight tracking-tight text-nau-fg">
-          Aufs Handy.
-        </h2>
-        <p className="m-0 max-w-[640px] font-sans text-sm leading-relaxed text-nau-fg-dim">
-          Web Push für PWAs &mdash; tippe auf die Benachrichtigung und springst direkt in die
-          Empfehlungen. Auf iOS musst du die App vorher per &quot;Zum Home-Bildschirm
-          hinzufügen&quot; installieren (iOS 16.4+).
-        </p>
-      </div>
+      <SectionHead
+        label="Push-Benachrichtigungen"
+        title="Aufs Handy."
+        kicker={
+          <>
+            Web Push für PWAs &mdash; tippe auf die Benachrichtigung und springst direkt in die
+            Empfehlungen. Auf iOS musst du die App vorher per &quot;Zum Home-Bildschirm
+            hinzufügen&quot; installieren (iOS 16.4+).
+          </>
+        }
+      />
 
       {error && (
         <div className="mb-4 rounded-xl border border-nau-danger bg-white/[0.02] px-4 py-3 font-mono text-[11px] tracking-mono text-nau-danger">

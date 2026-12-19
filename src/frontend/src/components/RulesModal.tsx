@@ -126,7 +126,7 @@ function RuleRow({ rule }: RuleRowProps) {
   const created = format(new Date(rule.createdAt), "d. MMM yyyy", { locale: de });
 
   return (
-    <div className="border-l-2 border-nau-line bg-white/[0.02] px-4 py-3">
+    <div className="rounded-xl bg-white/[0.02] px-4 py-3">
       <div className="font-sans text-[14px] leading-snug text-nau-fg">{rule.text}</div>
       <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 font-mono text-[10px] tracking-mono text-nau-fg-dim">
         <DaysOfWeekBadge mask={rule.daysOfWeek} />

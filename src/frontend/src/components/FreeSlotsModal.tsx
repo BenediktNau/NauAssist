@@ -60,7 +60,7 @@ export function FreeSlotsModal({ open, onClose }: FreeSlotsModalProps) {
       setSlots(result);
     } catch (e) {
       if (e instanceof NotConnectedError) {
-        setError("Google-Kalender ist nicht verbunden.");
+        setError("Dein Kalender ist nicht verbunden.");
       } else {
         setError(e instanceof Error ? e.message : "Suche fehlgeschlagen.");
       }
@@ -197,7 +197,7 @@ function SlotRow({ slot }: SlotRowProps) {
         : "border-nau-danger/60 text-nau-danger";
 
   return (
-    <div className="grid grid-cols-[1fr_auto_auto] items-center gap-3 border-l-2 border-nau-line bg-white/[0.02] px-3 py-1.5">
+    <div className="grid grid-cols-[1fr_auto_auto] items-center gap-3 rounded-xl bg-white/[0.02] px-3 py-1.5">
       <span className="font-mono text-[11px] tracking-mono text-nau-fg">{time}</span>
       <span className={`border px-1.5 py-0.5 font-mono text-[9px] tracking-mono ${statusClass}`}>
         {STATUS_LABEL[slot.status]}

@@ -1,3 +1,4 @@
+import { SectionHead } from "@/components/settings/SectionHead";
 import { useQueryClient } from "@tanstack/react-query";
 import { queryKeys } from "@/hooks/queries";
 import { useEffect, useRef, useState } from "react";
@@ -50,8 +51,8 @@ export function WhatsAppSection({ anchor }: WhatsAppSectionProps) {
   }, [accounts, queryClient]);
 
   return (
-    <div id={anchor} className="mt-14">
-      <SectionHead n={6} label="WHATSAPP" title="WhatsApp-Nummer." />
+    <div id={anchor}>
+      <SectionHead label="WhatsApp" title="WhatsApp-Nummer." />
       <p className="mb-4 max-w-[640px] font-sans text-sm leading-relaxed text-nau-fg-dim">
         Verbinde eine WhatsApp-Nummer per QR-Scan. Der Agent liest die freigegebenen
         Chats und schlägt passende Termin-Slots vor. Inoffizielle Anbindung &mdash; nutze
@@ -99,22 +100,6 @@ export function WhatsAppSection({ anchor }: WhatsAppSectionProps) {
   );
 }
 
-function SectionHead({ n, label, title }: { n: number; label: string; title: string }) {
-  return (
-    <div className="mb-6 pt-2">
-      <div className="mb-4 flex items-center gap-3.5">
-        <span className="font-mono text-[13px] font-bold text-nau-accent">
-          {String(n).padStart(2, "0")}
-        </span>
-        <span className="h-px w-8 bg-nau-line" />
-        <span className="font-mono text-[10px] tracking-mono-xwide text-nau-fg-dim">{label}</span>
-      </div>
-      <h2 className="m-0 mb-2 font-sans text-3xl font-normal leading-tight tracking-tight text-nau-fg">
-        {title}
-      </h2>
-    </div>
-  );
-}
 
 interface WaAccountCardProps {
   account: SourceAccountDto;
