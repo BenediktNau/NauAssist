@@ -15,6 +15,7 @@ import {
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { queryKeys, useCalendarSettingsQuery } from "@/hooks/queries";
 import { PageLoader } from "@/components/nau/PageLoader";
+import { SectionHead } from "@/components/settings/SectionHead";
 import type { AppPage } from "@/App";
 import {
   getLlmSettings,
@@ -76,12 +77,6 @@ function Row({ label, hint, children }: RowProps) {
   );
 }
 
-interface SectionHeadProps {
-  n: number;
-  label: string;
-  title: ReactNode;
-  kicker?: string;
-}
 
 /** Hinweis für Nicht-Admins: instanzweite Einstellungen sind nur lesbar. */
 function AdminOnlyNotice() {
@@ -92,27 +87,6 @@ function AdminOnlyNotice() {
   );
 }
 
-function SectionHead({ n, label, title, kicker }: SectionHeadProps) {
-  return (
-    <div className="mb-6 pt-2">
-      <div className="mb-4 flex items-center gap-3.5">
-        <span className="font-mono text-[13px] font-bold text-nau-accent">
-          {String(n).padStart(2, "0")}
-        </span>
-        <span className="h-px w-8 bg-nau-line" />
-        <span className="font-mono text-[10px] tracking-mono-xwide text-nau-fg-dim">{label}</span>
-      </div>
-      <h2 className="m-0 mb-2 font-sans text-3xl font-normal leading-tight tracking-tight text-nau-fg">
-        {title}
-      </h2>
-      {kicker && (
-        <p className="m-0 max-w-[600px] font-sans text-sm leading-relaxed text-nau-fg-dim">
-          {kicker}
-        </p>
-      )}
-    </div>
-  );
-}
 
 function TextInput({
   value,
@@ -297,8 +271,8 @@ interface NavMeta {
 }
 
 const NAV_META: Record<SectionKey, NavMeta> = {
-  llm: { label: "Sprachmodell", hint: "Modell · Prompt · Ollama", Icon: Cpu },
-  calendar: { label: "Kalender", hint: "Google · Arbeitszeiten", Icon: CalendarDays },
+  llm: { label: "Sprachmodell", hint: "Anbieter · Modell · Prompt", Icon: Cpu },
+  calendar: { label: "Kalender", hint: "Google oder Mailcow · Arbeitszeiten", Icon: CalendarDays },
   persona: { label: "Persona", hint: "Was Nau über dich weiß", Icon: User },
   push: { label: "Push", hint: "Benachrichtigungen", Icon: Bell },
   pushover: { label: "Pushover", hint: "Push aufs Handy (extern)", Icon: BellRing },
@@ -452,10 +426,10 @@ export function SettingsPage({ onNavigate }: SettingsPageProps) {
                     onClick={() => setActive(k)}
                     aria-current={on ? "page" : undefined}
                     className={
-                      "flex cursor-pointer items-center gap-3 border-l-2 px-3 py-2.5 text-left transition-colors " +
+                      "flex cursor-pointer items-center gap-3 rounded-xl px-3 py-2.5 text-left transition-colors " +
                       (on
-                        ? "border-nau-accent bg-nau-accent/10 text-nau-fg"
-                        : "border-transparent bg-transparent text-nau-fg-dim hover:text-nau-fg")
+                        ? "bg-white/[0.07] text-nau-fg"
+                        : "bg-transparent text-nau-fg-dim hover:bg-white/[0.03] hover:text-nau-fg")
                     }
                   >
                     <m.Icon size={18} strokeWidth={on ? 1.9 : 1.6} />
@@ -742,9 +716,7 @@ export function LlmSection({
 
   return (
     <div id="section-llm">
-      <SectionHead
-        n={1}
-        label="SPRACHMODELL"
+      <SectionHead label="Sprachmodell"
         title="Wie Nau denkt."
         kicker="Du nutzt dein eigenes Modell mit deinem eigenen Key – Ollama auf deinem Server, ChatGPT oder Claude."
       />
@@ -1080,9 +1052,7 @@ export function CalendarSection({
 
   return (
     <div id="section-calendar">
-      <SectionHead
-        n={2}
-        label="KALENDER"
+      <SectionHead label="Kalender"
         title={usesCalDav ? "Mailcow-Kalender." : "Google-Kalender."}
         kicker="Woher Nau deine Termine liest + wie es sich in deinem Kalender verhält."
       />

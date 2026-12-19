@@ -12,7 +12,7 @@ export interface CalendarEvent {
 
 export class NotConnectedError extends Error {
   constructor() {
-    super("Google-Kalender ist nicht verbunden.");
+    super("Dein Kalender ist nicht verbunden.");
     this.name = "NotConnectedError";
   }
 }

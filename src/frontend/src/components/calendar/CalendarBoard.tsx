@@ -184,7 +184,6 @@ export function CalendarBoard({
     return (
       <NotConnected
         onNavigate={onNavigate}
-        hasGoogleCredentials={settings?.hasGoogleCredentials ?? false}
       />
     );
   }

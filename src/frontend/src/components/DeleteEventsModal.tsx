@@ -44,7 +44,7 @@ export function DeleteEventsModal({ open, onClose, onMutated }: DeleteEventsModa
       .catch((e) => {
         if (cancelled) return;
         if (e instanceof NotConnectedError) {
-          setError("Google-Kalender ist nicht verbunden.");
+          setError("Dein Kalender ist nicht verbunden.");
         } else {
           setError(e instanceof Error ? e.message : "Laden fehlgeschlagen.");
         }
@@ -232,10 +232,8 @@ function EventRow({ event, checked, onToggle }: EventRowProps) {
   return (
     <label
       className={
-        "flex cursor-pointer items-center gap-3 border-l-2 px-3 py-2 transition-colors " +
-        (checked
-          ? "border-nau-accent bg-white/[0.04]"
-          : "border-nau-line bg-white/[0.02] hover:bg-white/[0.04]")
+        "flex cursor-pointer items-center gap-3 rounded-xl px-3 py-2 transition-colors " +
+        (checked ? "bg-white/[0.07] text-nau-fg" : "bg-white/[0.02] hover:bg-white/[0.04]")
       }
     >
       <input

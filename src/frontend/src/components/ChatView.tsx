@@ -208,13 +208,7 @@ function WelcomeBlock({ onPickPrompt }: WelcomeBlockProps) {
 
   return (
     <div className="flex flex-col justify-center py-6 lg:py-10">
-      <div className="mb-6 flex items-center gap-3.5 lg:mb-10">
-        <span className="font-mono text-[15px] font-bold text-nau-accent">01</span>
-        <span className="h-px w-10 bg-nau-line" />
-        <span className="font-mono text-[12px] tracking-mono-wide text-nau-fg-dim">
-          GUTEN MORGEN, NAU
-        </span>
-      </div>
+      <div className="mb-6 font-sans text-sm font-medium text-nau-fg-dim lg:mb-10">{greeting()}</div>
 
       <h1 className="m-0 mb-5 font-sans text-[34px] font-normal leading-[1.05] tracking-tight text-nau-fg lg:text-6xl">
         Was steht heute
@@ -269,4 +263,12 @@ function LlmMissingNotice({ onSetup }: { onSetup: () => void }) {
       </button>
     </div>
   );
+}
+
+/** Begrüßung nach Tageszeit statt immer „Guten Morgen“. */
+function greeting(now = new Date()): string {
+  const h = now.getHours();
+  if (h < 11) return "Guten Morgen";
+  if (h < 18) return "Guten Tag";
+  return "Guten Abend";
 }

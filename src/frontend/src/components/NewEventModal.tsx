@@ -155,7 +155,7 @@ export function NewEventModal({ open, onClose, onCreated }: NewEventModalProps) 
       onClose();
     } catch (e) {
       if (e instanceof NotConnectedError) {
-        setError("Google-Kalender ist nicht verbunden.");
+        setError("Dein Kalender ist nicht verbunden.");
       } else {
         setError(e instanceof Error ? e.message : "Anlegen fehlgeschlagen.");
       }

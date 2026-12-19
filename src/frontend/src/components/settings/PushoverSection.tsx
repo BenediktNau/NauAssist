@@ -1,3 +1,4 @@
+import { SectionHead } from "@/components/settings/SectionHead";
 import { useEffect, useState } from "react";
 import { getPushoverSettings, updatePushoverSettings } from "@/api/pushover";
 
@@ -71,6 +72,11 @@ export function PushoverSection({ anchor }: PushoverSectionProps) {
 
   return (
     <section id={anchor} className="flex flex-col gap-4">
+      <SectionHead
+        label="Pushover"
+        title="Push über Pushover."
+        kicker="Für Meldungen von Watch-Jobs aufs Handy, auch ohne installierte App."
+      />
       <div className="font-mono text-[11px] tracking-mono text-nau-fg-dim">
         {configured === null
           ? "// STATUS: LADE …"

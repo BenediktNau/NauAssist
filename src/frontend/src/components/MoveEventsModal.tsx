@@ -52,7 +52,7 @@ export function MoveEventsModal({ open, onClose, onMutated }: MoveEventsModalPro
       .catch((e) => {
         if (cancelled) return;
         if (e instanceof NotConnectedError) {
-          setError("Google-Kalender ist nicht verbunden.");
+          setError("Dein Kalender ist nicht verbunden.");
         } else {
           setError(e instanceof Error ? e.message : "Laden fehlgeschlagen.");
         }
