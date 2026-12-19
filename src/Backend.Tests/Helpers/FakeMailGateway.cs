@@ -22,6 +22,9 @@ public sealed class FakeMailGateway : IMailGateway
     };
 
     public bool FailFetch { get; set; }
+    public bool FailMove { get; set; }
+    public int MoveCalls { get; private set; }
+    public List<(string Folder, uint Uid, bool Seen)> SeenCalls { get; } = [];
 
     public MailSummary Add(
         string folder,
@@ -79,6 +82,8 @@ public sealed class FakeMailGateway : IMailGateway
         SourceAccount account, string folder, uint uid, string targetFolder,
         bool createTargetIfMissing, bool allowTrashTarget, CancellationToken ct, MailIdentity? expected = null)
     {
+        MoveCalls++;
+        if (FailMove) throw new InvalidOperationException("IMAP-Move fehlgeschlagen");
         var source = Resolve(folder) ?? throw new ArgumentException($"Ordner '{folder}' nicht gefunden.");
         var target = Resolve(targetFolder);
         if (target is null)
@@ -104,7 +109,10 @@ public sealed class FakeMailGateway : IMailGateway
     }
 
     public Task SetSeenAsync(SourceAccount account, string folder, uint uid, bool seen, CancellationToken ct)
-        => Task.CompletedTask;
+    {
+        SeenCalls.Add((folder, uid, seen));
+        return Task.CompletedTask;
+    }
 
     private string? Resolve(string name) => name.ToLowerInvariant() switch
     {
