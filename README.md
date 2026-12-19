@@ -175,7 +175,11 @@ docker compose up -d        # baut/zieht das Image, startet einen Container
 Statt selbst zu bauen, kannst du das vorgebaute Image nutzen:
 `ghcr.io/benediktnau/nauassist:latest`.
 
-### Ersteinrichtung (in den Settings, nach dem ersten Start)
+### Ersteinrichtung (Assistent oder Settings, nach dem ersten Start)
+
+Neue Nutzer führt der **Einrichtungs-Assistent** durch Modell (Pflicht) → Kalender → Mail → WhatsApp.
+Er öffnet sich über „MODELL EINRICHTEN →“ in der Chat-Sperre und ist jederzeit über
+„// EINRICHTUNGS-ASSISTENT“ in den Einstellungen erreichbar. Dieselben Schritte gehen auch einzeln:
 
 1. **Sprachmodell** wählen — Ollama (Base-URL), ChatGPT oder Claude, jeweils mit eigenem Key, dann Modell.
 2. **Kalender** — entweder **Mailcow/CALDAV**: Server, E-Mail und Passwort eintragen; NauAssist
