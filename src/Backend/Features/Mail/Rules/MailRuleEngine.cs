@@ -76,7 +76,7 @@ public sealed class MailRuleEngine
             if (!accounts.TryGetValue(mail.AccountId, out var account)) continue;
 
             var key = MailRuleMatcher.MailKey(mail);
-            var applicable = rules.Where(r => !handled.Contains((r.Id, key))).ToList();
+            var applicable = rules.Where(r => !handled.Contains((r.Id, mail.AccountId, key))).ToList();
             var outcome = MailRuleMatcher.Evaluate(applicable, mail, account.CreatedAt, ignoreEffectiveFrom);
 
             if (outcome.IsEmpty)

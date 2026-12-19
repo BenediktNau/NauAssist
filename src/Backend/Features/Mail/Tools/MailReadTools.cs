@@ -33,7 +33,7 @@ public sealed class ListUnansweredMailsTool : MailToolBase
     protected override async Task<object> RunAsync(JsonElement args, CancellationToken ct)
     {
         var mails = await _mails.ListUnansweredAsync(Flag(args, "important_only"), ct);
-        if (mails.Count > 0) _turn.MarkMailContentSeen();
+        if (mails.Count > 0) _turn.MarkUntrustedContentSeen();
         return new
         {
             ok = true,
@@ -90,7 +90,7 @@ public sealed class SearchMailTool : MailToolBase
         var limit = args.TryGetProperty("limit", out var l) && l.TryGetInt32(out var n) ? n : 10;
 
         var hits = await _gateway.SearchAsync(account, folder, OptionalString(args, "query"), limit, ct);
-        if (hits.Count > 0) _turn.MarkMailContentSeen();
+        if (hits.Count > 0) _turn.MarkUntrustedContentSeen();
         return new { ok = true, mails = hits.Select(m => Describe(account.Id, m)) };
     }
 }
@@ -125,7 +125,7 @@ public sealed class ReadMailTool : MailToolBase
         var account = await ResolveAccountAsync(args, ct);
         var mail = await _gateway.ReadAsync(account, RequiredString(args, "folder"), RequiredUid(args), ct)
             ?? throw new ArgumentException("Mail nicht gefunden.");
-        _turn.MarkMailContentSeen();
+        _turn.MarkUntrustedContentSeen();
         return new
         {
             ok = true,

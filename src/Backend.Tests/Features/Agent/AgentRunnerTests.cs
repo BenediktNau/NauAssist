@@ -83,6 +83,36 @@ public sealed class AgentRunnerTests
         echoTool.ExecutionCount.Should().Be(1);
     }
 
+    [Theory]
+    [InlineData("echo", true)]
+    [InlineData("create_mail_rule", false)]
+    [InlineData("list_mail_folders", false)]
+    public async Task Run_MarksUntrustedContent_ForAllButTrustedTools(string toolName, bool expectedUntrusted)
+    {
+        var llm = new FakeLlmClient();
+        llm.QueueResponse(new ToolCallChunk(new LlmToolCall(
+            Id: "call-1",
+            Name: toolName,
+            Arguments: JsonDocument.Parse("{}").RootElement)));
+        llm.QueueResponse(new TextDeltaChunk("fertig"));
+        var turn = new NauAssist.Backend.Features.Chat.ChatTurnContext();
+        turn.Begin(DateTimeOffset.UtcNow);
+
+        var runner = new AgentRunner(llm, new[] { (ITool)new NamedTool(toolName) },
+            Options.Create(new AgentOptions()),
+            NullLogger<AgentRunner>.Instance,
+            DefaultClock,
+            DefaultCalendarContext,
+            DefaultSettings,
+            turn);
+
+        await foreach (var _ in runner.HandleAsync(new List<LlmMessage> { new("user", "Hi") }, CancellationToken.None))
+        {
+        }
+
+        turn.UntrustedContentSeen.Should().Be(expectedUntrusted);
+    }
+
     [Fact]
     public async Task Run_PresentProposalsTool_EmitsProposalsEvent_WithoutCallingTool()
     {
@@ -221,6 +251,16 @@ public sealed class AgentRunnerTests
             ExecutionCount++;
             return Task.FromResult(args);
         }
+    }
+
+    private sealed class NamedTool(string name) : ITool
+    {
+        public string Name => name;
+        public string Description => "Test-Tool";
+        public JsonElement ParameterSchema { get; } =
+            JsonDocument.Parse("""{"type":"object"}""").RootElement;
+        public Task<JsonElement> ExecuteAsync(JsonElement args, CancellationToken ct) =>
+            Task.FromResult(JsonDocument.Parse("""{"ok":true}""").RootElement);
     }
 
     private sealed class ThrowingTool : ITool

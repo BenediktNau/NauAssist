@@ -14,7 +14,7 @@ partial class SqliteNauAssistDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261219130514_MailRules";
+    public override string LastMigrationId => "20261219131806_MailRules";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -479,7 +479,7 @@ partial class SqliteNauAssistDbContextModelSnapshot : ModelSnapshot
 
                 b.HasKey("Id");
 
-                b.HasIndex("UserId", "RuleId", "MailKey")
+                b.HasIndex("UserId", "RuleId", "AccountId", "MailKey")
                     .HasDatabaseName("ix_mail_rule_log_key");
 
                 b.ToTable("mail_rule_log");

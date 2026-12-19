@@ -16,7 +16,7 @@ partial class PostgresNauAssistDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261219130516_MailRules";
+    public override string LastMigrationId => "20261219131822_MailRules";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -488,7 +488,7 @@ partial class PostgresNauAssistDbContextModelSnapshot : ModelSnapshot
 
                 b.HasKey("Id");
 
-                b.HasIndex("UserId", "RuleId", "MailKey")
+                b.HasIndex("UserId", "RuleId", "AccountId", "MailKey")
                     .HasDatabaseName("ix_mail_rule_log_key");
 
                 b.ToTable("mail_rule_log");

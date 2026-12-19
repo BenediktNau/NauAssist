@@ -179,19 +179,19 @@ public sealed class MailRuleRepository
             .ExecuteUpdateAsync(s => s.SetProperty(m => m.RuleImportance, wire), ct);
     }
 
-    /// <summary>Welche (Regel, Mail-Schlüssel)-Paare schon einmal angewendet wurden.</summary>
-    public async Task<IReadOnlySet<(long RuleId, string MailKey)>> HandledKeysAsync(
+    /// <summary>Welche (Regel, Postfach, Mail-Schlüssel)-Kombinationen schon einmal angewendet wurden.</summary>
+    public async Task<IReadOnlySet<(long RuleId, long AccountId, string MailKey)>> HandledKeysAsync(
         IReadOnlyCollection<string> mailKeys, CancellationToken ct)
     {
-        if (mailKeys.Count == 0) return new HashSet<(long, string)>();
+        if (mailKeys.Count == 0) return new HashSet<(long, long, string)>();
         await using var db = _db.CreateContext();
         var userId = _user.UserId;
         var keys = mailKeys.Distinct().ToList();
         var rows = await db.MailRuleLog.AsNoTracking()
             .Where(l => l.UserId == userId && keys.Contains(l.MailKey))
-            .Select(l => new { l.RuleId, l.MailKey })
+            .Select(l => new { l.RuleId, l.AccountId, l.MailKey })
             .ToListAsync(ct);
-        return rows.Select(r => (r.RuleId, r.MailKey)).ToHashSet();
+        return rows.Select(r => (r.RuleId, r.AccountId, r.MailKey)).ToHashSet();
     }
 
     public async Task AddLogAsync(MailRuleLogEntry e, CancellationToken ct)

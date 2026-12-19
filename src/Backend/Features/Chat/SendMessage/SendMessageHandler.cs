@@ -53,6 +53,10 @@ public sealed class SendMessageHandler : IStreamCommandHandler<SendMessageReques
         var cutoffTime = await _cutoff.ComputeAsync(request.SessionId, ct);
         var recent = await _messages.GetSinceAsync(request.SessionId, cutoffTime, HistoryWindow, ct);
         var ordered = recent.Reverse().ToList();
+        if (ChatTurnContext.HasUnpromptedAssistantMessage(ordered, windowTruncated: recent.Count >= HistoryWindow))
+        {
+            _turn.MarkUntrustedContentSeen();
+        }
         var history = ordered.Select(MapToLlmMessage).ToList();
 
         var accumulated = new StringBuilder();

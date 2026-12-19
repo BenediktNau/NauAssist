@@ -112,7 +112,7 @@ public sealed class MailRuleRepositoryTests
             "gelesen", "INBOX", null, kit.Now.AddMinutes(1)), Ct);
 
         var handled = await repo.HandledKeysAsync(["k1", "k2", "k3"], Ct);
-        handled.Should().BeEquivalentTo(new[] { (7L, "k1"), (8L, "k2") });
+        handled.Should().BeEquivalentTo(new[] { (7L, 1L, "k1"), (8L, 1L, "k2") });
 
         var log = await repo.ListLogAsync(10, Ct);
         log.Select(l => l.Subject).Should().Equal("Neu", "Alt");

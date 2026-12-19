@@ -193,4 +193,44 @@ public sealed class MailRuleEngineTests
         kit.Gateway.Folders["Ordner"].Should().ContainSingle();
         kit.Gateway.Folders[FakeMailGateway.InboxName].Should().ContainSingle().Which.Subject.Should().Be("Alt 2");
     }
+
+    [Fact]
+    public async Task Rule_SortsSameMessageInSecondAccount()
+    {
+        using var kit = new MailTestKit();
+        await SetupAccountAsync(kit);
+        await RuleAsync(kit, "example.org", "Ordner");
+        kit.Gateway.Add(FakeMailGateway.InboxName, 1, "Newsletter", kit.Now.AddMinutes(5), messageId: "nl@example.org");
+        kit.Now = kit.Now.AddMinutes(10);
+        await kit.Assistant.RunAsync(Ct);
+
+        // Zweites Postfach bekommt dieselbe Mail (gleiche Message-ID) erst im nächsten Takt.
+        var now = kit.Now;
+        kit.Now = now.AddDays(-30);
+        await kit.AddAccountAsync("Zweites");
+        kit.Now = now.AddMinutes(20);
+        kit.Gateway.Folders["Ordner"].Clear();
+        kit.Gateway.Add(FakeMailGateway.InboxName, 50, "Newsletter", now.AddMinutes(-4), messageId: "nl@example.org");
+        kit.QueueTriage("normal", needsReply: false);
+
+        var result = await kit.Assistant.RunAsync(Ct);
+
+        result.RulesApplied.Should().Be(1, "das zweite Postfach hat seine Kopie noch nie sortiert");
+        kit.Gateway.Folders["Ordner"].Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task ApplyToExisting_IncludesMailsOlderThanAccount()
+    {
+        using var kit = new MailTestKit();
+        await kit.AddAccountAsync();
+        kit.Gateway.Add(FakeMailGateway.InboxName, 1, "Bestand", kit.Now.AddDays(-3));
+        kit.QueueTriage("normal", needsReply: false);
+        await kit.Assistant.RunAsync(Ct);
+        var rule = await RuleAsync(kit, "example.org", "Ordner");
+
+        var result = await kit.RuleEngine.ApplyToExistingAsync(rule.Id, kit.Now, Ct);
+
+        result.Applied.Should().Be(1, "der User hat das Aufräumen des Bestands ausdrücklich verlangt");
+    }
 }

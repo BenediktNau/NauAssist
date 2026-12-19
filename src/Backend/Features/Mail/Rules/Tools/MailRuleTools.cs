@@ -54,7 +54,7 @@ public abstract class MailRuleToolBase : MailToolBase
     protected ChatTurnContext Turn { get; }
     protected Func<DateTimeOffset> Clock { get; }
 
-    private bool MustPropose => Turn.UserMessageAt is null || Turn.MailContentSeen;
+    private bool MustPropose => Turn.UserMessageAt is null || Turn.UntrustedContentSeen;
 
     /// <summary>Validiert die Änderung und führt sie aus — oder speichert sie als Vorschlag.</summary>
     protected async Task<object> ProposeOrRunAsync(string kind, long? ruleId, JsonElement args, CancellationToken ct)

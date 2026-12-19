@@ -93,8 +93,9 @@ public sealed class MailRuleMatcherTests
         MailRuleMatcher.Evaluate([Rule(1)], old, AccountCreated, ignoreEffectiveFrom: true).IsEmpty.Should().BeFalse();
 
         var beforeAccount = Mail(receivedAt: T0.AddHours(1));
+        MailRuleMatcher.Evaluate([Rule(1)], beforeAccount, T0.AddHours(2)).IsEmpty.Should().BeTrue();
         MailRuleMatcher.Evaluate([Rule(1)], beforeAccount, T0.AddHours(2), ignoreEffectiveFrom: true)
-            .IsEmpty.Should().BeTrue();
+            .IsEmpty.Should().BeFalse("Aufräumen des Bestands ignoriert beide Stichtage");
     }
 
     [Fact]
@@ -107,6 +108,12 @@ public sealed class MailRuleMatcherTests
         MailRuleMatcher.Validate(new MailRuleConditions(null, " ", null, null), new MailRuleActions("A", false, null))
             .Ok.Should().BeFalse();
         MailRuleMatcher.Validate(c, new MailRuleActions("LinkedIn", false, null)).Ok.Should().BeTrue();
+        foreach (var system in new[] { "inbox", "INBOX", "sent", "Gesendet", "Drafts", "Entwürfe" })
+        {
+            MailRuleMatcher.Validate(c, new MailRuleActions(system, false, null)).Ok.Should().BeFalse(system);
+        }
+        MailRuleMatcher.Validate(new MailRuleConditions(null, "*@", null, null), new MailRuleActions("A", false, null))
+            .Ok.Should().BeFalse("eine leere Domain wäre keine Bedingung");
     }
 
     [Fact]

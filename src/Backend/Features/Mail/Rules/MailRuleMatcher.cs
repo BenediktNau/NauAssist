@@ -8,6 +8,13 @@ public static class MailRuleMatcher
         MailFolders.Trash, "papierkorb", "deleted items", "deleted messages", "gelöschte elemente",
     };
 
+    /// <summary>Systemordner, in die eine Regel nicht verschieben darf (sinnlos oder irreführend).</summary>
+    private static readonly HashSet<string> SystemNames = new(StringComparer.OrdinalIgnoreCase)
+    {
+        MailFolders.Inbox, MailFolders.Sent, "gesendet", "sent items", "sent messages", "gesendete elemente",
+        "drafts", "entwürfe",
+    };
+
     public static bool Matches(MailRuleConditions c, MailMessage mail)
     {
         if (c.IsEmpty) return false;
@@ -44,7 +51,7 @@ public static class MailRuleMatcher
 
     /// <summary>
     /// Wertet alle Regeln für eine Mail aus. Stichtag ist <c>max(EffectiveFrom, accountCreatedAt)</c>;
-    /// <paramref name="ignoreEffectiveFrom"/> hebt nur den Regel-Stichtag auf, nie den des Kontos.
+    /// <paramref name="ignoreEffectiveFrom"/> (ausdrücklich gewünschtes Aufräumen) hebt beide auf.
     /// </summary>
     public static MailRuleOutcome Evaluate(
         IReadOnlyList<MailRule> rules,
@@ -52,7 +59,7 @@ public static class MailRuleMatcher
         DateTimeOffset accountCreatedAt,
         bool ignoreEffectiveFrom = false)
     {
-        if (mail.ReceivedAt < accountCreatedAt) return new MailRuleOutcome(null, false, null, []);
+        if (!ignoreEffectiveFrom && mail.ReceivedAt < accountCreatedAt) return new MailRuleOutcome(null, false, null, []);
 
         var matched = rules
             .Where(r => r.Enabled)
@@ -86,11 +93,19 @@ public static class MailRuleMatcher
 
     public static MailRuleValidation Validate(MailRuleConditions c, MailRuleActions a)
     {
+        if (!string.IsNullOrWhiteSpace(c.FromDomain) && NormalizeDomain(c.FromDomain).Length == 0)
+        {
+            return MailRuleValidation.Fail("from_domain ist leer — z.B. 'linkedin.com' angeben.");
+        }
         if (c.IsEmpty) return MailRuleValidation.Fail("Mindestens eine Bedingung angeben (Absender, Domain, Empfänger oder Betreff).");
         if (a.IsEmpty) return MailRuleValidation.Fail("Mindestens eine Aktion angeben (move_to_folder, mark_seen oder set_importance).");
         if (!string.IsNullOrWhiteSpace(a.MoveToFolder) && TrashNames.Contains(a.MoveToFolder.Trim()))
         {
             return MailRuleValidation.Fail("Regeln dürfen nicht in den Papierkorb verschieben — Löschen läuft über propose_mail_deletion.");
+        }
+        if (!string.IsNullOrWhiteSpace(a.MoveToFolder) && SystemNames.Contains(a.MoveToFolder.Trim()))
+        {
+            return MailRuleValidation.Fail("Posteingang, Gesendet und Entwürfe sind als Ziel nicht erlaubt — für 'wichtig markieren' set_importance verwenden.");
         }
         return MailRuleValidation.Valid;
     }

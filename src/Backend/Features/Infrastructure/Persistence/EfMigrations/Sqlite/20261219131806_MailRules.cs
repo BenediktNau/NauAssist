@@ -5,7 +5,7 @@ using Microsoft.EntityFrameworkCore.Migrations;
 namespace NauAssist.Backend.Features.Infrastructure.Persistence.EfMigrations.Sqlite;
 
 /// <inheritdoc />
-public partial class _20261219130514_MailRules : Migration
+public partial class _20261219131806_MailRules : Migration
 {
     /// <inheritdoc />
     protected override void Up(MigrationBuilder migrationBuilder)
@@ -111,7 +111,7 @@ public partial class _20261219130514_MailRules : Migration
         migrationBuilder.CreateIndex(
             name: "ix_mail_rule_log_key",
             table: "mail_rule_log",
-            columns: new[] { "user_id", "rule_id", "mail_key" });
+            columns: new[] { "user_id", "rule_id", "account_id", "mail_key" });
 
         migrationBuilder.CreateIndex(
             name: "ix_mail_rules_user",

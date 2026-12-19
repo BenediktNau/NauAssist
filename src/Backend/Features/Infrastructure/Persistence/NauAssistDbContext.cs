@@ -151,7 +151,7 @@ public abstract class NauAssistDbContext : DbContext
         b.Entity<MailRuleLogRow>(e =>
         {
             e.ToTable("mail_rule_log");
-            e.HasIndex(x => new { x.UserId, x.RuleId, x.MailKey }).HasDatabaseName("ix_mail_rule_log_key");
+            e.HasIndex(x => new { x.UserId, x.RuleId, x.AccountId, x.MailKey }).HasDatabaseName("ix_mail_rule_log_key");
         });
 
         b.Entity<MailRuleProposalRow>(e => e.ToTable("mail_rule_proposals"));

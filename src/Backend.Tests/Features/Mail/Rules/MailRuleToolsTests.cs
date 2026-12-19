@@ -168,7 +168,7 @@ public sealed class MailRuleToolsTests
         using var kit = await KitAsync();
         await kit.UserSaysAsync("Regeln");
         var id = (await Call(Create(kit), LinkedIn)).GetProperty("rule").GetProperty("id").GetInt64();
-        kit.Turn.MarkMailContentSeen();
+        kit.Turn.MarkUntrustedContentSeen();
 
         var result = await Call(Delete(kit), new { rule_id = id });
 
@@ -203,7 +203,7 @@ public sealed class MailRuleToolsTests
         kit.Gateway.Add(FakeMailGateway.InboxName, 1, "Kontaktanfrage", kit.Now.AddMinutes(5), from: "x@linkedin.com");
         kit.Now = kit.Now.AddMinutes(10);
         await kit.Assistant.RunAsync(Ct);
-        kit.Turn.MarkMailContentSeen();
+        kit.Turn.MarkUntrustedContentSeen();
         await Call(Create(kit), new { name = "PayPal", from_domain = "paypal.de", mark_seen = true });
 
         var result = await Call(List(kit), new { include_log = 5 });
@@ -215,19 +215,34 @@ public sealed class MailRuleToolsTests
     }
 
     [Fact]
-    public void Begin_ResetsMailContentSeen()
+    public void Begin_ResetsUntrustedContentSeen()
     {
         var turn = new ChatTurnContext();
-        turn.MarkMailContentSeen();
-        turn.MailContentSeen.Should().BeTrue();
+        turn.MarkUntrustedContentSeen();
+        turn.UntrustedContentSeen.Should().BeTrue();
 
         turn.Begin(DateTimeOffset.UtcNow);
 
-        turn.MailContentSeen.Should().BeFalse();
+        turn.UntrustedContentSeen.Should().BeFalse();
+    }
+
+    [Theory]
+    [InlineData("u,a,u", false, false)]
+    [InlineData("u,a,a,u", false, true)]
+    [InlineData("a,u", false, true)]
+    [InlineData("a,u", true, false)]
+    [InlineData("a,u,a,u", true, false)]
+    public void History_DetectsUnpromptedAssistantMessages(string roles, bool truncated, bool expected)
+    {
+        var messages = roles.Split(',').Select((r, i) => new Message(
+            i + 1, ChatSessions.Default, r == "u" ? MessageRole.User : MessageRole.Assistant, "x", null, false,
+            DateTimeOffset.UnixEpoch.AddMinutes(i))).ToList();
+
+        ChatTurnContext.HasUnpromptedAssistantMessage(messages, truncated).Should().Be(expected);
     }
 
     [Fact]
-    public async Task ReadTools_MarkMailContentSeen()
+    public async Task ReadTools_MarkUntrustedContentSeen()
     {
         using var kit = await KitAsync();
         kit.Gateway.Add(FakeMailGateway.InboxName, 1, "Hallo", kit.Now.AddHours(-1));
@@ -237,7 +252,7 @@ public sealed class MailRuleToolsTests
 
         await Call(new ListUnansweredMailsTool(kit.Accounts, kit.Mails, kit.Turn), new { });
 
-        kit.Turn.MailContentSeen.Should().BeTrue();
+        kit.Turn.UntrustedContentSeen.Should().BeTrue();
     }
 
     /// <summary>ReadMailTool mit dem Zug-Kontext des Kits.</summary>
