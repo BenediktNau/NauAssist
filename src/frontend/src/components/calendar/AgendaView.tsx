@@ -1,0 +1,122 @@
+import { useEffect, useMemo, useState } from "react";
+import { addDays, format, isSameDay, startOfDay } from "date-fns";
+import { de } from "date-fns/locale";
+import { AgendaRow } from "./AgendaRow";
+import type { PopoverState } from "./EventPopover";
+import type { ParsedEvent } from "./utils";
+
+interface AgendaViewProps {
+  /** Termine im geladenen Zeitraum (ab heute). */
+  events: ParsedEvent[];
+  /** Ende des geladenen Zeitraums (exklusiv). */
+  until: Date;
+  onHoverEvent?: (state: PopoverState | null) => void;
+  onClickEvent: (state: PopoverState) => void;
+  onLoadMore: () => void;
+  loadingMore: boolean;
+}
+
+interface DayGroup {
+  day: Date;
+  events: ParsedEvent[];
+}
+
+/**
+ * „Demnächst“: kommende Termine nach Tagen gruppiert, ohne leere Tage und Stunden.
+ * Mehrtägige Ganztags-Termine erscheinen an jedem ihrer Tage.
+ */
+export function AgendaView({ events, until, onHoverEvent, onClickEvent, onLoadMore, loadingMore }: AgendaViewProps) {
+  const now = useNow();
+  const today = startOfDay(now);
+
+  const groups = useMemo<DayGroup[]>(() => {
+    const byDay = new Map<number, ParsedEvent[]>();
+    const add = (day: Date, e: ParsedEvent) => {
+      const k = day.getTime();
+      const list = byDay.get(k);
+      if (list) list.push(e);
+      else byDay.set(k, [e]);
+    };
+    for (const e of events) {
+      if (e.endDate <= today) continue;
+      if (e.isAllDay) {
+        for (let d = startOfDay(e.startDate < today ? today : e.startDate); d < e.endDate && d < until; d = addDays(d, 1)) {
+          add(d, e);
+        }
+      } else {
+        add(startOfDay(e.startDate < today ? today : e.startDate), e);
+      }
+    }
+    return [...byDay.entries()]
+      .sort(([a], [b]) => a - b)
+      .map(([k, list]) => ({
+        day: new Date(k),
+        events: list.sort((a, b) => {
+          if (a.isAllDay !== b.isAllDay) return a.isAllDay ? -1 : 1;
+          return a.startDate.getTime() - b.startDate.getTime();
+        }),
+      }));
+  }, [events, today, until]);
+
+  const hasToday = groups.length > 0 && isSameDay(groups[0].day, today);
+
+  return (
+    <div className="flex flex-col gap-5">
+      {!hasToday && (
+        <section>
+          <DayHeading day={today} today={today} />
+          <p className="font-sans text-sm text-nau-fg-dim">Heute steht nichts mehr an.</p>
+        </section>
+      )}
+
+      {groups.map((g) => (
+        <section key={g.day.getTime()}>
+          <DayHeading day={g.day} today={today} />
+          <ul className="flex flex-col gap-1.5">
+            {g.events.map((e) => (
+              <li key={`${e.id}-${g.day.getTime()}`}>
+                <AgendaRow event={e} now={now} onHoverEvent={onHoverEvent} onClickEvent={onClickEvent} />
+              </li>
+            ))}
+          </ul>
+        </section>
+      ))}
+
+      {groups.length === 0 && (
+        <p className="font-sans text-sm text-nau-fg-dim">
+          Bis {format(addDays(until, -1), "d. MMMM", { locale: de })} sind keine Termine eingetragen.
+        </p>
+      )}
+
+      <button
+        type="button"
+        onClick={onLoadMore}
+        disabled={loadingMore}
+        className="self-center cursor-pointer rounded-xl border border-nau-line bg-transparent px-4 py-2 font-sans text-sm text-nau-fg-dim hover:text-nau-fg disabled:opacity-50"
+      >
+        {loadingMore ? "Lade …" : "Weitere 30 Tage"}
+      </button>
+    </div>
+  );
+}
+
+function DayHeading({ day, today }: { day: Date; today: Date }) {
+  const diff = Math.round((day.getTime() - today.getTime()) / 86_400_000);
+  const label = diff === 0 ? "Heute" : diff === 1 ? "Morgen" : format(day, "EEEE", { locale: de });
+  const isToday = diff === 0;
+  return (
+    <h3 className="mb-2 flex items-baseline gap-2 font-sans">
+      <span className={`text-[15px] font-semibold ${isToday ? "text-nau-accent" : "text-nau-fg"}`}>{label}</span>
+      <span className="text-[13px] text-nau-fg-dim">{format(day, "d. MMMM", { locale: de })}</span>
+    </h3>
+  );
+}
+
+function useNow(): Date {
+  const [now, setNow] = useState(() => new Date());
+  useEffect(() => {
+    const id = window.setInterval(() => setNow(new Date()), 60_000);
+    return () => window.clearInterval(id);
+  }, []);
+  return now;
+}

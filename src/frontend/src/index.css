@@ -141,25 +141,6 @@ body,
   }
 }
 
-/* ─── Status dot pulse ───────────────────────────────────────── */
-.nau-dot {
-  display: inline-block;
-  border-radius: 9999px;
-}
-.nau-dot.pulse {
-  animation: nau-pulse 1.2s ease-in-out infinite;
-}
-
-@keyframes nau-pulse {
-  0%,
-  100% {
-    opacity: 1;
-  }
-  50% {
-    opacity: 0.35;
-  }
-}
-
 /* Scrollbar styling for the dark theme */
 ::-webkit-scrollbar {
   width: 10px;

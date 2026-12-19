@@ -8,6 +8,8 @@ public sealed record CreateEventRequest(
     DateTimeOffset End,
     string? Description,
     string? Location,
-    bool IsAllDay = false) : IRequest<CreateEventResponse>;
+    bool IsAllDay = false,
+    string? Category = null,
+    bool? IsImportant = null) : IRequest<CreateEventResponse>;
 
 public sealed record CreateEventResponse(string EventId);

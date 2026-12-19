@@ -1,12 +1,15 @@
 using Mediator;
 using NauAssist.Backend.Features.Calendar;
+using NauAssist.Backend.Features.Calendar.Categories;
 using NauAssist.Backend.Features.Calendar.CreateEvent;
 using NauAssist.Backend.Features.Calendar.DeleteEvent;
 using NauAssist.Backend.Features.Calendar.GetCalendarRange;
 using NauAssist.Backend.Features.Calendar.Google;
+using NauAssist.Backend.Features.Infrastructure.Auth;
 using NauAssist.Backend.Features.Calendar.LookupFreeSlots;
 using NauAssist.Backend.Features.Calendar.UpdateEvent;
 using NauAssist.Backend.Features.Rules;
+using NauAssist.Backend.Features.Settings;
 
 namespace NauAssist.Backend.Endpoints;
 
@@ -71,7 +74,9 @@ public static class CalendarEndpoints
                         End: payload.End,
                         Description: payload.Description,
                         Location: payload.Location,
-                        IsAllDay: payload.IsAllDay),
+                        IsAllDay: payload.IsAllDay,
+                        Category: payload.Category,
+                        IsImportant: payload.IsImportant),
                     ct);
                 return Results.Created(
                     $"/api/calendar/events/{response.EventId}",
@@ -159,7 +164,14 @@ public static class CalendarEndpoints
                     End: payload.End,
                     Description: payload.Description,
                     Location: payload.Location,
-                    IsAllDay: payload.IsAllDay);
+                    IsAllDay: payload.IsAllDay,
+                    Category: payload.Category,
+                    // "" = zurück auf automatisch; sonst hat der Nutzer gewählt.
+                    CategorySource: payload.Category is null ? null : payload.Category.Length == 0 ? TagSource.None : TagSource.User,
+                    IsImportant: payload.ImportanceAuto == true ? null : payload.IsImportant,
+                    ImportanceSource: payload.ImportanceAuto == true
+                        ? TagSource.None
+                        : payload.IsImportant is null ? null : TagSource.User);
 
                 await mediator.Send(new UpdateEventRequest(eventId, update, parsedScope.Value), ct);
                 return Results.NoContent();
@@ -230,8 +242,108 @@ public static class CalendarEndpoints
             }
         });
 
+        MapCategoryEndpoints(app);
         return app;
     }
+
+    private static void MapCategoryEndpoints(IEndpointRouteBuilder app)
+    {
+        app.MapGet("/api/calendar/categories", async (
+            IEventCategoryStore store,
+            IAppSettingsRepository settings,
+            CancellationToken ct) =>
+        {
+            return Results.Ok(new CategoriesDto(
+                Categories: await store.GetAsync(ct),
+                Supported: await settings.GetCalendarProviderAsync(ct) == CalendarProviderKind.CalDav,
+                LlmConfigured: await settings.IsLlmConfiguredAsync(ct)));
+        });
+
+        app.MapPut("/api/calendar/categories", async (
+            CategoriesPayload payload,
+            IEventCategoryStore store,
+            CategorizationQueue queue,
+            IUserContext user,
+            Func<DateTimeOffset> clock,
+            CancellationToken ct) =>
+        {
+            try
+            {
+                await store.SetAsync(payload.Categories ?? [], ct);
+            }
+            catch (ArgumentException ex)
+            {
+                return Results.BadRequest(new { error = ex.Message });
+            }
+            // Neue Liste → kommende Termine gleich einordnen.
+            var now = clock();
+            queue.Enqueue(new CategorizationJob(user.UserId, now.AddDays(-7), now.AddDays(60)));
+            return Results.Ok(new { categories = await store.GetAsync(ct) });
+        });
+
+        app.MapPost("/api/calendar/categories/suggest", async (
+            EventCategorizer categorizer,
+            Func<DateTimeOffset> clock,
+            CancellationToken ct) =>
+        {
+            var blocker = await categorizer.CheckAsync(needCategories: false, ct);
+            if (blocker != CategorizeBlocker.None) return Blocked(blocker);
+            try
+            {
+                return Results.Ok(new { categories = await categorizer.SuggestAsync(clock(), ct) });
+            }
+            catch (InvalidOperationException ex)
+            {
+                return Results.Json(new { error = ex.Message, code = "llm_failed" }, statusCode: StatusCodes.Status502BadGateway);
+            }
+            catch (NotAuthenticatedException ex)
+            {
+                return Results.Json(new { error = ex.Message, code = "not_connected" }, statusCode: StatusCodes.Status409Conflict);
+            }
+        });
+
+        app.MapPost("/api/calendar/categorize", async (
+            CategorizePayload payload,
+            EventCategorizer categorizer,
+            CancellationToken ct) =>
+        {
+            if (payload.To <= payload.From)
+            {
+                return Results.BadRequest(new { error = "to muss nach from liegen." });
+            }
+            if ((payload.To - payload.From).TotalDays > MaxSlotRangeDays)
+            {
+                return Results.BadRequest(new { error = $"Range > {MaxSlotRangeDays} Tagen nicht unterstützt." });
+            }
+            var blocker = await categorizer.CheckAsync(needCategories: true, ct);
+            if (blocker != CategorizeBlocker.None) return Blocked(blocker);
+            try
+            {
+                var result = await categorizer.CategorizeAsync(payload.From, payload.To, payload.ReevaluateAi, ct);
+                return Results.Ok(result);
+            }
+            catch (NotAuthenticatedException ex)
+            {
+                return Results.Json(new { error = ex.Message, code = "not_connected" }, statusCode: StatusCodes.Status409Conflict);
+            }
+        });
+    }
+
+    private static IResult Blocked(CategorizeBlocker blocker) => blocker switch
+    {
+        CategorizeBlocker.NotCalDav => Results.Json(
+            new { error = "Kategorien gibt es nur für CalDAV-Kalender.", code = "not_caldav" }, statusCode: StatusCodes.Status409Conflict),
+        CategorizeBlocker.NoCategories => Results.Json(
+            new { error = "Lege zuerst Kategorien an.", code = "no_categories" }, statusCode: StatusCodes.Status409Conflict),
+        _ => Results.Json(
+            new { error = "Kein Sprachmodell eingerichtet.", code = "llm_missing" }, statusCode: StatusCodes.Status409Conflict),
+    };
+
+    public sealed record CategoriesPayload(IReadOnlyList<EventCategory>? Categories);
+
+    public sealed record CategorizePayload(DateTimeOffset From, DateTimeOffset To, bool ReevaluateAi = false);
+
+    private sealed record CategoriesDto(IReadOnlyList<EventCategory> Categories, bool Supported, bool LlmConfigured);
 
     private static CalendarEventDto MapEvent(CalendarEvent ev) => new(
         Id: ev.Id,
@@ -241,7 +353,18 @@ public static class CalendarEndpoints
         Description: ev.Description,
         Location: ev.Location,
         IsAllDay: ev.IsAllDay,
-        IsSeriesInstance: ev.IsSeriesInstance);
+        IsSeriesInstance: ev.IsSeriesInstance,
+        Category: ev.Category,
+        CategorySource: SourceKey(ev.CategorySource),
+        IsImportant: ev.IsImportant,
+        ImportanceSource: SourceKey(ev.ImportanceSource));
+
+    private static string SourceKey(TagSource s) => s switch
+    {
+        TagSource.Ai => "ai",
+        TagSource.User => "user",
+        _ => "none",
+    };
 
     private static FreeSlotDto MapAnnotation(SlotAnnotation a) => new(
         Start: a.Slot.Start,
@@ -266,7 +389,9 @@ public static class CalendarEndpoints
         DateTimeOffset End,
         string? Description,
         string? Location,
-        bool IsAllDay = false);
+        bool IsAllDay = false,
+        string? Category = null,
+        bool? IsImportant = null);
 
     public sealed record UpdateEventPayload(
         string? Title,
@@ -274,7 +399,10 @@ public static class CalendarEndpoints
         DateTimeOffset? End,
         string? Description,
         string? Location,
-        bool? IsAllDay);
+        bool? IsAllDay,
+        string? Category = null,
+        bool? IsImportant = null,
+        bool? ImportanceAuto = null);
 
     /// <summary>
     /// scope: null/leer/"instance" → Instance, "series" → Series, alles andere → null.
@@ -296,7 +424,11 @@ public static class CalendarEndpoints
         string? Description,
         string? Location,
         bool IsAllDay,
-        bool IsSeriesInstance);
+        bool IsSeriesInstance,
+        string? Category,
+        string CategorySource,
+        bool IsImportant,
+        string ImportanceSource);
 
     private sealed record FreeSlotsDto(IReadOnlyList<FreeSlotDto> Slots);
 

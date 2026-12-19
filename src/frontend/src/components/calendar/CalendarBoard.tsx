@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   addDays,
   addMonths,
@@ -9,27 +9,33 @@ import {
   endOfYear,
   format,
   parseISO,
+  startOfDay,
   startOfMonth,
   startOfWeek,
   startOfYear,
 } from "date-fns";
 import { de } from "date-fns/locale";
-import { ChevronLeft, ChevronRight } from "lucide-react";
+import { ChevronLeft, ChevronRight, Plus, Sparkles } from "lucide-react";
 import { MonthView } from "./MonthView";
 import { WeekView, type ParsedProposal } from "./WeekView";
 import { DayView } from "./DayView";
 import { DayStrip } from "./DayStrip";
 import { YearView } from "./YearView";
 import { WhatsNext } from "./WhatsNext";
+import { AgendaView } from "./AgendaView";
 import { NotConnected } from "./NotConnected";
 import { EventPopover, type PopoverState } from "./EventPopover";
-import { parseEvents } from "./utils";
-import { NotConnectedError } from "@/api/calendar";
+import { EventEditor, type EditorState } from "./EventEditor";
+import { CategoryColors, type CategoryColorContext } from "./eventColors";
+import { parseEvents, type ParsedEvent } from "./utils";
+import { categorizeEvents, NotConnectedError } from "@/api/calendar";
 import { useIsMobile, isMobileViewport } from "@/hooks/useIsMobile";
 import { PageLoader } from "@/components/nau/PageLoader";
 import {
   useCalendarRangeQuery,
   useCalendarSettingsQuery,
+  useCategoriesQuery,
+  useInvalidateCalendar,
   useTodayEventsQuery,
 } from "@/hooks/queries";
 import type { AppPage } from "@/App";
@@ -37,7 +43,7 @@ import type { ActiveProposals } from "@/hooks/useChat";
 import type { SlotInfo } from "@/api/types";
 
 export type CalendarBoardVariant = "full" | "compact";
-type ViewMode = "day" | "week" | "month" | "year";
+type ViewMode = "agenda" | "day" | "week" | "month" | "year";
 
 interface CalendarBoardProps {
   variant: CalendarBoardVariant;
@@ -49,6 +55,7 @@ interface CalendarBoardProps {
 }
 
 const HOVER_HIDE_DELAY_MS = 180;
+const AGENDA_STEP_DAYS = 30;
 
 export function CalendarBoard({
   variant,
@@ -57,14 +64,18 @@ export function CalendarBoard({
   onPickProposal,
 }: CalendarBoardProps) {
   const isMobile = useIsMobile();
-  // Auf dem Handy ist die Tagesansicht die Voreinstellung (volle Breite, lesbar).
+  const compact = variant === "compact";
+  // Handy: Liste „Demnächst“ als Einstieg; Desktop: Woche.
   const [view, setView] = useState<ViewMode>(() =>
-    isMobileViewport() ? "day" : "week",
+    isMobileViewport() && !compact ? "agenda" : "week",
   );
   const [anchor, setAnchor] = useState<Date>(() => new Date());
+  const [agendaDays, setAgendaDays] = useState(AGENDA_STEP_DAYS);
 
   const [popover, setPopover] = useState<PopoverState | null>(null);
+  const [editor, setEditor] = useState<EditorState | null>(null);
   const hideTimer = useRef<number | null>(null);
+  const invalidate = useInvalidateCalendar();
 
   const cancelHide = () => {
     if (hideTimer.current !== null) {
@@ -83,6 +94,8 @@ export function CalendarBoard({
 
   const handleHoverEvent = (next: PopoverState | null) => {
     if (popover?.pinned) return;
+    // Auf Touch-Geräten kein Hover-Popover – Tippen öffnet direkt.
+    if (isMobile) return;
     if (next === null) {
       scheduleHide();
     } else {
@@ -93,6 +106,12 @@ export function CalendarBoard({
 
   const handleClickEvent = (next: PopoverState) => {
     cancelHide();
+    // Handy: direkt in den Editor – ein Popover über dem Finger hilft dort nicht.
+    if (isMobile) {
+      setPopover(null);
+      setEditor({ mode: "edit", event: next.event });
+      return;
+    }
     setPopover(next);
   };
 
@@ -101,7 +120,31 @@ export function CalendarBoard({
     setPopover(null);
   };
 
-  const range = useMemo(() => computeRange(view, anchor), [view, anchor]);
+  const openCreate = useCallback((start: Date, end: Date, isAllDay = false) => {
+    setPopover(null);
+    setEditor({ mode: "create", start, end, isAllDay });
+  }, []);
+
+  const openCreateNow = () => {
+    const base = view === "day" ? anchor : new Date();
+    const start = new Date(base);
+    const now = new Date();
+    start.setHours(now.getHours(), Math.ceil(now.getMinutes() / 15) * 15, 0, 0);
+    openCreate(start, new Date(start.getTime() + 60 * 60_000));
+  };
+
+  const timers = useRef<number[]>([]);
+  useEffect(() => () => timers.current.forEach((t) => window.clearTimeout(t)), []);
+
+  const handleSaved = (autoCategorize: boolean) => {
+    invalidate();
+    // Die KI ordnet neue Termine im Hintergrund ein – kurz danach nachladen.
+    if (autoCategorize) {
+      timers.current.push(window.setTimeout(invalidate, 6_000), window.setTimeout(invalidate, 20_000));
+    }
+  };
+
+  const range = useMemo(() => computeRange(view, anchor, agendaDays), [view, anchor, agendaDays]);
 
   const settingsQuery = useCalendarSettingsQuery();
   const settings = settingsQuery.data ?? null;
@@ -109,6 +152,17 @@ export function CalendarBoard({
 
   const eventsQuery = useCalendarRangeQuery(range.from, range.to, connected);
   const todayQuery = useTodayEventsQuery();
+  const categoriesQuery = useCategoriesQuery();
+
+  const colorCtx = useMemo<CategoryColorContext>(
+    () => ({
+      categories: categoriesQuery.data?.categories ?? [],
+      supported: categoriesQuery.data?.supported === true && (categoriesQuery.data?.categories.length ?? 0) > 0,
+    }),
+    [categoriesQuery.data],
+  );
+  const canColorize =
+    colorCtx.supported && categoriesQuery.data?.llmConfigured === true;
 
   const rawEvents = useMemo(() => eventsQuery.data ?? [], [eventsQuery.data]);
   const notConnected =
@@ -158,6 +212,40 @@ export function CalendarBoard({
     setView(isMobileViewport() ? "day" : "week");
   }, [proposals?.messageId, parsedProposals]);
 
+  // Neben dem Chat füllt das Raster die verfügbare Höhe.
+  const fitRef = useRef<HTMLDivElement | null>(null);
+  const [fitHeight, setFitHeight] = useState<number | undefined>(undefined);
+  useLayoutEffect(() => {
+    if (!compact) return;
+    const el = fitRef.current;
+    if (!el) return;
+    const update = () => setFitHeight(Math.floor(el.getBoundingClientRect().height));
+    update();
+    const ro = new ResizeObserver(update);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [compact, view, initialPending, notConnected]);
+
+  const [colorizeState, setColorizeState] = useState<
+    { busy: true } | { busy: false; message: string } | null
+  >(null);
+  const colorize = async (reevaluateAi: boolean) => {
+    setColorizeState({ busy: true });
+    try {
+      const r = await categorizeEvents(range.from, range.to, reevaluateAi);
+      invalidate();
+      setColorizeState({
+        busy: false,
+        message:
+          r.checked === 0
+            ? "Alles ist schon eingeordnet."
+            : `${r.updated} von ${r.checked} Terminen eingeordnet${r.errors > 0 ? `, ${r.errors} Fehler` : ""}.`,
+      });
+    } catch (e) {
+      setColorizeState({ busy: false, message: e instanceof Error ? e.message : "Einfärben fehlgeschlagen." });
+    }
+  };
+
   const navigate = (delta: number) => {
     setAnchor((d) => {
       if (view === "day") return addDays(d, delta);
@@ -167,13 +255,11 @@ export function CalendarBoard({
     });
   };
 
-  const compact = variant === "compact";
-
   if (initialPending) {
     if (compact) {
       return (
-        <div className="rounded-2xl border border-nau-line bg-nau-bg-alt p-10 text-center font-mono text-[11px] tracking-mono text-nau-fg-dim">
-          // LADE KALENDER …
+        <div className="rounded-2xl border border-nau-line bg-nau-bg-alt p-10 text-center font-sans text-sm text-nau-fg-dim">
+          Lade Kalender …
         </div>
       );
     }
@@ -181,73 +267,138 @@ export function CalendarBoard({
   }
 
   if (notConnected) {
-    return (
-      <NotConnected
-        onNavigate={onNavigate}
-      />
-    );
+    return <NotConnected onNavigate={onNavigate} />;
   }
 
+  const editEvent = (event: ParsedEvent) => {
+    setPopover(null);
+    setEditor({ mode: "edit", event });
+  };
+  const deleteEventFromPopover = (event: ParsedEvent) => {
+    setPopover(null);
+    setEditor({ mode: "edit", event, confirmDelete: true });
+  };
+
   const header = (
-    <div className={compact
-      ? "flex flex-col gap-2"
-      : "mb-5 flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between"}
-    >
-      <div>
-        <div className="font-mono text-[11px] tracking-mono text-nau-accent">
-          {titleLabel}
+    <div className="flex flex-col gap-2.5">
+      <div className="flex items-start justify-between gap-3">
+        <div className="min-w-0">
+          <div className="font-sans text-lg font-semibold leading-tight text-nau-fg">{titleLabel}</div>
+          {subtitle && <div className="mt-0.5 font-sans text-[13px] text-nau-fg-dim">{subtitle}</div>}
         </div>
-        <div className="mt-0.5 font-mono text-[10px] tracking-mono text-nau-fg-dim">
-          {subtitle}
+        <div className="flex shrink-0 items-center gap-2">
+          {canColorize && (
+            <button
+              type="button"
+              onClick={() => void colorize(false)}
+              disabled={colorizeState?.busy === true}
+              title="Termine im angezeigten Zeitraum von der KI einordnen lassen"
+              className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-nau-line bg-transparent px-3 py-1.5 font-sans text-[13px] text-nau-fg-dim hover:text-nau-fg disabled:opacity-50"
+            >
+              <Sparkles size={14} strokeWidth={1.6} />
+              <span className={compact ? "hidden xl:inline" : "hidden sm:inline"}>
+                {colorizeState?.busy ? "Ordne ein …" : "Einfärben"}
+              </span>
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={openCreateNow}
+            className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border-none bg-nau-accent px-3 py-1.5 font-sans text-[13px] font-medium text-nau-bg hover:bg-yellow-300"
+          >
+            <Plus size={15} strokeWidth={2} />
+            Termin
+          </button>
         </div>
       </div>
       <div className="flex flex-wrap items-center gap-2">
         <ViewSwitcher value={view} onChange={setView} compact={compact || isMobile} />
-        <Nav
-          onPrev={() => navigate(-1)}
-          onToday={() => setAnchor(new Date())}
-          onNext={() => navigate(1)}
-        />
+        {view !== "agenda" && (
+          <Nav
+            onPrev={() => navigate(-1)}
+            onToday={() => setAnchor(new Date())}
+            onNext={() => navigate(1)}
+          />
+        )}
       </div>
+      {colorizeState && !colorizeState.busy && (
+        <div className="flex flex-wrap items-center gap-3 font-sans text-[13px] text-nau-fg-dim">
+          <span>{colorizeState.message}</span>
+          <button
+            type="button"
+            onClick={() => void colorize(true)}
+            className="cursor-pointer border-none bg-transparent p-0 font-sans text-[13px] text-nau-fg underline-offset-2 hover:underline"
+          >
+            KI-Einordnungen neu bewerten
+          </button>
+          <button
+            type="button"
+            onClick={() => setColorizeState(null)}
+            className="cursor-pointer border-none bg-transparent p-0 font-sans text-[13px] text-nau-fg-dim hover:text-nau-fg"
+          >
+            Ausblenden
+          </button>
+        </div>
+      )}
     </div>
   );
 
+  const workingStart = settings?.workingHoursStart ?? "09:00";
+  const workingEnd = settings?.workingHoursEnd ?? "18:00";
+
   const grid = errorMessage ? (
-    <div className="rounded-xl border border-nau-danger bg-white/[0.015] px-4 py-3 font-mono text-[11px] tracking-mono text-nau-danger">
-      // {errorMessage}
+    <div className="rounded-xl border border-nau-danger bg-white/[0.015] px-4 py-3 font-sans text-sm text-nau-danger">
+      {errorMessage}
     </div>
+  ) : view === "agenda" ? (
+    <AgendaView
+      events={events}
+      until={range.to}
+      onHoverEvent={handleHoverEvent}
+      onClickEvent={handleClickEvent}
+      onLoadMore={() => setAgendaDays((d) => d + AGENDA_STEP_DAYS)}
+      loadingMore={eventsQuery.isFetching}
+    />
   ) : view === "day" ? (
-    <div className="flex flex-col gap-2">
+    <div className={compact ? "flex min-h-0 flex-1 flex-col gap-2" : "flex flex-col gap-2"}>
       <DayStrip
         weekStart={startOfWeek(anchor, { weekStartsOn: 1 })}
         selected={anchor}
         events={events}
         onSelect={setAnchor}
       />
-      <DayView
-        day={anchor}
+      <FitBox compact={compact} fitRef={fitRef}>
+        <DayView
+          day={anchor}
+          events={events}
+          workingHoursStart={workingStart}
+          workingHoursEnd={workingEnd}
+          rowHeight={56}
+          fitHeight={compact ? fitHeight : undefined}
+          onHoverEvent={handleHoverEvent}
+          onClickEvent={handleClickEvent}
+          proposals={parsedProposals}
+          onPickProposal={onPickProposal}
+          onCreateAt={openCreate}
+        />
+      </FitBox>
+    </div>
+  ) : view === "week" ? (
+    <FitBox compact={compact} fitRef={fitRef}>
+      <WeekView
+        weekStart={range.from}
         events={events}
-        workingHoursStart={settings?.workingHoursStart ?? "09:00"}
-        workingHoursEnd={settings?.workingHoursEnd ?? "18:00"}
-        rowHeight={compact ? 44 : 56}
+        workingHoursStart={workingStart}
+        workingHoursEnd={workingEnd}
+        rowHeight={48}
+        fitHeight={compact ? fitHeight : undefined}
         onHoverEvent={handleHoverEvent}
         onClickEvent={handleClickEvent}
         proposals={parsedProposals}
         onPickProposal={onPickProposal}
+        onCreateAt={openCreate}
       />
-    </div>
-  ) : view === "week" ? (
-    <WeekView
-      weekStart={range.from}
-      events={events}
-      workingHoursStart={settings?.workingHoursStart ?? "09:00"}
-      workingHoursEnd={settings?.workingHoursEnd ?? "18:00"}
-      rowHeight={compact ? 30 : 44}
-      onHoverEvent={handleHoverEvent}
-      onClickEvent={handleClickEvent}
-      proposals={parsedProposals}
-      onPickProposal={onPickProposal}
-    />
+    </FitBox>
   ) : view === "month" ? (
     <MonthView
       monthAnchor={anchor}
@@ -266,31 +417,33 @@ export function CalendarBoard({
     />
   );
 
-  const whatsNext = (
-    <WhatsNext
-      onHoverEvent={handleHoverEvent}
-      onClickEvent={handleClickEvent}
-    />
-  );
-
   const body = compact ? (
-    <div className="flex flex-col gap-3">
+    <div className="flex h-full min-h-0 flex-col gap-3">
       {header}
-      {grid}
-      {whatsNext}
+      <div
+        className={`flex min-h-0 flex-1 flex-col ${view === "week" || view === "day" ? "" : "overflow-y-auto"}`}
+      >
+        {grid}
+      </div>
     </div>
   ) : (
     <div className="flex flex-col gap-4">
       {header}
-      <div className="grid gap-5 lg:grid-cols-[1fr_320px]">
-        <div className="min-w-0">{grid}</div>
-        <aside className="min-w-0">{whatsNext}</aside>
-      </div>
+      {view === "agenda" ? (
+        <div className="mx-auto w-full max-w-[760px]">{grid}</div>
+      ) : (
+        <div className="grid gap-5 lg:grid-cols-[1fr_320px]">
+          <div className="min-w-0">{grid}</div>
+          <aside className="hidden min-w-0 lg:block">
+            <WhatsNext onHoverEvent={handleHoverEvent} onClickEvent={handleClickEvent} />
+          </aside>
+        </div>
+      )}
     </div>
   );
 
   return (
-    <>
+    <CategoryColors.Provider value={colorCtx}>
       {body}
       {popover && (
         <EventPopover
@@ -298,9 +451,31 @@ export function CalendarBoard({
           onClose={closePopover}
           onMouseEnter={cancelHide}
           onMouseLeave={scheduleHide}
+          onEdit={editEvent}
+          onDelete={deleteEventFromPopover}
         />
       )}
-    </>
+      <EventEditor state={editor} onClose={() => setEditor(null)} onSaved={handleSaved} />
+    </CategoryColors.Provider>
+  );
+}
+
+/** Neben dem Chat: misst die freie Höhe, damit das Raster sie ausfüllt. */
+function FitBox({
+  compact,
+  fitRef,
+  children,
+}: {
+  compact: boolean;
+  fitRef: React.RefObject<HTMLDivElement | null>;
+  children: React.ReactNode;
+}) {
+  if (!compact) return <>{children}</>;
+  return (
+    <div ref={fitRef} className="relative min-h-0 flex-1">
+      {/* Absolut, damit die gemessene Höhe nicht vom Inhalt abhängt. */}
+      <div className="absolute inset-0 overflow-y-auto">{children}</div>
+    </div>
   );
 }
 
@@ -313,20 +488,21 @@ interface ViewSwitcherProps {
 function ViewSwitcher({ value, onChange, compact }: ViewSwitcherProps) {
   const opts: { v: ViewMode; label: string }[] = compact
     ? [
-        { v: "day", label: "T" },
-        { v: "week", label: "W" },
-        { v: "month", label: "M" },
-        { v: "year", label: "J" },
+        { v: "agenda", label: "Liste" },
+        { v: "day", label: "Tag" },
+        { v: "week", label: "Woche" },
+        { v: "month", label: "Monat" },
       ]
     : [
-        { v: "day", label: "TAG" },
-        { v: "week", label: "WOCHE" },
-        { v: "month", label: "MONAT" },
-        { v: "year", label: "JAHR" },
+        { v: "agenda", label: "Demnächst" },
+        { v: "day", label: "Tag" },
+        { v: "week", label: "Woche" },
+        { v: "month", label: "Monat" },
+        { v: "year", label: "Jahr" },
       ];
 
   return (
-    <div className="inline-flex rounded-xl border border-nau-line">
+    <div className="inline-flex rounded-xl border border-nau-line p-0.5">
       {opts.map((o) => {
         const active = value === o.v;
         return (
@@ -334,7 +510,7 @@ function ViewSwitcher({ value, onChange, compact }: ViewSwitcherProps) {
             key={o.v}
             type="button"
             onClick={() => onChange(o.v)}
-            className="cursor-pointer border-none px-2.5 py-1.5 font-mono text-[10px] tracking-mono-wide"
+            className="cursor-pointer rounded-[10px] border-none px-2.5 py-1 font-sans text-[13px]"
             style={{
               background: active ? "#facc15" : "transparent",
               color: active ? "#0a0a0a" : "#f5f5f4",
@@ -358,8 +534,8 @@ function Nav({
         <ChevronLeft size={14} strokeWidth={1.5} />
       </button>
       <button type="button" onClick={onToday}
-        className="cursor-pointer border-none border-l border-r border-nau-line bg-transparent px-3 py-1.5 font-mono text-[10px] tracking-mono-wide text-nau-fg">
-        HEUTE
+        className="cursor-pointer border-none border-l border-r border-nau-line bg-transparent px-3 py-1.5 font-sans text-[13px] text-nau-fg">
+        Heute
       </button>
       <button type="button" onClick={onNext} aria-label="Vor"
         className="cursor-pointer border-none bg-transparent px-2 py-1.5 text-nau-fg">
@@ -371,7 +547,12 @@ function Nav({
 
 interface Range { from: Date; to: Date }
 
-function computeRange(view: ViewMode, anchor: Date): Range {
+function computeRange(view: ViewMode, anchor: Date, agendaDays: number): Range {
+  if (view === "agenda") {
+    // Ab heute – „Demnächst“ hängt nicht am Anker.
+    const from = startOfDay(new Date());
+    return { from, to: addDays(from, agendaDays) };
+  }
   // Tagesansicht lädt die ganze Woche, damit die Wochenleiste Marker zeigen
   // und der Tageswechsel ohne Nachladen funktioniert.
   if (view === "day" || view === "week") {
@@ -390,23 +571,24 @@ function computeRange(view: ViewMode, anchor: Date): Range {
 }
 
 function formatTitle(view: ViewMode, anchor: Date): string {
+  if (view === "agenda") return "Demnächst";
   if (view === "day") {
-    return format(anchor, "EEEE, d. MMMM", { locale: de }).toUpperCase();
+    return format(anchor, "EEEE, d. MMMM", { locale: de });
   }
   if (view === "week") {
     const ws = startOfWeek(anchor, { weekStartsOn: 1 });
-    return `KW ${format(ws, "I", { locale: de })} · ${format(ws, "yyyy")}`;
+    const we = endOfWeek(anchor, { weekStartsOn: 1 });
+    return `${format(ws, "d. MMM", { locale: de })} – ${format(we, "d. MMM yyyy", { locale: de })}`;
   }
-  if (view === "month") return format(anchor, "MMMM yyyy", { locale: de }).toUpperCase();
+  if (view === "month") return format(anchor, "MMMM yyyy", { locale: de });
   return format(anchor, "yyyy");
 }
 
 function formatSubtitle(view: ViewMode, range: Range): string {
+  if (view === "agenda") return "";
+  if (view === "week") return `Kalenderwoche ${format(range.from, "I", { locale: de })}`;
   if (view === "day") {
     return `KW ${format(range.from, "I", { locale: de })} · ${format(range.from, "yyyy")}`;
-  }
-  if (view === "week") {
-    return `${format(range.from, "d. MMM", { locale: de })} – ${format(range.to, "d. MMM", { locale: de })}`;
   }
   if (view === "month") {
     return `${format(range.from, "d.M.")} – ${format(range.to, "d.M.yyyy")}`;

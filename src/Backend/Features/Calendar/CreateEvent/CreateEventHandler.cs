@@ -1,7 +1,9 @@
 using System.Text.Json;
 using Mediator;
 using Microsoft.Extensions.Logging;
+using NauAssist.Backend.Features.Calendar.Categories;
 using NauAssist.Backend.Features.Infrastructure.Audit;
+using NauAssist.Backend.Features.Infrastructure.Auth;
 
 namespace NauAssist.Backend.Features.Calendar.CreateEvent;
 
@@ -16,13 +18,19 @@ public sealed class CreateEventHandler : IRequestHandler<CreateEventRequest, Cre
     private readonly AuditLogRepository _audit;
     private readonly Func<DateTimeOffset> _clock;
     private readonly ILogger<CreateEventHandler> _logger;
+    private readonly CategorizationQueue? _queue;
+    private readonly IUserContext? _user;
 
     public CreateEventHandler(
         ICalendarProvider calendar,
         AuditLogRepository audit,
         Func<DateTimeOffset> clock,
-        ILogger<CreateEventHandler> logger)
+        ILogger<CreateEventHandler> logger,
+        CategorizationQueue? queue = null,
+        IUserContext? user = null)
     {
+        _queue = queue;
+        _user = user;
         _calendar = calendar;
         _audit = audit;
         _clock = clock;
@@ -47,9 +55,17 @@ public sealed class CreateEventHandler : IRequestHandler<CreateEventRequest, Cre
             End: request.End,
             Description: request.Description,
             Location: request.Location,
-            IsAllDay: request.IsAllDay);
+            IsAllDay: request.IsAllDay,
+            Category: string.IsNullOrWhiteSpace(request.Category) ? null : request.Category.Trim(),
+            IsImportant: request.IsImportant);
 
         var id = await _calendar.CreateEventAsync(newEvent, cancellationToken);
+
+        // KI-Einordnung im Hintergrund – das Anlegen wartet nicht auf das Sprachmodell.
+        if (newEvent.NeedsCategorization && _queue is not null && _user is not null)
+        {
+            _queue.Enqueue(new CategorizationJob(_user.UserId, request.Start, request.End));
+        }
 
         await TryWriteAuditAsync(
             toolName: "create_event",

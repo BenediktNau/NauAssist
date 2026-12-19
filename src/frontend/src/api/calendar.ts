@@ -8,6 +8,27 @@ export interface CalendarEvent {
   isAllDay: boolean;
   /** Instanz einer wiederkehrenden Serie (Google: recurringEventId gesetzt). */
   isSeriesInstance: boolean;
+  /** Kategorie aus der Nutzerliste (nur CalDAV). */
+  category?: string | null;
+  categorySource?: TagSource;
+  isImportant?: boolean;
+  importanceSource?: TagSource;
+}
+
+/** Herkunft von Kategorie/Wichtigkeit: none = noch offen, ai = KI, user = selbst gesetzt. */
+export type TagSource = "none" | "ai" | "user";
+
+export interface EventCategory {
+  name: string;
+  colorIndex: number;
+  hint?: string | null;
+}
+
+export interface CategoriesInfo {
+  categories: EventCategory[];
+  /** Kategorien gibt es nur bei CalDAV. */
+  supported: boolean;
+  llmConfigured: boolean;
 }
 
 export class NotConnectedError extends Error {
@@ -18,10 +39,10 @@ export class NotConnectedError extends Error {
 }
 
 async function handleError(res: Response, url: string): Promise<never> {
-  if (res.status === 409) {
+  const body = (await res.json().catch(() => ({}))) as { error?: string; code?: string };
+  if (res.status === 409 && (body.code === undefined || body.code === "not_connected")) {
     throw new NotConnectedError();
   }
-  const body = await res.json().catch(() => ({ error: "Unbekannter Fehler" }));
   throw new Error(body.error ?? `${url} failed: ${res.status}`);
 }
 
@@ -43,6 +64,10 @@ export interface CreateEventInput {
   description?: string | null;
   location?: string | null;
   isAllDay: boolean;
+  /** null/undefined = automatisch (KI ordnet ein). */
+  category?: string | null;
+  /** null/undefined = automatisch. */
+  isImportant?: boolean | null;
 }
 
 export async function createEvent(input: CreateEventInput): Promise<{ id: string }> {
@@ -56,6 +81,8 @@ export async function createEvent(input: CreateEventInput): Promise<{ id: string
       description: input.description ?? null,
       location: input.location ?? null,
       isAllDay: input.isAllDay,
+      category: input.category ?? null,
+      isImportant: input.isImportant ?? null,
     }),
   });
   if (!res.ok) await handleError(res, "/api/calendar/events");
@@ -106,6 +133,11 @@ export interface UpdateEventInput {
   description?: string | null;
   location?: string | null;
   isAllDay?: boolean;
+  /** "" = zurück auf automatisch. */
+  category?: string;
+  isImportant?: boolean;
+  /** true = Wichtigkeit wieder der KI überlassen. */
+  importanceAuto?: boolean;
 }
 
 export async function updateEvent(
@@ -121,6 +153,9 @@ export async function updateEvent(
   if (update.description !== undefined) body.description = update.description;
   if (update.location !== undefined) body.location = update.location;
   if (update.isAllDay !== undefined) body.isAllDay = update.isAllDay;
+  if (update.category !== undefined) body.category = update.category;
+  if (update.isImportant !== undefined) body.isImportant = update.isImportant;
+  if (update.importanceAuto !== undefined) body.importanceAuto = update.importanceAuto;
 
   const res = await fetch(url, {
     method: "PATCH",
@@ -128,4 +163,50 @@ export async function updateEvent(
     body: JSON.stringify(body),
   });
   if (!res.ok) await handleError(res, url);
+}
+
+export async function getCategories(): Promise<CategoriesInfo> {
+  const url = "/api/calendar/categories";
+  const res = await fetch(url);
+  if (!res.ok) await handleError(res, url);
+  return (await res.json()) as CategoriesInfo;
+}
+
+export async function saveCategories(categories: EventCategory[]): Promise<EventCategory[]> {
+  const url = "/api/calendar/categories";
+  const res = await fetch(url, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ categories }),
+  });
+  if (!res.ok) await handleError(res, url);
+  return ((await res.json()) as { categories: EventCategory[] }).categories;
+}
+
+export async function suggestCategories(): Promise<EventCategory[]> {
+  const url = "/api/calendar/categories/suggest";
+  const res = await fetch(url, { method: "POST" });
+  if (!res.ok) await handleError(res, url);
+  return ((await res.json()) as { categories: EventCategory[] }).categories;
+}
+
+export interface CategorizeResult {
+  checked: number;
+  updated: number;
+  errors: number;
+}
+
+export async function categorizeEvents(
+  from: Date,
+  to: Date,
+  reevaluateAi: boolean,
+): Promise<CategorizeResult> {
+  const url = "/api/calendar/categorize";
+  const res = await fetch(url, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ from: from.toISOString(), to: to.toISOString(), reevaluateAi }),
+  });
+  if (!res.ok) await handleError(res, url);
+  return (await res.json()) as CategorizeResult;
 }

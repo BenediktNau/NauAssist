@@ -8,7 +8,11 @@ public sealed record CalendarEvent(
     string? Description,
     string? Location,
     bool IsAllDay = false,
-    string? SeriesId = null)
+    string? SeriesId = null,
+    string? Category = null,
+    TagSource CategorySource = TagSource.None,
+    bool IsImportant = false,
+    TagSource ImportanceSource = TagSource.None)
 {
     /// <summary>
     /// True, wenn dieses Event eine Instanz einer wiederkehrenden Serie ist.

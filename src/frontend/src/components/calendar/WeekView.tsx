@@ -18,7 +18,9 @@ import {
   type ParsedEvent,
   type TimedEvent,
 } from "./utils";
-import { eventColor } from "./eventColors";
+import { useEventColor } from "./eventColors";
+import { useCreateDrag } from "./useCreateDrag";
+import { EventLabel } from "./EventLabel";
 import type { PopoverState } from "./EventPopover";
 import type { SlotInfo } from "@/api/types";
 
@@ -38,24 +40,32 @@ interface WeekViewProps {
   onClickEvent: (state: PopoverState) => void;
   proposals?: ParsedProposal[];
   onPickProposal?: (slot: SlotInfo) => void;
+  /** Klick/Ziehen auf freie Fläche → neuer Termin in diesem Zeitraum. */
+  onCreateAt?: (start: Date, end: Date) => void;
+  /** Verfügbare Höhe in px: Stundenhöhe so wählen, dass das Raster sie ausfüllt. */
+  fitHeight?: number;
 }
 
 const DEFAULT_ROW_HEIGHT = 44;
 const HOUR_LABEL_WIDTH = 40;
 const ALL_DAY_LANE_HEIGHT = 22;
 const ALL_DAY_PAD = 6;
+const MIN_FIT_ROW = 30;
 
 export function WeekView({
   weekStart,
   events,
   workingHoursStart,
   workingHoursEnd,
-  rowHeight = DEFAULT_ROW_HEIGHT,
+  rowHeight: rowHeightProp = DEFAULT_ROW_HEIGHT,
   onHoverEvent,
   onClickEvent,
   proposals,
   onPickProposal,
+  onCreateAt,
+  fitHeight,
 }: WeekViewProps) {
+  const eventColor = useEventColor();
   const days = useMemo(
     () => Array.from({ length: 7 }, (_, i) => addDays(weekStart, i)),
     [weekStart],
@@ -111,9 +121,16 @@ export function WeekView({
     [range],
   );
 
+  // Kopfzeile + Ganztagsbereich gehen von der verfügbaren Höhe ab.
+  const chrome = 56 + (allDayLayout.lanes > 0 ? allDayLayout.lanes * ALL_DAY_LANE_HEIGHT + ALL_DAY_PAD * 2 + 1 : 0);
+  const rowHeight = fitHeight
+    ? Math.max(MIN_FIT_ROW, Math.floor((fitHeight - chrome) / Math.max(1, hours.length)))
+    : rowHeightProp;
   const minutesInGrid = (range.endHour - range.startHour) * 60;
   const gridHeight = hours.length * rowHeight;
   const minuteToY = (m: number) => ((m - range.startHour * 60) / minutesInGrid) * gridHeight;
+  const yToMinute = (y: number) =>
+    Math.max(0, Math.min(24 * 60, range.startHour * 60 + (y / gridHeight) * minutesInGrid));
 
   const todayInWeek = days.some((d) => isToday(d));
   const nowY = useNowY(todayInWeek, minuteToY, range);
@@ -204,7 +221,7 @@ export function WeekView({
                   pinned: true,
                 })
               }
-              className="mx-0.5 cursor-pointer truncate rounded-md border-none px-1.5 py-0 text-left font-sans text-[10px] leading-[20px]"
+              className="mx-0.5 cursor-pointer truncate rounded-md border-none px-1.5 py-0 text-left font-sans text-[11px] leading-[20px]"
               style={{
                 gridColumn: `${it.colStart} / ${it.colEnd}`,
                 gridRow: it.lane + 1,
@@ -213,10 +230,7 @@ export function WeekView({
               }}
               title={it.event.isSeriesInstance ? `${it.event.title} (Serie)` : it.event.title}
             >
-              {it.event.isSeriesInstance && (
-                <span className="mr-1 text-nau-fg-dim" aria-label="Serie">↻</span>
-              )}
-              {it.event.title}
+              <EventLabel event={it.event} />
             </button>
           ))}
         </div>
@@ -254,6 +268,8 @@ export function WeekView({
               onClickEvent={onClickEvent}
               proposals={proposals}
               onPickProposal={onPickProposal}
+              yToMinute={yToMinute}
+              onCreateAt={onCreateAt}
             />
           ))}
 
@@ -262,8 +278,7 @@ export function WeekView({
               className="pointer-events-none absolute z-20"
               style={{ top: nowY, left: HOUR_LABEL_WIDTH, right: 0 }}
             >
-              <div className="absolute -left-1 -top-[3px] h-[7px] w-[7px] rounded-full bg-nau-accent" />
-              <div className="h-px w-full bg-nau-accent/80" />
+              <div className="h-[2px] w-full bg-nau-accent/80" />
             </div>
           )}
         </div>
@@ -282,6 +297,8 @@ interface DayColumnProps {
   onClickEvent: (state: PopoverState) => void;
   proposals?: ParsedProposal[];
   onPickProposal?: (slot: SlotInfo) => void;
+  yToMinute: (y: number) => number;
+  onCreateAt?: (start: Date, end: Date) => void;
 }
 
 function DayColumn({
@@ -294,7 +311,16 @@ function DayColumn({
   onClickEvent,
   proposals,
   onPickProposal,
+  yToMinute,
+  onCreateAt,
 }: DayColumnProps) {
+  const eventColor = useEventColor();
+  const { preview, handlers } = useCreateDrag(
+    yToMinute,
+    onCreateAt
+      ? (s, e) => onCreateAt(minutesToDate(day, s), minutesToDate(day, e))
+      : undefined,
+  );
   const timed = timedEventsForDay(events, day);
   const positioned = useMemo(() => layoutDay(timed), [timed]);
   const proposalsForDay = useMemo(
@@ -305,16 +331,27 @@ function DayColumn({
 
   return (
     <div
-      className="relative border-l border-nau-line"
+      className={`relative select-none border-l border-nau-line ${onCreateAt ? "cursor-cell" : ""}`}
       style={{ background: today ? "rgba(250,204,21,0.04)" : "transparent" }}
+      {...handlers}
     >
       {hours.map((_h, i) => (
         <div
           key={i}
-          className="border-b"
+          className="pointer-events-none border-b"
           style={{ height: rowHeight, borderColor: "rgba(255,255,255,0.06)" }}
         />
       ))}
+
+      {preview && (
+        <div
+          className="pointer-events-none absolute inset-x-[2px] z-10 rounded-lg border border-nau-accent bg-nau-accent/15"
+          style={{
+            top: minuteToY(preview.startMin),
+            height: minuteToY(preview.endMin) - minuteToY(preview.startMin),
+          }}
+        />
+      )}
 
       {positioned.map((p) => {
         const top = minuteToY(p.topMinutes);
@@ -342,7 +379,7 @@ function DayColumn({
                 pinned: true,
               })
             }
-            className="absolute cursor-pointer overflow-hidden rounded-lg border-none text-left"
+            className="absolute flex cursor-pointer flex-col justify-start overflow-hidden rounded-lg border-none text-left"
             style={{
               top,
               left: `calc(${p.left * 100}% + 2px)`,
@@ -351,19 +388,20 @@ function DayColumn({
               background: c.bg,
               color: c.fg,
               outline: p.hasConflict ? "1.5px solid #f472b6" : "none",
-              padding: "2px 4px",
+              padding: "2px 5px",
             }}
             title={p.event.isSeriesInstance ? `${p.event.title} (Serie)` : p.event.title}
           >
-            <div className="font-sans text-[10px] font-medium leading-tight line-clamp-2">
-              {p.event.isSeriesInstance && (
-                <span className="mr-0.5 opacity-70" aria-label="Serie">↻</span>
-              )}
-              {p.event.title}
+            <div
+              className={`font-sans text-[11px] leading-tight ${c.important ? "font-semibold" : "font-medium"} ${
+                height > 44 ? "line-clamp-3" : height > 30 ? "line-clamp-2" : "line-clamp-1"
+              }`}
+            >
+              <EventLabel event={p.event} />
             </div>
-            {height > 30 && (
-              <div className="mt-0.5 font-mono text-[8px] opacity-75">
-                {formatTime(p.event.startDate)}
+            {height > 34 && (
+              <div className="mt-0.5 font-mono text-[9px] opacity-80">
+                {formatTime(p.event.startDate)}–{formatTime(p.event.endDate)}
               </div>
             )}
             {p.hasConflict && (
@@ -501,4 +539,10 @@ function spanColumns(
     colStart: Math.max(0, startDayIdx) + 2,
     colEnd: Math.min(6, endDayIdx) + 3,
   };
+}
+
+function minutesToDate(day: Date, minutes: number): Date {
+  const d = startOfDay(day);
+  d.setMinutes(minutes);
+  return d;
 }

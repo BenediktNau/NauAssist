@@ -501,7 +501,7 @@ function AddWhatsAppForm({ onCreated, onCancel }: AddWhatsAppFormProps) {
       {step === "connected" && (
         <div className="flex flex-col gap-3">
           <div className="font-mono text-[11px] tracking-mono text-nau-accent">
-            ● VERBUNDEN {phone ? `· ${phone}` : ""}
+            VERBUNDEN {phone ? `· ${phone}` : ""}
           </div>
           <FormRow label="Anzeigename">
             <input
