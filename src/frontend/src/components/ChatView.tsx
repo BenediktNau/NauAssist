@@ -150,7 +150,7 @@ export function ChatView({ onNavigate }: ChatViewProps) {
               className="nau-glass absolute inset-x-3 bottom-[calc(var(--nau-tabbar-space)+0.5rem)] rounded-[26px] p-2.5 shadow-[0_10px_36px_rgba(0,0,0,0.5)] lg:inset-x-5 lg:bottom-5 lg:p-3"
             >
               {llmMissing ? (
-                <LlmMissingNotice onSetup={() => onNavigate("settings")} />
+                <LlmMissingNotice onSetup={() => onNavigate("setup")} />
               ) : (
                 <MessageInput onSend={send} disabled={sending} />
               )}

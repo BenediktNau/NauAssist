@@ -1,3 +1,5 @@
+import { useQueryClient } from "@tanstack/react-query";
+import { queryKeys } from "@/hooks/queries";
 import { useEffect, useState } from "react";
 import {
   createImapAccount,
@@ -15,6 +17,7 @@ interface ImapSectionProps {
 }
 
 export function ImapSection({ anchor }: ImapSectionProps) {
+  const queryClient = useQueryClient();
   const [accounts, setAccounts] = useState<SourceAccountDto[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -35,6 +38,11 @@ export function ImapSection({ anchor }: ImapSectionProps) {
   useEffect(() => {
     void reload();
   }, []);
+
+  // Einrichtungsstatus (Assistent, Chat-Sperre) hängt an den Konten.
+  useEffect(() => {
+    void queryClient.invalidateQueries({ queryKey: queryKeys.setupStatus });
+  }, [accounts, queryClient]);
 
   return (
     <div id={anchor}>

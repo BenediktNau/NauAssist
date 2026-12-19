@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { ChatView } from "@/components/ChatView";
 import { SettingsPage } from "@/components/pages/SettingsPage";
+import { SetupWizardPage } from "@/components/pages/SetupWizardPage";
 import { CalendarPage } from "@/components/pages/CalendarPage";
 import { RecommendationsPage } from "@/components/pages/RecommendationsPage";
 import { WatchersPage } from "@/components/pages/WatchersPage";
@@ -10,7 +11,7 @@ import { useProactiveEvents } from "@/hooks/useProactiveEvents";
 import { queryKeys } from "@/hooks/queries";
 import { getCapabilities } from "@/api/capabilities";
 
-export type AppPage = "chat" | "calendar" | "recommendations" | "watchers" | "settings";
+export type AppPage = "chat" | "calendar" | "recommendations" | "watchers" | "settings" | "setup";
 
 // Chat ist die Heimat-Seite: Der Zurück-Knopf führt aus jeder anderen Seite zuerst
 // hierhin zurück; erst von Chat aus verlässt man die App (bzw. schließt die PWA).
@@ -24,6 +25,7 @@ const PAGE_ORDER: Record<AppPage, number> = {
   recommendations: 2,
   watchers: 3,
   settings: 4,
+  setup: 5,
 };
 
 interface NavState {
@@ -108,6 +110,15 @@ export default function App() {
     return (
       <div key="settings" className={"h-full " + animClass}>
         <SettingsPage onNavigate={navigate} />
+      </div>
+    );
+  }
+
+  // Einrichtungs-Assistent: ebenfalls Vollbild, ohne Tab-Leiste.
+  if (page === "setup") {
+    return (
+      <div key="setup" className={"h-full " + animClass}>
+        <SetupWizardPage onNavigate={navigate} />
       </div>
     );
   }

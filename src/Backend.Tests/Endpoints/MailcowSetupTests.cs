@@ -249,4 +249,21 @@ public sealed class MailcowSetupTests : IDisposable
         res.StatusCode.Should().Be(HttpStatusCode.BadRequest);
         _dav.Hosts.Skip(before).Should().NotContain("anderer.example");
     }
+
+    [Fact]
+    public async Task SetupStatus_WhatsApp_NachKonto()
+    {
+        var client = _derived.CreateClient();
+        (await client.GetFromJsonAsync<JsonElement>("/api/setup/status"))
+            .GetProperty("whatsAppConnected").GetBoolean().Should().BeFalse();
+
+        using (var scope = _derived.Services.CreateScope())
+        {
+            await scope.ServiceProvider.GetRequiredService<SourceAccountRepository>().AddAsync(
+                "whatsapp", "WA", "{\"sessionId\":\"s1\"}", [], DateTimeOffset.UtcNow, CancellationToken.None);
+        }
+
+        (await client.GetFromJsonAsync<JsonElement>("/api/setup/status"))
+            .GetProperty("whatsAppConnected").GetBoolean().Should().BeTrue();
+    }
 }
