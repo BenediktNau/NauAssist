@@ -3,6 +3,7 @@ using Ical.Net;
 using Ical.Net.DataTypes;
 using Ical.Net.Serialization;
 using Microsoft.Extensions.Options;
+using NauAssist.Backend.Features.Calendar.Categories;
 using NauAssist.Backend.Features.Calendar.Google;
 using NauAssist.Backend.Features.Infrastructure.Auth;
 using NauAssist.Backend.Features.Infrastructure.Llm;
@@ -27,6 +28,12 @@ public sealed class CalDavCalendarProvider : ICalendarProvider
     private readonly NetworkOptions _network;
     private readonly TimeZoneInfo _zone;
     private readonly ILogger<CalDavCalendarProvider> _logger;
+    private readonly IEventCategoryStore? _categories;
+
+    /// <summary>Herkunft der Kategorie (<c>ai</c>|<c>user</c>). Fehlt sie bei gesetzter Kategorie, gilt „user“.</summary>
+    public const string CategorySourceProperty = "X-NAUASSIST-CATEGORY-SOURCE";
+    /// <summary>Herkunft der Wichtigkeit (<c>ai</c>|<c>user</c>). Fehlt sie bei hoher PRIORITY, gilt „user“.</summary>
+    public const string PrioritySourceProperty = "X-NAUASSIST-PRIORITY-SOURCE";
 
     public CalDavCalendarProvider(
         IAppSettingsRepository settings,
@@ -34,8 +41,10 @@ public sealed class CalDavCalendarProvider : ICalendarProvider
         IOptions<AuthOptions> auth,
         IOptions<NetworkOptions> network,
         TimeZoneInfo zone,
-        ILogger<CalDavCalendarProvider> logger)
+        ILogger<CalDavCalendarProvider> logger,
+        IEventCategoryStore? categories = null)
     {
+        _categories = categories;
         _settings = settings;
         _httpFactory = httpFactory;
         _authEnabled = auth.Value.Enabled;
@@ -48,6 +57,7 @@ public sealed class CalDavCalendarProvider : ICalendarProvider
     {
         var client = await ClientAsync(ct);
         var resources = await client.QueryAsync(from, to, ct);
+        var list = await CategoryListAsync(ct);
 
         var result = new List<CalendarEvent>();
         foreach (var res in resources)
@@ -59,7 +69,8 @@ public sealed class CalDavCalendarProvider : ICalendarProvider
                 _logger.LogWarning(ex, "CalDAV-Ressource {Href} ist kein gültiges iCalendar – übersprungen.", res.Href);
                 continue;
             }
-            if (cal is null) continue;
+            if (cal is null || cal.Events.Count == 0) continue;
+            var master = Master(cal);
 
             var start = new CalDateTime(from.UtcDateTime - Lookback, "UTC");
             foreach (var o in cal.GetOccurrences(start))
@@ -72,6 +83,7 @@ public sealed class CalDavCalendarProvider : ICalendarProvider
 
                 var isSeries = ev.RecurrenceRules.Count > 0 || ev.RecurrenceId is not null;
                 var recurrenceKey = isSeries ? Key(ev.RecurrenceId ?? o.Period.StartTime) : null;
+                var tags = ReadTags(ev, master, list);
                 result.Add(new CalendarEvent(
                     Id: EncodeId(res.Href, recurrenceKey),
                     Title: string.IsNullOrWhiteSpace(ev.Summary) ? "(ohne Titel)" : ev.Summary,
@@ -80,7 +92,11 @@ public sealed class CalDavCalendarProvider : ICalendarProvider
                     Description: ev.Description,
                     Location: ev.Location,
                     IsAllDay: !o.Period.StartTime.HasTime,
-                    SeriesId: isSeries ? EncodeId(res.Href, null) : null));
+                    SeriesId: isSeries ? EncodeId(res.Href, null) : null,
+                    Category: tags.Category,
+                    CategorySource: tags.CategorySource,
+                    IsImportant: tags.IsImportant,
+                    ImportanceSource: tags.ImportanceSource));
             }
         }
 
@@ -98,6 +114,15 @@ public sealed class CalDavCalendarProvider : ICalendarProvider
             Location = ev.Location,
         };
         SetTimes(ical, ev.Start, ev.End, ev.IsAllDay);
+        if (ev.Category is not null || ev.IsImportant is not null)
+        {
+            var list = await CategoryListAsync(ct);
+            ApplyTags(ical, new EventUpdate(
+                Category: ev.Category,
+                CategorySource: TagSource.User,
+                IsImportant: ev.IsImportant,
+                ImportanceSource: ev.IsImportant is null ? null : TagSource.User), list);
+        }
 
         var cal = new Ical.Net.Calendar();
         cal.Events.Add(ical);
@@ -149,6 +174,10 @@ public sealed class CalDavCalendarProvider : ICalendarProvider
         }
 
         Apply(target, update);
+        if (update.Category is not null || update.IsImportant is not null || update.ImportanceSource is not null)
+        {
+            ApplyTags(target, update, await CategoryListAsync(ct));
+        }
         await client.PutAsync(href, Serialize(cal), etag, ct);
     }
 
@@ -196,9 +225,105 @@ public sealed class CalDavCalendarProvider : ICalendarProvider
             Summary = master.Summary,
             Description = master.Description,
             Location = master.Location,
+            Priority = master.Priority,
         };
+        if (master.Categories.Count > 0) ov.Categories = master.Categories.ToList();
+        CopyMarker(master, ov, CategorySourceProperty);
+        CopyMarker(master, ov, PrioritySourceProperty);
         cal.Events.Add(ov);
         return ov;
+    }
+
+    private async Task<IReadOnlyList<EventCategory>> CategoryListAsync(CancellationToken ct) =>
+        _categories is null ? [] : await _categories.GetAsync(ct);
+
+    internal readonly record struct Tags(string? Category, TagSource CategorySource, bool IsImportant, TagSource ImportanceSource);
+
+    /// <summary>
+    /// Liest Kategorie und Wichtigkeit. Eine Ausnahme ohne eigene Angaben erbt vom Master der Serie.
+    /// </summary>
+    internal static Tags ReadTags(ICalEvent ev, ICalEvent master, IReadOnlyList<EventCategory> list)
+    {
+        var src = ev;
+        if (!ReferenceEquals(ev, master) && ev.Categories.Count == 0 && ev.Priority == 0
+            && Marker(ev, CategorySourceProperty) is null && Marker(ev, PrioritySourceProperty) is null)
+        {
+            src = master;
+        }
+
+        var category = EventCategoryStore.Match(src.Categories, list);
+        var categorySource = category is null
+            ? TagSource.None
+            : ParseSource(Marker(src, CategorySourceProperty)) ?? TagSource.User;
+
+        var important = IsHighPriority(src.Priority);
+        var importanceSource = ParseSource(Marker(src, PrioritySourceProperty))
+            ?? (important ? TagSource.User : TagSource.None);
+
+        return new Tags(category, categorySource, important, importanceSource);
+    }
+
+    /// <summary>RFC 5545: PRIORITY 1–4 = hoch.</summary>
+    private static bool IsHighPriority(int priority) => priority is >= 1 and <= 4;
+
+    private static void ApplyTags(ICalEvent ev, EventUpdate update, IReadOnlyList<EventCategory> list)
+    {
+        if (update.Category is not null)
+        {
+            string? name = null;
+            if (update.Category.Length > 0)
+            {
+                name = list.FirstOrDefault(l => string.Equals(l.Name, update.Category.Trim(), StringComparison.OrdinalIgnoreCase))?.Name
+                    ?? throw new ArgumentException($"Unbekannte Kategorie „{update.Category}“.");
+            }
+            // Nur Kategorien aus der eigenen Liste ersetzen; fremde (z. B. aus SOGo) bleiben stehen.
+            var keep = ev.Categories
+                .Where(c => !list.Any(l => string.Equals(l.Name, c.Trim(), StringComparison.OrdinalIgnoreCase)))
+                .ToList();
+            if (name is not null) keep.Insert(0, name);
+            ev.Categories = keep;
+            SetMarker(ev, CategorySourceProperty, name is null ? TagSource.None : update.CategorySource ?? TagSource.User);
+        }
+
+        if (update.IsImportant is not null || update.ImportanceSource is not null)
+        {
+            var source = update.ImportanceSource ?? TagSource.User;
+            if (source == TagSource.None)
+            {
+                // Zurück auf „automatisch“: nur eine von NauAssist gesetzte Priorität zurücknehmen.
+                if (Marker(ev, PrioritySourceProperty) is not null && IsHighPriority(ev.Priority)) ev.Priority = 0;
+                SetMarker(ev, PrioritySourceProperty, TagSource.None);
+            }
+            else
+            {
+                if (update.IsImportant == true) ev.Priority = 1;
+                else if (update.IsImportant == false && IsHighPriority(ev.Priority)) ev.Priority = 0;
+                SetMarker(ev, PrioritySourceProperty, source);
+            }
+        }
+    }
+
+    private static string? Marker(ICalEvent ev, string name) =>
+        ev.Properties.Get<string>(name)?.Trim().ToLowerInvariant();
+
+    private static TagSource? ParseSource(string? raw) => raw switch
+    {
+        "ai" => TagSource.Ai,
+        "user" => TagSource.User,
+        _ => null,
+    };
+
+    private static void SetMarker(ICalEvent ev, string name, TagSource source)
+    {
+        ev.Properties.Remove(name);
+        if (source == TagSource.Ai) ev.Properties.Set(name, "ai");
+        else if (source == TagSource.User) ev.Properties.Set(name, "user");
+    }
+
+    private static void CopyMarker(ICalEvent from, ICalEvent to, string name)
+    {
+        var value = Marker(from, name);
+        if (value is not null) to.Properties.Set(name, value);
     }
 
     private void Apply(ICalEvent ev, EventUpdate update)
