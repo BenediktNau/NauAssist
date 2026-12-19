@@ -16,6 +16,7 @@ using NauAssist.Backend.Features.Calendar;
 using NauAssist.Backend.Features.Calendar.CalendarContext;
 using NauAssist.Backend.Features.Calendar.Google;
 using NauAssist.Backend.Features.Chat;
+using NauAssist.Backend.Features.Chat.Runs;
 using NauAssist.Backend.Features.Events;
 using NauAssist.Backend.Features.Infrastructure.Auth;
 using NauAssist.Backend.Features.Infrastructure.Audit;
@@ -54,6 +55,11 @@ builder.AddSecurityHardening();
 // Live-Events an die offene PWA (SSE unter /api/events) — Singleton, damit Publisher
 // (z.B. WatchJobNotifier) und Subscriber (Endpoint) dieselbe Instanz teilen.
 builder.Services.AddSingleton<ProactiveEventBroker>();
+
+// Chat-Läufe: losgelöst vom Request, damit ein Verbindungsabbruch den Agenten nicht stoppt.
+builder.Services.AddSingleton(new ChatRunClock(() => DateTimeOffset.UtcNow));
+builder.Services.AddSingleton<ChatRunRegistry>();
+builder.Services.AddSingleton(new ChatStreamOptions());
 
 // User-Kontext: scoped, beide Interfaces auf derselben Instanz. Default = Single-User;
 // gesetzt wird er von der Auth-Middleware (HTTP) bzw. vom Scheduler (Background).

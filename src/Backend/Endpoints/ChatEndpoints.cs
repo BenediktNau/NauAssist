@@ -3,7 +3,8 @@ using Mediator;
 using NauAssist.Backend.Features.Chat;
 using NauAssist.Backend.Features.Chat.ChatHistory;
 using NauAssist.Backend.Features.Chat.ClearSession;
-using NauAssist.Backend.Features.Chat.SendMessage;
+using NauAssist.Backend.Features.Chat.Runs;
+using NauAssist.Backend.Features.Infrastructure.Auth;
 
 namespace NauAssist.Backend.Endpoints;
 
@@ -23,6 +24,9 @@ public static class ChatEndpoints
             SendMessagePayload payload,
             IMediator mediator,
             IAppSettingsRepository settings,
+            ChatRunRegistry runs,
+            IUserContext user,
+            ChatStreamOptions streamOptions,
             HttpContext ctx,
             CancellationToken ct) =>
         {
@@ -46,18 +50,36 @@ public static class ChatEndpoints
                 return;
             }
 
-            ctx.Response.Headers.ContentType = "text/event-stream";
-            ctx.Response.Headers.CacheControl = "no-cache";
-            ctx.Response.Headers["X-Accel-Buffering"] = "no";
-
-            var writer = new SseWriter(ctx.Response.Body);
-            var request = new SendMessageRequest(DefaultSessionId, payload.Message);
-
-            await foreach (var ev in mediator.CreateStream(request, ct).WithCancellation(ct))
+            var run = runs.TryStart(user.UserId, payload.Message);
+            if (run is null)
             {
-                await writer.WriteAsync(ev, ct);
+                ctx.Response.StatusCode = StatusCodes.Status409Conflict;
+                await ctx.Response.WriteAsJsonAsync(new { code = "run_active" }, ct);
+                return;
             }
+
+            await StreamRunAsync(ctx, run, streamOptions.Heartbeat, ct);
         }).RequireRateLimiting(LlmRateLimitPolicy);
+
+        // Wiederverbinden: laufenden oder gerade beendeten Lauf (erneut) streamen.
+        app.MapGet("/api/chat/stream", async (
+            ChatRunRegistry runs,
+            IUserContext user,
+            ChatStreamOptions streamOptions,
+            HttpContext ctx,
+            CancellationToken ct) =>
+        {
+            var run = runs.Get(user.UserId);
+            if (run is null)
+            {
+                ctx.Response.StatusCode = StatusCodes.Status204NoContent;
+                return;
+            }
+            await StreamRunAsync(ctx, run, streamOptions.Heartbeat, ct);
+        });
+
+        app.MapPost("/api/chat/cancel", (ChatRunRegistry runs, IUserContext user) =>
+            runs.Cancel(user.UserId) ? Results.NoContent() : Results.NotFound());
 
         app.MapPost("/api/chat/clear", async (IMediator mediator, CancellationToken ct) =>
         {
@@ -74,6 +96,60 @@ public static class ChatEndpoints
         });
 
         return app;
+    }
+
+    /// <summary>
+    /// Streamt einen Lauf als SSE: erst alles Bisherige, dann live. Bei Stille ein Ping.
+    /// Trennt der Client, endet nur das Abo — der Lauf selbst arbeitet weiter.
+    /// </summary>
+    private static async Task StreamRunAsync(HttpContext ctx, ChatRun run, TimeSpan heartbeat, CancellationToken ct)
+    {
+        ctx.Response.Headers.ContentType = "text/event-stream";
+        ctx.Response.Headers.CacheControl = "no-cache";
+        ctx.Response.Headers["X-Accel-Buffering"] = "no";
+        var writer = new SseWriter(ctx.Response.Body);
+
+        using var subscription = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        var events = run.SubscribeAsync(subscription.Token).GetAsyncEnumerator(subscription.Token);
+        Task<bool>? pending = null;
+        try
+        {
+            await ctx.Response.StartAsync(ct);
+            while (true)
+            {
+                pending ??= events.MoveNextAsync().AsTask();
+                var winner = await Task.WhenAny(pending, Task.Delay(heartbeat, subscription.Token));
+                if (winner == pending)
+                {
+                    var hasNext = await pending;
+                    pending = null;
+                    if (!hasNext) break;
+                    await writer.WriteAsync(events.Current, ct);
+                }
+                else
+                {
+                    ct.ThrowIfCancellationRequested();
+                    await writer.WriteAsync(new SsePing(), ct);
+                }
+            }
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            // Client hat getrennt — der Lauf läuft weiter.
+        }
+        catch (IOException)
+        {
+            // Abrupter Verbindungsabbruch beim Schreiben — der Lauf läuft weiter.
+        }
+        finally
+        {
+            subscription.Cancel();
+            if (pending is not null)
+            {
+                try { await pending; } catch { /* Abo endet ohnehin */ }
+            }
+            await events.DisposeAsync();
+        }
     }
 
     private static MessageDto ToDto(Message m) => new(
@@ -101,4 +177,10 @@ public static class ChatEndpoints
         DateTimeOffset CreatedAt);
 
     private sealed record ClearMarkerDto(long Id, DateTimeOffset CreatedAt);
+}
+
+/// <summary>Takt der Lebenszeichen im Chat-Stream (Tests setzen ihn kürzer).</summary>
+public sealed class ChatStreamOptions
+{
+    public TimeSpan Heartbeat { get; init; } = TimeSpan.FromSeconds(15);
 }

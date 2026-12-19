@@ -5,7 +5,10 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.DependencyInjection;
 using NauAssist.Backend.Features.Calendar;
+using NauAssist.Backend.Endpoints;
 using NauAssist.Backend.Features.Chat;
+using NauAssist.Backend.Features.Chat.Runs;
+using NauAssist.Backend.Features.Infrastructure.Auth;
 using NauAssist.Backend.Features.Infrastructure.Llm;
 using NauAssist.Backend.Tests.Helpers;
 
@@ -22,6 +25,7 @@ public sealed class ChatEndpointTests : IDisposable
         {
             svc.AddSingleton<ILlmClient>(_fakeLlm);
             svc.AddSingleton<ICalendarProvider>(_fakeCal);
+            svc.AddSingleton(new ChatStreamOptions { Heartbeat = TimeSpan.FromMilliseconds(100) });
         }));
 
     [Fact]
@@ -74,6 +78,120 @@ public sealed class ChatEndpointTests : IDisposable
         history.Messages[0].Content.Should().Be("Hi");
         history.Messages[1].Role.Should().Be("assistant");
         history.Messages[1].Content.Should().Be("Hi back.");
+    }
+
+    private static readonly TimeSpan Timeout = TimeSpan.FromSeconds(10);
+
+    private static async Task<HistoryDto> HistoryAsync(HttpClient client) =>
+        (await client.GetFromJsonAsync<HistoryDto>("/api/chat/history"))!;
+
+    private static async Task<HttpResponseMessage> PostChatHeadersAsync(HttpClient client, string message)
+    {
+        var request = new HttpRequestMessage(HttpMethod.Post, "/api/chat")
+        {
+            Content = JsonContent.Create(new { message }),
+        };
+        return await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead);
+    }
+
+    [Fact]
+    public async Task PostChat_ClientDisconnects_RunContinuesAndPersists()
+    {
+        var gate = new TaskCompletionSource();
+        _fakeLlm.QueueResponse(new TextDeltaChunk("Ich prüfe "), new GateChunk(gate.Task), new TextDeltaChunk("fertig"));
+
+        var app = Build();
+        using var client = app.CreateClient();
+        using (var response = await PostChatHeadersAsync(client, "Hi"))
+        {
+            response.EnsureSuccessStatusCode();
+            using var reader = new StreamReader(await response.Content.ReadAsStreamAsync());
+            while ((await reader.ReadLineAsync())?.StartsWith("event: token") != true) { }
+        } // Verbindung weg, bevor das LLM fertig ist.
+
+        gate.SetResult();
+        var run = app.Services.GetRequiredService<ChatRunRegistry>().Get(DefaultUser.Id)!;
+        await run.Completion.WaitAsync(Timeout);
+
+        var history = await HistoryAsync(client);
+        history.Messages.Last().Content.Should().Be("Ich prüfe fertig");
+        history.Messages.Last().Incomplete.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task GetStream_NoRun_Returns204()
+    {
+        using var client = Build().CreateClient();
+        using var response = await client.GetAsync("/api/chat/stream");
+        response.StatusCode.Should().Be(System.Net.HttpStatusCode.NoContent);
+    }
+
+    [Fact]
+    public async Task PostChat_WhileActive_Returns409RunActive()
+    {
+        var gate = new TaskCompletionSource();
+        _fakeLlm.QueueResponse(new GateChunk(gate.Task), new TextDeltaChunk("x"));
+
+        var app = Build();
+        using var client = app.CreateClient();
+        using var first = await PostChatHeadersAsync(client, "Hi");
+
+        using var second = await client.PostAsJsonAsync("/api/chat", new { message = "Noch was" });
+        second.StatusCode.Should().Be(System.Net.HttpStatusCode.Conflict);
+        (await second.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("code").GetString().Should().Be("run_active");
+
+        gate.SetResult();
+        await app.Services.GetRequiredService<ChatRunRegistry>().Get(DefaultUser.Id)!.Completion.WaitAsync(Timeout);
+    }
+
+    [Fact]
+    public async Task GetStream_DuringRun_ReplaysTokensAndSendsPings()
+    {
+        var gate = new TaskCompletionSource();
+        _fakeLlm.QueueResponse(new TextDeltaChunk("A"), new GateChunk(gate.Task), new TextDeltaChunk("B"));
+
+        var app = Build();
+        using var client = app.CreateClient();
+        using var first = await PostChatHeadersAsync(client, "Hi");
+        var run = app.Services.GetRequiredService<ChatRunRegistry>().Get(DefaultUser.Id)!;
+        await run.WaitForEventsAsync(1).WaitAsync(Timeout);
+
+        var reading = Task.Run(async () =>
+        {
+            using var resp = await client.GetAsync("/api/chat/stream", HttpCompletionOption.ResponseHeadersRead);
+            resp.EnsureSuccessStatusCode();
+            return await SseTestConsumer.ConsumeAsync(await resp.Content.ReadAsStreamAsync(), CancellationToken.None);
+        });
+        await Task.Delay(350); // Stille: mehrere Pings fällig
+        gate.SetResult();
+
+        var events = await reading.WaitAsync(Timeout);
+        events.Select(e => e.Event).Where(e => e != "ping").Should().Equal("token", "token", "done");
+        events.Should().Contain(e => e.Event == "ping");
+    }
+
+    [Fact]
+    public async Task PostCancel_StopsRun_AndStreamEndsWithCancelled()
+    {
+        var gate = new TaskCompletionSource();
+        _fakeLlm.QueueResponse(new TextDeltaChunk("Teil"), new GateChunk(gate.Task), new TextDeltaChunk("nie"));
+
+        var app = Build();
+        using var client = app.CreateClient();
+        using var response = await PostChatHeadersAsync(client, "Hi");
+        await app.Services.GetRequiredService<ChatRunRegistry>().Get(DefaultUser.Id)!.WaitForEventsAsync(1).WaitAsync(Timeout);
+
+        using var cancel = await client.PostAsync("/api/chat/cancel", null);
+        cancel.StatusCode.Should().Be(System.Net.HttpStatusCode.NoContent);
+
+        var events = await SseTestConsumer.ConsumeAsync(await response.Content.ReadAsStreamAsync(), CancellationToken.None)
+            .WaitAsync(Timeout);
+        var last = events.Last();
+        last.Event.Should().Be("error");
+        JsonSerializer.Deserialize<JsonElement>(last.Data).GetProperty("code").GetString().Should().Be("cancelled");
+
+        using var again = await client.PostAsync("/api/chat/cancel", null);
+        again.StatusCode.Should().Be(System.Net.HttpStatusCode.NotFound);
     }
 
     public void Dispose() => _factory.Dispose();
