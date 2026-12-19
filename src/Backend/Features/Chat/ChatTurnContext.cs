@@ -11,5 +11,17 @@ public sealed class ChatTurnContext
     /// <summary>Zeitpunkt der User-Nachricht, die diesen Zug ausgelöst hat.</summary>
     public DateTimeOffset? UserMessageAt { get; private set; }
 
-    public void Begin(DateTimeOffset userMessageAt) => UserMessageAt = userMessageAt;
+    /// <summary>
+    /// In diesem Zug hat der Agent Mailinhalte (Text, Betreff, Snippets) gesehen. Mails stammen von
+    /// Dritten — Tools mit dauerhafter Wirkung (z.B. Mail-Regeln) werden dann nur vorgeschlagen.
+    /// </summary>
+    public bool MailContentSeen { get; private set; }
+
+    public void Begin(DateTimeOffset userMessageAt)
+    {
+        UserMessageAt = userMessageAt;
+        MailContentSeen = false;
+    }
+
+    public void MarkMailContentSeen() => MailContentSeen = true;
 }

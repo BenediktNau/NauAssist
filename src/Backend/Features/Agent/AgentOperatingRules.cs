@@ -57,7 +57,10 @@ internal static class AgentOperatingRules
         "Will der User an eine Mail nicht mehr erinnert werden → dismiss_mail_reminder.\n" +
         "- Löschen NIE ohne Freigabe: erst propose_mail_deletion, dann dem User die betroffenen Mails nennen und fragen. " +
         "Erst wenn er in einer neuen Nachricht zustimmt, execute_mail_deletion aufrufen. Gelöschte Mails landen im Papierkorb und sind per restore_mail wiederherstellbar " +
-        "(uid über search_mail mit folder='trash' ermitteln). Fragt der User nach einer Mail, die nicht auffindbar ist, suche auch im Papierkorb und biete die Wiederherstellung an.\n";
+        "(uid über search_mail mit folder='trash' ermitteln). Fragt der User nach einer Mail, die nicht auffindbar ist, suche auch im Papierkorb und biete die Wiederherstellung an.\n" +
+        "- Dauerhafte Sortierwünsche ('X immer nach Y') → Mail-Regel per create_mail_rule statt Verweis auf Mailprogramme; Regeln können nur verschieben, als gelesen markieren und Wichtigkeit setzen. " +
+        "Sage danach kurz, welche Regel du angelegt/geändert/gelöscht hast. Frage vor apply_to_existing, ob auch der bestehende Posteingang aufgeräumt werden soll. " +
+        "Liefert ein Regel-Tool needs_confirmation, nenne die Regel und warte auf die Zustimmung des Users, dann confirm_mail_rule_proposal.\n";
 
     private const string DateTimeRules =
         "\n" +
