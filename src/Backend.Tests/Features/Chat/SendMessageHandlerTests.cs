@@ -116,6 +116,34 @@ public sealed class SendMessageHandlerTests
     }
 
     [Fact]
+    public async Task Handle_Cancelled_PersistsPartialAsIncomplete()
+    {
+        using var temp = new TempSqliteDb();
+        var messages = new MessageRepository(temp.AppDb, new UserContextHolder());
+
+        var fakeLlm = new FakeLlmClient();
+        fakeLlm.QueueResponse(new TextDeltaChunk("Ich prüfe "), new TextDeltaChunk("kurz"));
+
+        var handler = BuildHandler(messages, BuildRunner(fakeLlm));
+        using var cts = new CancellationTokenSource();
+
+        var act = async () =>
+        {
+            await foreach (var ev in handler.Handle(new SendMessageRequest("default", "Hi"), cts.Token))
+            {
+                if (ev is SseToken) cts.Cancel();
+            }
+        };
+
+        await act.Should().ThrowAsync<OperationCanceledException>();
+
+        var assistant = (await messages.GetRecentAsync("default", 5, CancellationToken.None))
+            .Single(m => m.Role == MessageRole.Assistant);
+        assistant.Content.Should().Be("Ich prüfe ");
+        assistant.Incomplete.Should().BeTrue();
+    }
+
+    [Fact]
     public async Task Handle_RespectsClearMarker_ExcludesMessagesBefore()
     {
         using var temp = new TempSqliteDb();

@@ -63,48 +63,55 @@ public sealed class SendMessageHandler : IStreamCommandHandler<SendMessageReques
         IReadOnlyList<SlotInfo>? lastProposals = null;
         var terminated = false;
 
-        await foreach (var ev in _runner.HandleAsync(history, ct).WithCancellation(ct))
+        try
         {
-            switch (ev)
+            await foreach (var ev in _runner.HandleAsync(history, ct).WithCancellation(ct))
             {
-                case TokenEvent t:
-                    accumulated.Append(t.Text);
-                    yield return new SseToken(t.Text);
-                    break;
-                case ToolStartedEvent ts:
-                    yield return new SseToolStarted(ts.Name);
-                    break;
-                case ToolFinishedEvent tf:
-                    yield return new SseToolFinished(tf.Name, tf.Ok);
-                    break;
-                case ProposalsEvent p:
-                    lastProposals = p.Slots;
-                    yield return new SseProposals(p.Slots);
-                    break;
-                case DoneEvent:
+                switch (ev)
                 {
-                    var id = await PersistAssistantAsync(
-                        request.SessionId, accumulated.ToString(), lastProposals, incomplete: false, ct);
-                    terminated = true;
-                    yield return new SseDone(id);
-                    yield break;
-                }
-                case ErrorEvent e:
-                {
-                    var id = await PersistAssistantAsync(
-                        request.SessionId, accumulated.ToString(), lastProposals, incomplete: true, ct);
-                    _logger.LogWarning("AgentRunner Error: {Message} (msg-id {Id})", e.Message, id);
-                    terminated = true;
-                    yield return new SseError(e.Message, e.CorrelationId);
-                    yield break;
+                    case TokenEvent t:
+                        accumulated.Append(t.Text);
+                        yield return new SseToken(t.Text);
+                        break;
+                    case ToolStartedEvent ts:
+                        yield return new SseToolStarted(ts.Name);
+                        break;
+                    case ToolFinishedEvent tf:
+                        yield return new SseToolFinished(tf.Name, tf.Ok);
+                        break;
+                    case ProposalsEvent p:
+                        lastProposals = p.Slots;
+                        yield return new SseProposals(p.Slots);
+                        break;
+                    case DoneEvent:
+                    {
+                        var id = await PersistAssistantAsync(
+                            request.SessionId, accumulated.ToString(), lastProposals, incomplete: false, ct);
+                        terminated = true;
+                        yield return new SseDone(id);
+                        yield break;
+                    }
+                    case ErrorEvent e:
+                    {
+                        var id = await PersistAssistantAsync(
+                            request.SessionId, accumulated.ToString(), lastProposals, incomplete: true, ct);
+                        _logger.LogWarning("AgentRunner Error: {Message} (msg-id {Id})", e.Message, id);
+                        terminated = true;
+                        yield return new SseError(e.Message, e.CorrelationId);
+                        yield break;
+                    }
                 }
             }
         }
-
-        if (!terminated)
+        finally
         {
-            await PersistAssistantAsync(
-                request.SessionId, accumulated.ToString(), lastProposals, incomplete: true, ct);
+            if (!terminated)
+            {
+                // Abbruch (Stopp, Herunterfahren) oder Ausnahme: Teiltext trotzdem sichern.
+                // Das Lauf-Token ist dann schon ausgelöst, deshalb CancellationToken.None.
+                await PersistAssistantAsync(
+                    request.SessionId, accumulated.ToString(), lastProposals, incomplete: true, CancellationToken.None);
+            }
         }
     }
 

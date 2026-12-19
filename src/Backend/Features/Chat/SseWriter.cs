@@ -26,7 +26,8 @@ public sealed class SseWriter
             SseToolFinished tf => JsonSerializer.Serialize(new { name = tf.Name, ok = tf.Ok }, JsonOptions),
             SseProposals p => JsonSerializer.Serialize(p.Slots, JsonOptions),
             SseDone d => JsonSerializer.Serialize(new { messageId = d.MessageId }, JsonOptions),
-            SseError e => JsonSerializer.Serialize(new { message = e.Message, correlationId = e.CorrelationId }, JsonOptions),
+            SseError e => JsonSerializer.Serialize(new { message = e.Message, correlationId = e.CorrelationId, code = e.Code }, JsonOptions),
+            SsePing => "{}",
             _ => throw new InvalidOperationException($"Unbekannter SseEvent-Typ: {ev.GetType().Name}"),
         };
 

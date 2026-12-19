@@ -1,16 +1,21 @@
 import { useState, type KeyboardEvent } from "react";
-import { ArrowUp } from "lucide-react";
+import { ArrowUp, Square } from "lucide-react";
 
 interface MessageInputProps {
   onSend: (text: string) => void;
-  disabled: boolean;
+  /** Nau arbeitet: Tippen bleibt möglich, Senden wird zum Stopp-Knopf. */
+  running: boolean;
+  /** Etwas anderes läuft (z. B. /clear): Senden gesperrt, ohne Stopp-Knopf. */
+  blocked?: boolean;
+  onStop: () => void;
 }
 
 // Quick-Buttons für deterministische No-AI-Slash-Commands. Jeder Eintrag
 // öffnet ein Modal im useChat-Dispatcher. /clear bleibt nur per Eingabe.
 const SLASH_HINTS = ["/termin", "/verschieben", "/loeschen", "/woche", "/frei", "/regeln"];
 
-export function MessageInput({ onSend, disabled }: MessageInputProps) {
+export function MessageInput({ onSend, running, blocked = false, onStop }: MessageInputProps) {
+  const disabled = running || blocked;
   const [value, setValue] = useState("");
 
   const submit = () => {
@@ -52,26 +57,36 @@ export function MessageInput({ onSend, disabled }: MessageInputProps) {
           onChange={(e) => setValue(e.target.value)}
           onKeyDown={onKeyDown}
           rows={1}
-          disabled={disabled}
           aria-label="Nachricht"
           placeholder="Sag mir, was du planen willst …"
           className="min-h-[28px] flex-1 resize-none self-center rounded-none bg-transparent py-1 font-sans text-base leading-snug text-nau-fg placeholder:text-nau-fg-dim focus:outline-none disabled:opacity-50"
         />
-        <button
-          type="button"
-          onClick={submit}
-          disabled={disabled || !hasContent}
-          aria-label="Senden"
-          className={[
-            "inline-flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center rounded-full border-none transition-colors",
-            hasContent && !disabled
-              ? "bg-nau-accent text-nau-bg hover:bg-yellow-300"
-              : "bg-white/[0.07] text-nau-fg-dim",
-            disabled ? "cursor-not-allowed opacity-50" : "",
-          ].join(" ")}
-        >
-          <ArrowUp size={18} strokeWidth={2.2} />
-        </button>
+        {running ? (
+          <button
+            type="button"
+            onClick={onStop}
+            aria-label="Stoppen"
+            title="Stoppen"
+            className="inline-flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center rounded-full border border-nau-line bg-white/[0.07] text-nau-fg transition-colors hover:border-nau-accent hover:text-nau-accent"
+          >
+            <Square size={14} strokeWidth={2.2} fill="currentColor" />
+          </button>
+        ) : (
+          <button
+            type="button"
+            onClick={submit}
+            disabled={!hasContent || blocked}
+            aria-label="Senden"
+            className={[
+              "inline-flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center rounded-full border-none transition-colors",
+              hasContent && !blocked
+                ? "bg-nau-accent text-nau-bg hover:bg-yellow-300"
+                : "cursor-not-allowed bg-white/[0.07] text-nau-fg-dim opacity-50",
+            ].join(" ")}
+          >
+            <ArrowUp size={18} strokeWidth={2.2} />
+          </button>
+        )}
       </div>
       <div className="mt-2 hidden px-2 font-mono text-[10px] tracking-mono text-nau-fg-dim lg:block">
         ↵ SENDEN · ⇧↵ ZEILENUMBRUCH · / COMMANDS

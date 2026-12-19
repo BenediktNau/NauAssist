@@ -46,7 +46,8 @@ export type SseEventName =
   | "tool_finished"
   | "proposals"
   | "done"
-  | "error";
+  | "error"
+  | "ping";
 
 export type SseEventData =
   | { event: "token"; data: { text: string } }
@@ -54,4 +55,13 @@ export type SseEventData =
   | { event: "tool_finished"; data: { name: string; ok: boolean } }
   | { event: "proposals"; data: SlotInfo[] }
   | { event: "done"; data: { messageId: number } }
-  | { event: "error"; data: { message: string; correlationId: string | null } };
+  | {
+      event: "error";
+      data: {
+        message: string;
+        correlationId: string | null;
+        /** agent = Meldung des Agenten, cancelled = gestoppt, restart = Server-Neustart, internal = unerwarteter Serverfehler. */
+        code?: "agent" | "cancelled" | "restart" | "internal";
+      };
+    }
+  | { event: "ping"; data: Record<string, never> };

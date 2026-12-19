@@ -9,4 +9,8 @@ public sealed record SseToolStarted(string Name) : SseEvent("tool_started");
 public sealed record SseToolFinished(string Name, bool Ok) : SseEvent("tool_finished");
 public sealed record SseProposals(IReadOnlyList<SlotInfo> Slots) : SseEvent("proposals");
 public sealed record SseDone(long MessageId) : SseEvent("done");
-public sealed record SseError(string Message, string? CorrelationId = null) : SseEvent("error");
+/// <summary>Fehler im Lauf. Code: <c>agent</c> (Meldung des Agenten), <c>cancelled</c> (gestoppt), <c>restart</c> (Server-Neustart), <c>internal</c> (unerwartet).</summary>
+public sealed record SseError(string Message, string? CorrelationId = null, string Code = "agent") : SseEvent("error");
+
+/// <summary>Lebenszeichen bei Stille, damit Proxys und Client die Verbindung nicht für tot halten.</summary>
+public sealed record SsePing() : SseEvent("ping");

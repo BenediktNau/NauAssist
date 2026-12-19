@@ -13,21 +13,9 @@ import { MoveEventsModal } from "./MoveEventsModal";
 import { NewEventModal } from "./NewEventModal";
 import { RulesModal } from "./RulesModal";
 import { WeekViewModal } from "./WeekViewModal";
-import { ThinkingTerminal } from "./nau/ThinkingTerminal";
+import { WorkingStatus } from "./nau/WorkingStatus";
 import { PageLoader } from "./nau/PageLoader";
 import type { AppPage } from "@/App";
-
-const TOOL_STATUS_LABEL: Record<string, string> = {
-  lookup_free_slots: "SUCHE FREIE SLOTS",
-  get_calendar_range: "LESE KALENDER",
-  create_event: "LEGE TERMIN AN",
-  add_rule: "SPEICHERE REGEL",
-  delete_rule: "LÖSCHE REGEL",
-  list_rules: "LADE REGELN",
-  present_proposals: "BEREITE VORSCHLÄGE VOR",
-  web_search: "SUCHE IM WEB",
-  fetch_webpage: "LESE WEBSEITE",
-};
 
 const CAL_PCT_KEY = "nauassist.calendarWidthPct";
 const DEFAULT_CAL_PCT = 50;
@@ -50,11 +38,14 @@ interface ChatViewProps {
 export function ChatView({ onNavigate }: ChatViewProps) {
   const {
     bubbles,
-    toolStatus,
+    activity,
+    failure,
     error,
     sending,
     historyPending,
     send,
+    stop,
+    retry,
     activeProposals,
     rulesModalOpen,
     closeRulesModal,
@@ -96,7 +87,7 @@ export function ChatView({ onNavigate }: ChatViewProps) {
     // Leerer Verlauf: Begrüßung von oben zeigen statt ans Ende zu springen.
     if (bubbles.length === 0) return;
     bottomRef.current?.scrollIntoView({ behavior: "smooth" });
-  }, [bubbles, toolStatus, composerSpace]);
+  }, [bubbles, activity?.phase, failure, composerSpace]);
 
   const splitRef = useRef<HTMLDivElement | null>(null);
   const [calendarPct, setCalendarPct] = useState(loadCalendarPct);
@@ -136,19 +127,7 @@ export function ChatView({ onNavigate }: ChatViewProps) {
     );
   }
 
-  const lastBubble = bubbles[bubbles.length - 1];
-  const nauIsWriting =
-    lastBubble?.kind === "message" &&
-    lastBubble.role === "assistant" &&
-    lastBubble.streaming &&
-    lastBubble.content.length > 0;
-
-  const liveLabel =
-    sending && !nauIsWriting
-      ? toolStatus && toolStatus.state === "started"
-        ? (TOOL_STATUS_LABEL[toolStatus.name] ?? `WERKZEUG: ${toolStatus.name.toUpperCase()}`)
-        : "DENKE NACH"
-      : null;
+  const lastIndex = bubbles.length - 1;
 
   return (
     <>
@@ -164,7 +143,7 @@ export function ChatView({ onNavigate }: ChatViewProps) {
               {bubbles.length === 0 && (
                 <WelcomeBlock onPickPrompt={(text) => send(text)} />
               )}
-              {bubbles.map((b) =>
+              {bubbles.map((b, i) =>
                 b.kind === "clear-marker" ? (
                   <ClearDivider key={b.id} createdAt={b.createdAt} />
                 ) : (
@@ -173,10 +152,15 @@ export function ChatView({ onNavigate }: ChatViewProps) {
                     bubble={b}
                     onPickSlot={onPickSlot}
                     pickDisabled={sending}
+                    // Die Fehlerzeile darunter sagt schon, was passiert ist.
+                    showIncomplete={!(failure && i === lastIndex)}
                   />
                 ),
               )}
-              {liveLabel && <ThinkingTerminal label={liveLabel} />}
+              {sending && activity && <WorkingStatus activity={activity} />}
+              {failure && !sending && (
+                <RunFailureNotice message={failure.message} onRetry={failure.retryText ? retry : null} />
+              )}
               {error && (
                 <div className="mt-4 rounded-xl border border-nau-danger bg-white/[0.02] p-4 font-mono text-sm leading-relaxed text-nau-danger">
                   [ ! ] {error}
@@ -192,7 +176,13 @@ export function ChatView({ onNavigate }: ChatViewProps) {
               {llmMissing ? (
                 <LlmMissingNotice onSetup={() => onNavigate("setup")} />
               ) : (
-                <MessageInput onSend={send} disabled={sending} />
+                <MessageInput
+                  onSend={send}
+                  running={sending && activity !== null}
+                  // z. B. /clear läuft: Senden gesperrt, damit der Entwurf nicht verloren geht.
+                  blocked={sending && activity === null}
+                  onStop={stop}
+                />
               )}
             </div>
           </section>
@@ -255,6 +245,24 @@ export function ChatView({ onNavigate }: ChatViewProps) {
         onMutated={bumpCalendarReload}
       />
     </>
+  );
+}
+
+/** Fehler des letzten Laufs, direkt unter der Antwort, mit „Erneut senden“. */
+function RunFailureNotice({ message, onRetry }: { message: string; onRetry: (() => void) | null }) {
+  return (
+    <div className="mb-6 flex flex-wrap items-center gap-3" role="alert">
+      <span className="font-sans text-sm text-nau-danger">{message}</span>
+      {onRetry && (
+        <button
+          type="button"
+          onClick={onRetry}
+          className="min-h-9 cursor-pointer rounded-full border border-nau-line bg-white/[0.03] px-3.5 py-1.5 font-sans text-sm text-nau-fg transition-colors hover:border-nau-accent hover:text-nau-accent"
+        >
+          Erneut senden
+        </button>
+      )}
+    </div>
   );
 }
 

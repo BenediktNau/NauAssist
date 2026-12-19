@@ -79,4 +79,28 @@ public sealed class SseWriterTests
         s.Should().Contain("\"message\":\"Boom\"");
         s.Should().Contain("\"correlationId\":\"corr-123\"");
     }
+
+    [Fact]
+    public async Task WriteAsync_ErrorEvent_IncludesCode()
+    {
+        using var memory = new MemoryStream();
+        var writer = new SseWriter(memory);
+
+        await writer.WriteAsync(new SseError("Abgebrochen.", Code: "cancelled"), CancellationToken.None);
+
+        var s = Encoding.UTF8.GetString(memory.ToArray());
+        s.Should().Contain("event: error\n");
+        s.Should().Contain("\"code\":\"cancelled\"");
+    }
+
+    [Fact]
+    public async Task WriteAsync_Ping_ProducesPingEvent()
+    {
+        using var memory = new MemoryStream();
+        var writer = new SseWriter(memory);
+
+        await writer.WriteAsync(new SsePing(), CancellationToken.None);
+
+        Encoding.UTF8.GetString(memory.ToArray()).Should().Be("event: ping\ndata: {}\n\n");
+    }
 }

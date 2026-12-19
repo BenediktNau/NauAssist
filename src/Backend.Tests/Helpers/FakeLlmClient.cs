@@ -35,6 +35,12 @@ public sealed class FakeLlmClient : ILlmClient
         foreach (var chunk in response)
         {
             ct.ThrowIfCancellationRequested();
+            if (chunk is GateChunk gate)
+            {
+                await gate.Gate.WaitAsync(ct);
+                continue;
+            }
+            if (chunk is FailChunk fail) throw fail.Exception;
             yield return chunk;
             await Task.Yield();
         }
@@ -44,3 +50,9 @@ public sealed class FakeLlmClient : ILlmClient
         IReadOnlyList<LlmMessage> Messages,
         IReadOnlyList<ToolDefinition> Tools);
 }
+
+/// <summary>Test-Chunk: der Fake wartet hier, bis <see cref="Gate"/> abgeschlossen ist (oder abgebrochen wird).</summary>
+public sealed record GateChunk(Task Gate) : LlmStreamChunk;
+
+/// <summary>Test-Chunk: der Fake wirft hier die Ausnahme.</summary>
+public sealed record FailChunk(Exception Exception) : LlmStreamChunk;

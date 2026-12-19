@@ -239,6 +239,47 @@ public sealed class AgentRunnerTests
         events.OfType<TokenEvent>().Single().Text.Should().Be("hab den Fehler bemerkt");
     }
 
+    [Fact]
+    public async Task Run_StoppedDuringTool_SkipsRemainingToolsAndThrows()
+    {
+        var llm = new FakeLlmClient();
+        llm.QueueResponse(
+            new ToolCallChunk(new LlmToolCall("c1", "stopper", JsonDocument.Parse("{}").RootElement)),
+            new ToolCallChunk(new LlmToolCall("c2", "echo", JsonDocument.Parse("{}").RootElement)));
+
+        using var cts = new CancellationTokenSource();
+        var echo = new EchoTool();
+        var runner = new AgentRunner(llm, new ITool[] { new StopperTool(cts), echo },
+            Options.Create(new AgentOptions()),
+            NullLogger<AgentRunner>.Instance,
+            DefaultClock,
+            DefaultCalendarContext,
+            DefaultSettings);
+
+        var act = async () =>
+        {
+            await foreach (var _ in runner.HandleAsync(new List<LlmMessage> { new("user", "Hi") }, cts.Token)) { }
+        };
+
+        await act.Should().ThrowAsync<OperationCanceledException>();
+        echo.ExecutionCount.Should().Be(0);
+    }
+
+    /// <summary>Simuliert Stopp mitten im Werkzeug: bricht ab und wirft wie ein abgebrochener Aufruf.</summary>
+    private sealed class StopperTool(CancellationTokenSource cts) : ITool
+    {
+        public string Name => "stopper";
+        public string Description => "Stoppt.";
+        public JsonElement ParameterSchema { get; } =
+            JsonDocument.Parse("""{"type":"object"}""").RootElement;
+        public Task<JsonElement> ExecuteAsync(JsonElement args, CancellationToken ct)
+        {
+            cts.Cancel();
+            ct.ThrowIfCancellationRequested();
+            return Task.FromResult(args);
+        }
+    }
+
     private sealed class EchoTool : ITool
     {
         public int ExecutionCount { get; private set; }
