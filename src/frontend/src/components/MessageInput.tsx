@@ -1,4 +1,4 @@
-import { useState, type KeyboardEvent } from "react";
+import { useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
 import { ArrowUp, Square } from "lucide-react";
 
 interface MessageInputProps {
@@ -17,6 +17,16 @@ const SLASH_HINTS = ["/termin", "/verschieben", "/loeschen", "/woche", "/frei", 
 export function MessageInput({ onSend, running, blocked = false, onStop }: MessageInputProps) {
   const disabled = running || blocked;
   const [value, setValue] = useState("");
+  const textareaRef = useRef<HTMLTextAreaElement>(null);
+
+  // Das Feld wächst mit dem Text. Die Obergrenze setzt CSS (mobil ~5, Desktop ~10 Zeilen);
+  // darüber scrollt es intern.
+  useLayoutEffect(() => {
+    const el = textareaRef.current;
+    if (!el) return;
+    el.style.height = "auto";
+    el.style.height = `${el.scrollHeight}px`;
+  }, [value]);
 
   const submit = () => {
     const trimmed = value.trim();
@@ -53,13 +63,14 @@ export function MessageInput({ onSend, running, blocked = false, onStop }: Messa
 
       <div className="flex items-end gap-2.5 rounded-[26px] border border-nau-line bg-white/[0.04] py-1.5 pl-[18px] pr-1.5 transition-colors focus-within:border-nau-line-strong">
         <textarea
+          ref={textareaRef}
           value={value}
           onChange={(e) => setValue(e.target.value)}
           onKeyDown={onKeyDown}
           rows={1}
           aria-label="Nachricht"
           placeholder="Sag mir, was du planen willst …"
-          className="min-h-[28px] flex-1 resize-none self-center rounded-none bg-transparent py-1 font-sans text-base leading-snug text-nau-fg placeholder:text-nau-fg-dim focus:outline-none disabled:opacity-50"
+          className="max-h-[128px] min-h-[28px] flex-1 resize-none self-center overflow-y-auto lg:max-h-[248px] rounded-none bg-transparent py-1 font-sans text-base leading-snug text-nau-fg placeholder:text-nau-fg-dim focus:outline-none disabled:opacity-50"
         />
         {running ? (
           <button
