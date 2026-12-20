@@ -21,7 +21,12 @@ export interface SuggestionDto {
   createdAt: string;
   updatedAt: string;
   respondedAt: string | null;
+  /** Nur bei `event_confirmation`: Ort des erkannten Termins. */
+  eventLocation?: string | null;
 }
+
+/** Fester Termin aus einer Nachricht (Reservierung, Buchung, Einladung). */
+export const EVENT_CONFIRMATION = "event_confirmation";
 
 export interface PollResult {
   skipped: boolean;
@@ -52,6 +57,16 @@ export async function pickSuggestionSlot(
   });
   if (!res.ok) {
     throw new Error(`Pick fehlgeschlagen: HTTP ${res.status}`);
+  }
+  return (await res.json()) as SuggestionDto;
+}
+
+/** Trägt den erkannten festen Termin in den Kalender ein und schließt die Empfehlung ab. */
+export async function addSuggestionToCalendar(id: number): Promise<SuggestionDto> {
+  const res = await fetch(`/api/suggestions/${id}/add-to-calendar`, { method: "POST" });
+  if (!res.ok) {
+    const body = (await res.json().catch(() => ({}))) as { error?: string; detail?: string };
+    throw new Error(body.detail ?? body.error ?? `Eintragen fehlgeschlagen: HTTP ${res.status}`);
   }
   return (await res.json()) as SuggestionDto;
 }

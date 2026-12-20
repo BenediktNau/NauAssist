@@ -1,7 +1,9 @@
+using System.Globalization;
 using Mediator;
 using Microsoft.Extensions.Logging;
 using NauAssist.Backend.Features.AutonomousAgent.Classification;
 using NauAssist.Backend.Features.AutonomousAgent.Push;
+using NauAssist.Backend.Features.Calendar.GetCalendarRange;
 using NauAssist.Backend.Features.Calendar.LookupFreeSlots;
 using NauAssist.Backend.Features.Infrastructure.Time;
 using NauAssist.Backend.Features.Rules;
@@ -103,15 +105,18 @@ public sealed class AutonomousReasoner
                 }
             }
 
-            if (result.Intent != "schedule_request" || result.Confidence < ConfidenceThreshold)
-            {
-                continue;
-            }
+            if (result.Confidence < ConfidenceThreshold) continue;
 
             try
             {
-                var didCreate = await CreateOrUpdateSuggestionAsync(signal, result, ct);
-                if (didCreate) created++; else updated++;
+                bool? didCreate = result.Intent switch
+                {
+                    Intents.ScheduleRequest => await CreateOrUpdateSuggestionAsync(signal, result, ct),
+                    Intents.EventConfirmation => await CreateOrUpdateEventSuggestionAsync(signal, result, ct),
+                    _ => null,
+                };
+                if (didCreate == true) created++;
+                else if (didCreate == false) updated++;
             }
             catch (Exception ex)
             {
@@ -157,7 +162,7 @@ public sealed class AutonomousReasoner
         var existing = await _suggestions.FindOpenByThreadAsync(
             signal.Source, signal.SourceRef, now2 - ThreadWindow, ct);
 
-        if (existing is not null)
+        if (existing is not null && existing.Intent == cls.Intent)
         {
             // Thread-Update: ersetze Slots + Draft, aktualisiere updated_at.
             await _suggestions.UpdateContentAsync(
@@ -195,14 +200,145 @@ public sealed class AutonomousReasoner
         return true;
     }
 
+    /// <summary>Schlüssel im <c>ReplyMetadata</c> einer Termin-Empfehlung: Ort des Termins.</summary>
+    public const string EventLocationKey = "eventLocation";
+
+    /// <summary>
+    /// Fester Termin aus einer Nachricht (Reservierung, Buchung, Einladung): Empfehlung mit genau
+    /// einem Slot — der User trägt ihn mit einem Klick ein. Liefert true = neu, false = aktualisiert,
+    /// null = nichts angelegt (Zeit fehlt/vergangen oder Termin steht schon im Kalender).
+    /// </summary>
+    private async Task<bool?> CreateOrUpdateEventSuggestionAsync(
+        RawSignal signal,
+        ClassificationResult cls,
+        CancellationToken ct)
+    {
+        var now = _clock();
+        var start = ParseEventTime(cls.EventStart, _zone);
+        if (start is null || start.Value <= now)
+        {
+            _logger.LogDebug("Termin-Bestätigung ohne gültige/zukünftige Zeit ('{Start}') — übersprungen.", cls.EventStart);
+            return null;
+        }
+
+        var end = ParseEventTime(cls.EventEnd, _zone);
+        if (end is null || end.Value <= start.Value)
+        {
+            var duration = cls.DurationMinutes is > 0 ? cls.DurationMinutes.Value : DefaultDurationMinutes;
+            end = start.Value.AddMinutes(duration);
+        }
+
+        if (await IsAlreadyInCalendarAsync(start.Value, end.Value, ct))
+        {
+            _logger.LogInformation("Termin {Start:o} steht schon im Kalender — keine Empfehlung.", start.Value);
+            return null;
+        }
+
+        var topic = string.IsNullOrWhiteSpace(cls.Topic) ? "Termin" : cls.Topic.Trim();
+        var slots = new[] { new SuggestionSlot(start.Value, end.Value, null) };
+
+        var metadata = signal.Metadata is null
+            ? new Dictionary<string, string>()
+            : new Dictionary<string, string>(signal.Metadata);
+        if (!string.IsNullOrWhiteSpace(cls.EventLocation))
+        {
+            metadata[EventLocationKey] = cls.EventLocation.Trim();
+        }
+
+        var existing = await _suggestions.FindOpenByThreadAsync(
+            signal.Source, signal.SourceRef, now - ThreadWindow, ct);
+        // Nur dieselbe Buchung aktualisieren (gleicher Beginn) — eine zweite Reservierung
+        // desselben Absenders bekommt eine eigene Empfehlung.
+        if (existing is not null
+            && existing.Intent == Intents.EventConfirmation
+            && existing.Slots.Count > 0
+            && existing.Slots[0].Start == start.Value)
+        {
+            await _suggestions.UpdateContentAsync(
+                existing.Id,
+                topic: topic,
+                requester: cls.Requester ?? existing.Requester,
+                quotedText: TruncateQuote(signal.Text),
+                slots: slots,
+                draftReply: string.Empty,
+                replyMetadata: metadata,
+                now: now,
+                ct: ct);
+            return false;
+        }
+
+        var created = await _suggestions.InsertAsync(
+            source: signal.Source,
+            sourceRef: signal.SourceRef,
+            intent: Intents.EventConfirmation,
+            topic: topic,
+            requester: cls.Requester ?? signal.Sender,
+            quotedText: TruncateQuote(signal.Text),
+            slots: slots,
+            draftReply: string.Empty,
+            replyMetadata: metadata,
+            now: now,
+            ct: ct);
+        _logger.LogInformation("Neue Termin-Empfehlung {Id} aus {Source}/{Ref}: \"{Topic}\" am {Start:o}.",
+            created.Id, signal.Source, signal.SourceRef, topic, start.Value);
+
+        await TryPushAsync(created, ct);
+        return true;
+    }
+
+    /// <summary>true, wenn im Kalender schon ein Termin mit demselben Beginn steht.</summary>
+    private async Task<bool> IsAlreadyInCalendarAsync(DateTimeOffset start, DateTimeOffset end, CancellationToken ct)
+    {
+        try
+        {
+            var range = await _mediator.Send(new GetCalendarRangeRequest(start.AddMinutes(-1), end), ct);
+            return range.Events.Any(e => (e.Start - start).Duration() <= TimeSpan.FromMinutes(1));
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            // Kalender nicht erreichbar: lieber einmal zu viel vorschlagen als gar nicht.
+            _logger.LogDebug(ex, "Kalender-Abgleich für Termin-Empfehlung fehlgeschlagen.");
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// Liest eine Zeitangabe des Klassifizierers. Ohne Offset gilt sie als Ortszeit in <paramref name="zone"/>.
+    /// </summary>
+    internal static DateTimeOffset? ParseEventTime(string? value, TimeZoneInfo zone)
+    {
+        if (string.IsNullOrWhiteSpace(value)) return null;
+        var text = value.Trim();
+        // Ohne Uhrzeit ist es kein fester Termin.
+        if (!text.Contains('T') && !text.Contains(':')) return null;
+
+        var hasOffset = text.EndsWith('Z')
+            || System.Text.RegularExpressions.Regex.IsMatch(text, @"[+-]\d{2}:?\d{2}$");
+        if (hasOffset)
+        {
+            return DateTimeOffset.TryParse(text, CultureInfo.InvariantCulture, DateTimeStyles.None, out var withOffset)
+                ? withOffset
+                : null;
+        }
+
+        if (!DateTime.TryParse(text, CultureInfo.InvariantCulture, DateTimeStyles.None, out var local)) return null;
+        local = DateTime.SpecifyKind(local, DateTimeKind.Unspecified);
+        return new DateTimeOffset(local, zone.GetUtcOffset(local));
+    }
+
     private async Task TryPushAsync(Suggestion s, CancellationToken ct)
     {
         try
         {
-            var title = string.IsNullOrEmpty(s.Requester)
-                ? "Neue Termin-Anfrage"
-                : $"Termin-Anfrage von {s.Requester}";
-            var body = s.Topic ?? TruncateQuote(s.QuotedText ?? "");
+            var isEvent = s.Intent == Intents.EventConfirmation && s.Slots.Count > 0;
+            var title = isEvent
+                ? "Termin erkannt – eintragen?"
+                : string.IsNullOrEmpty(s.Requester)
+                    ? "Neue Termin-Anfrage"
+                    : $"Termin-Anfrage von {s.Requester}";
+            var body = isEvent
+                ? $"{s.Topic} · {TimeZoneInfo.ConvertTime(s.Slots[0].Start, _zone).ToString("ddd, d.M. HH:mm", CultureInfo.GetCultureInfo("de-DE"))} Uhr"
+                : s.Topic ?? TruncateQuote(s.QuotedText ?? "");
             await _pushSender.BroadcastAsync(
                 new PushNotificationPayload(
                     Title: title,
