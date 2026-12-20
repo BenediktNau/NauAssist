@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
 import { queryKeys, useInvalidateCalendar } from "@/hooks/queries";
+import { RefreshCw } from "lucide-react";
 import { PageLoader } from "@/components/nau/PageLoader";
 import {
   addSuggestionToCalendar,
@@ -23,10 +24,10 @@ interface RecommendationsPageProps {
 }
 
 const STATUS_TABS: { key: SuggestionStatus | "all"; label: string }[] = [
-  { key: "pending", label: "OFFEN" },
-  { key: "responded", label: "ERLEDIGT" },
-  { key: "dismissed", label: "VERWORFEN" },
-  { key: "all", label: "ALLE" },
+  { key: "pending", label: "Offen" },
+  { key: "responded", label: "Erledigt" },
+  { key: "dismissed", label: "Verworfen" },
+  { key: "all", label: "Alle" },
 ];
 
 export function RecommendationsPage({
@@ -66,8 +67,10 @@ export function RecommendationsPage({
       const r = await pollSuggestionsNow();
       setPollMessage(
         r.skipped
-          ? "Tick übersprungen — vorheriger Lauf noch aktiv."
-          : `Tick ok · ${r.signalCount} Signale · ${r.expiredCount} expired · ${r.errorCount} Fehler`,
+          ? "Eine Prüfung läuft bereits."
+          : `Geprüft: ${r.signalCount === 1 ? "1 neue Nachricht" : `${r.signalCount} neue Nachrichten`}${
+              r.errorCount > 0 ? `, ${r.errorCount} Fehler` : ""
+            }.`,
       );
       await reloadSuggestions();
     } catch (e) {
@@ -148,58 +151,57 @@ export function RecommendationsPage({
           <PageLoader label="LADE EMPFEHLUNGEN" />
         ) : (
           <>
-            <div className="mb-6 flex flex-wrap items-end justify-between gap-4">
-              <div>
-                <span className="font-mono text-[11px] tracking-mono-wide text-nau-fg-dim">
-                  // AUTONOMER AGENT
-                </span>
-                <h1 className="m-0 mt-1 font-sans text-3xl font-normal leading-tight text-nau-fg lg:text-4xl">
+            <div className="mb-4 flex items-center justify-between gap-3">
+              <div className="min-w-0">
+                <h1 className="m-0 font-sans text-lg font-semibold leading-tight text-nau-fg">
                   Empfehlungen
                 </h1>
-                <p className="m-0 mt-2 max-w-xl font-sans text-sm leading-relaxed text-nau-fg-dim">
-                  Der Agent prüft deine freigegebenen Quellen. Bei Terminanfragen schlägt er
-                  freie Zeiten und eine Antwort vor; feste Termine wie Reservierungen oder
-                  Buchungen trägst du mit einem Klick in den Kalender ein.
-                </p>
               </div>
               <button
                 type="button"
                 onClick={onPollNow}
                 disabled={polling}
-                className="rounded-xl border border-nau-line px-4 py-2 font-mono text-[11px] tracking-mono-wide text-nau-fg-dim transition-colors hover:border-nau-accent hover:text-nau-accent disabled:opacity-50"
+                className="inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-xl border border-nau-line bg-transparent px-3 py-1.5 font-sans text-[13px] text-nau-fg-dim hover:text-nau-fg disabled:opacity-50"
               >
-                {polling ? "PRÜFE …" : "JETZT PRÜFEN"}
+                <RefreshCw size={14} strokeWidth={1.6} className={polling ? "animate-spin" : ""} />
+                {polling ? "Prüfe …" : "Jetzt prüfen"}
               </button>
             </div>
 
-            <nav role="tablist" aria-label="Status-Filter" className="mb-5 flex gap-1">
-              {STATUS_TABS.map((t) => (
-                <button
-                  key={t.key}
-                  type="button"
-                  role="tab"
-                  aria-selected={filter === t.key}
-                  onClick={() => setFilter(t.key)}
-                  className={
-                    "min-h-10 cursor-pointer border-b-2 bg-transparent px-3 py-2 font-mono text-[11px] tracking-mono-wide transition-colors " +
-                    (filter === t.key
-                      ? "border-nau-accent text-nau-accent"
-                      : "border-transparent text-nau-fg-dim hover:text-nau-fg")
-                  }
-                >
-                  {t.label}
-                </button>
-              ))}
-            </nav>
+            <div
+              role="tablist"
+              aria-label="Status-Filter"
+              className="mb-5 inline-flex rounded-xl border border-nau-line p-0.5"
+            >
+              {STATUS_TABS.map((t) => {
+                const active = filter === t.key;
+                return (
+                  <button
+                    key={t.key}
+                    type="button"
+                    role="tab"
+                    aria-selected={active}
+                    onClick={() => setFilter(t.key)}
+                    className="cursor-pointer rounded-[10px] border-none px-2.5 py-1 font-sans text-[13px]"
+                    style={{
+                      background: active ? "#facc15" : "transparent",
+                      color: active ? "#0a0a0a" : "#f5f5f4",
+                    }}
+                  >
+                    {t.label}
+                  </button>
+                );
+              })}
+            </div>
 
             {pollMessage && (
-              <div className="mb-4 rounded-xl border border-nau-line bg-white/[0.02] px-4 py-3 font-mono text-[11px] tracking-mono-wide text-nau-fg-dim">
+              <div className="mb-4 rounded-xl border border-nau-line bg-white/[0.02] px-4 py-2.5 font-sans text-[13px] text-nau-fg-dim">
                 {pollMessage}
               </div>
             )}
             {displayError && (
-              <div className="mb-4 rounded-xl border border-nau-danger bg-white/[0.02] px-4 py-3 font-mono text-sm text-nau-danger">
-                [ ! ] {displayError}
+              <div className="mb-4 rounded-xl border border-nau-danger bg-white/[0.02] px-4 py-3 font-sans text-sm text-nau-danger">
+                {displayError}
               </div>
             )}
 
@@ -207,7 +209,7 @@ export function RecommendationsPage({
               <EmptyState
                 text={
                   filter === "pending"
-                    ? "Keine offenen Empfehlungen. Der Agent prüft alle 20 min."
+                    ? "Keine offenen Empfehlungen."
                     : "Nichts gefunden."
                 }
               />
@@ -313,9 +315,8 @@ function SuggestionCard({
   };
 
   const send = async () => {
-    const sourceLabel = suggestion.source === "matrix" ? "Matrix" : suggestion.source;
     const requester = suggestion.requester ? ` an ${suggestion.requester}` : "";
-    if (!confirm(`Antwort jetzt via ${sourceLabel}${requester} senden?`)) return;
+    if (!confirm(`Antwort jetzt per ${sourceLabel(suggestion.source)}${requester} senden?`)) return;
     setSending(true);
     try {
       await onSend(suggestion.id, draft);
@@ -342,26 +343,26 @@ function SuggestionCard({
       }
     >
       <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-        <span className="font-mono text-[11px] tracking-mono-wide text-nau-accent">
-          {suggestion.source.toUpperCase()}
+        <span className="rounded-md bg-white/[0.07] px-1.5 py-0.5 font-sans text-[11px] text-nau-fg-dim">
+          {sourceLabel(suggestion.source)}
         </span>
         {suggestion.requester && (
           <span className="font-sans text-sm font-medium text-nau-fg">
             {suggestion.requester}
           </span>
         )}
-        <span className="font-mono text-[11px] tracking-mono text-nau-fg-dim">
+        <span className="font-sans text-[12px] text-nau-fg-dim">
           {formatRelative(suggestion.createdAt)}
         </span>
         <span
           className={
-            "ml-auto font-mono text-[10px] tracking-mono-wide " +
+            "ml-auto font-sans text-[12px] " +
             (suggestion.status === "responded" ? "text-nau-accent" : "text-nau-fg-dim")
           }
         >
           {isEvent && suggestion.status === "responded"
-            ? "EINGETRAGEN"
-            : suggestion.status.toUpperCase()}
+            ? "Eingetragen"
+            : STATUS_LABELS[suggestion.status]}
         </span>
       </div>
 
@@ -396,7 +397,7 @@ function SuggestionCard({
               disabled={!isPending}
               onClick={() => onPick(suggestion.id, idx)}
               className={
-                "flex flex-col items-start border px-3 py-2 text-left font-mono text-[12px] transition-colors " +
+                "flex cursor-pointer flex-col items-start rounded-xl border bg-transparent px-3 py-2 text-left font-sans text-[13px] transition-colors " +
                 (suggestion.pickedSlot === idx
                   ? "border-nau-accent bg-nau-accent/10 text-nau-accent"
                   : "border-nau-line text-nau-fg-dim hover:border-nau-accent hover:text-nau-fg") +
@@ -404,7 +405,7 @@ function SuggestionCard({
               }
             >
               <span>{formatSlotRange(slot.start, slot.end)}</span>
-              {slot.note && <span className="mt-0.5 text-[11px] text-nau-fg-dim">{slot.note}</span>}
+              {slot.note && <span className="mt-0.5 text-[12px] text-nau-fg-dim">{slot.note}</span>}
             </button>
           ))}
         </div>
@@ -412,9 +413,9 @@ function SuggestionCard({
 
       {(hasPick || draft) && (
         <div className="mt-4">
-          <div className="mb-1 flex items-center gap-3 font-mono text-[11px] tracking-mono text-nau-fg-dim">
-            <span>// ANTWORT-ENTWURF</span>
-            {saving && <span className="text-nau-accent">SPEICHERE …</span>}
+          <div className="mb-1.5 flex items-center gap-3 font-sans text-[12px] text-nau-fg-dim">
+            <span>Antwort-Entwurf</span>
+            {saving && <span className="text-nau-accent">Speichere …</span>}
           </div>
           <textarea
             value={draft}
@@ -432,9 +433,9 @@ function SuggestionCard({
             type="button"
             onClick={addToCalendar}
             disabled={adding}
-            className="min-h-10 cursor-pointer rounded-xl border-none bg-nau-accent px-3 py-2 font-mono text-[11px] tracking-mono-wide text-nau-bg disabled:opacity-40"
+            className="inline-flex cursor-pointer items-center rounded-xl border-none bg-nau-accent px-3 py-1.5 font-sans text-[13px] font-medium text-nau-bg hover:bg-yellow-300 disabled:opacity-40"
           >
-            {adding ? "TRAGE EIN …" : "IN KALENDER EINTRAGEN"}
+            {adding ? "Trage ein …" : "In Kalender eintragen"}
           </button>
         )}
         {(hasPick || draft) && (
@@ -442,9 +443,9 @@ function SuggestionCard({
             type="button"
             onClick={copy}
             disabled={!draft}
-            className="min-h-10 cursor-pointer rounded-xl border border-nau-line bg-transparent px-3 py-2 font-mono text-[11px] tracking-mono-wide text-nau-fg transition-colors hover:border-nau-accent hover:text-nau-accent disabled:opacity-40"
+            className="inline-flex cursor-pointer items-center rounded-xl border border-nau-line bg-transparent px-3 py-1.5 font-sans text-[13px] text-nau-fg-dim hover:text-nau-fg disabled:opacity-40"
           >
-            {copied ? "KOPIERT ✓" : "KOPIEREN"}
+            {copied ? "Kopiert" : "Kopieren"}
           </button>
         )}
         {isPending && hasPick && (
@@ -452,18 +453,18 @@ function SuggestionCard({
             type="button"
             onClick={send}
             disabled={sending || !draft}
-            className="min-h-10 cursor-pointer border-none bg-nau-accent px-3 py-2 font-mono text-[11px] tracking-mono-wide text-nau-bg disabled:opacity-40"
+            className="inline-flex cursor-pointer items-center rounded-xl border-none bg-nau-accent px-3 py-1.5 font-sans text-[13px] font-medium text-nau-bg hover:bg-yellow-300 disabled:opacity-40"
           >
-            {sending ? "SENDE …" : `IN ${suggestion.source.toUpperCase()} SENDEN`}
+            {sending ? "Sende …" : `Per ${sourceLabel(suggestion.source)} senden`}
           </button>
         )}
         {isPending && (
           <button
             type="button"
             onClick={() => onDismiss(suggestion.id)}
-            className="min-h-10 cursor-pointer rounded-xl border border-nau-line bg-transparent px-3 py-2 font-mono text-[11px] tracking-mono-wide text-nau-fg-dim transition-colors hover:border-nau-danger hover:text-nau-danger"
+            className="inline-flex cursor-pointer items-center rounded-xl border border-nau-line bg-transparent px-3 py-1.5 font-sans text-[13px] text-nau-fg-dim hover:text-nau-fg disabled:opacity-40 hover:!text-nau-danger"
           >
-            VERWERFEN
+            Verwerfen
           </button>
         )}
       </div>
@@ -471,9 +472,22 @@ function SuggestionCard({
   );
 }
 
+const STATUS_LABELS: Record<SuggestionStatus, string> = {
+  pending: "Offen",
+  responded: "Erledigt",
+  dismissed: "Verworfen",
+};
+
+function sourceLabel(source: string): string {
+  if (source === "imap") return "E-Mail";
+  if (source === "whatsapp") return "WhatsApp";
+  if (source === "matrix") return "Matrix";
+  return source;
+}
+
 function EmptyState({ text }: { text: string }) {
   return (
-    <div className="rounded-2xl border border-dashed border-nau-line px-6 py-10 text-center font-mono text-[12px] tracking-mono-wide text-nau-fg-dim">
+    <div className="rounded-2xl border border-nau-line bg-nau-bg-alt px-6 py-10 text-center font-sans text-sm text-nau-fg-dim">
       {text}
     </div>
   );
