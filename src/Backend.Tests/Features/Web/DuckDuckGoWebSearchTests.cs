@@ -44,10 +44,17 @@ public sealed class DuckDuckGoWebSearchTests
         public HttpStatusCode Status { get; set; } = HttpStatusCode.OK;
         public string Body { get; set; } = ResultPage;
         public List<Uri> Requests { get; } = [];
+        public string? UserAgent { get; private set; }
+        public string? AcceptLanguage { get; private set; }
+        public Version? Version { get; private set; }
 
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
         {
             Requests.Add(request.RequestUri!);
+            // Sofort festhalten: die Anfrage wird nach dem Senden entsorgt.
+            UserAgent = string.Join(' ', request.Headers.GetValues("User-Agent"));
+            AcceptLanguage = string.Join(',', request.Headers.GetValues("Accept-Language"));
+            Version = request.Version;
             return Task.FromResult(new HttpResponseMessage(Status) { Content = new StringContent(Body) });
         }
     }
@@ -114,6 +121,26 @@ public sealed class DuckDuckGoWebSearchTests
         uri.Host.Should().Be("html.duckduckgo.com");
         uri.Query.Should().Contain("q=flug%20new%20york%20%26%20zur%C3%BCck").And.Contain("kl=us-en");
     }
+
+    [Fact]
+    public async Task Search_SendsBrowserLikeHeaders()
+    {
+        var handler = new StubHandler();
+        var search = Create(handler);
+
+        await search.SearchAsync("x", 5, CancellationToken.None);
+
+        handler.UserAgent.Should().StartWith("Mozilla/5.0");
+        handler.AcceptLanguage.Should().StartWith("de-DE,de");
+        handler.Version.Should().Be(HttpVersion.Version20);
+    }
+
+    [Theory]
+    [InlineData("de-de", "de-DE,de;q=0.9,en;q=0.7")]
+    [InlineData("us-en", "en-US,en;q=0.9")]
+    [InlineData("", "en-US,en;q=0.9")]
+    public void AcceptLanguage_FollowsSearchRegion(string region, string expected)
+        => DuckDuckGoWebSearch.AcceptLanguage(region).Should().Be(expected);
 
     [Fact]
     public async Task Search_RepeatedQuery_IsServedFromCache()

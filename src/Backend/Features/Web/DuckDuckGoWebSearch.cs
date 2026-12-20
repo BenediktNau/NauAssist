@@ -71,8 +71,15 @@ public sealed partial class DuckDuckGoWebSearch : IWebSearch
             timeout.CancelAfter(TimeSpan.FromSeconds(_options.FetchTimeoutSeconds));
 
             using var request = new HttpRequestMessage(HttpMethod.Get, url);
-            request.Headers.TryAddWithoutValidation("User-Agent", _options.UserAgent);
-            request.Headers.TryAddWithoutValidation("Accept", "text/html");
+            // DuckDuckGo beantwortet Anfragen, die nicht wie ein Browser aussehen, mit einer
+            // Bot-Prüfung (HTTP 202). Deshalb: Browser-Kennung, die üblichen Header und HTTP/2.
+            request.Version = HttpVersion.Version20;
+            request.VersionPolicy = HttpVersionPolicy.RequestVersionOrLower;
+            request.Headers.TryAddWithoutValidation("User-Agent", _options.SearchUserAgent);
+            request.Headers.TryAddWithoutValidation("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8");
+            request.Headers.TryAddWithoutValidation("Accept-Language", AcceptLanguage(_options.SearchRegion));
+            request.Headers.TryAddWithoutValidation("Referer", "https://html.duckduckgo.com/");
+            request.Headers.TryAddWithoutValidation("Upgrade-Insecure-Requests", "1");
 
             using var client = _httpFactory.CreateClient(HttpClientName);
             using var response = await client.SendAsync(request, timeout.Token);
@@ -119,6 +126,17 @@ public sealed partial class DuckDuckGoWebSearch : IWebSearch
             _logger.LogWarning(ex, "Web-Suche '{Query}' fehlgeschlagen.", query);
             return [];
         }
+    }
+
+    /// <summary>Region <c>de-de</c> ⇒ <c>de-DE,de;q=0.9,en;q=0.7</c>; ohne Region Englisch.</summary>
+    internal static string AcceptLanguage(string region)
+    {
+        var parts = region.Split('-', 2, StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+        if (parts.Length != 2) return "en-US,en;q=0.9";
+
+        // DuckDuckGo schreibt Land-Sprache (de-de, us-en, ch-de).
+        var (country, lang) = (parts[0].ToUpperInvariant(), parts[1].ToLowerInvariant());
+        return lang == "en" ? $"en-{country},en;q=0.9" : $"{lang}-{country},{lang};q=0.9,en;q=0.7";
     }
 
     private void StartCooldown()

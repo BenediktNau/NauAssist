@@ -40,7 +40,7 @@ public sealed class CreateWatchJobTool : ITool
             "schedule": {
               "type": "object",
               "properties": {
-                "intervalSeconds": { "type": "integer", "description": "Basis-Prüfintervall in Sekunden (wird auf das erlaubte Minimum angehoben)" },
+                "intervalSeconds": { "type": "integer", "description": "Prüfintervall in Sekunden. Weglassen = einmal täglich (Standard). Nur setzen, wenn der User ausdrücklich häufiger oder seltener prüfen lassen will." },
                 "maxIntervalSeconds": { "type": "integer", "description": "Obergrenze fürs Backoff in Sekunden" }
               }
             },
@@ -120,9 +120,12 @@ public sealed class CreateWatchJobTool : ITool
         }
 
         var scheduleEl = GetObject(args, "schedule");
-        var requestedInterval = GetInt(scheduleEl, "intervalSeconds") ?? _options.MinIntervalSeconds;
+        var requestedInterval = GetInt(scheduleEl, "intervalSeconds") ?? _options.DefaultIntervalSeconds;
         var interval = Math.Max(requestedInterval, _options.MinIntervalSeconds);
-        var maxInterval = Math.Max(GetInt(scheduleEl, "maxIntervalSeconds") ?? interval * 10, interval);
+        // Backoff ohne Vorgabe: bis zum Zehnfachen, aber nie seltener als das Standard-Intervall —
+        // ein täglicher Job bleibt täglich, statt sich auf mehrere Tage zu strecken.
+        var defaultMax = Math.Min((long)interval * 10, Math.Max(interval, _options.DefaultIntervalSeconds));
+        var maxInterval = Math.Max(GetInt(scheduleEl, "maxIntervalSeconds") ?? (int)defaultMax, interval);
 
         var notifyEl = GetObject(args, "notify");
         var channels = GetStringArray(notifyEl, "channels");
