@@ -97,6 +97,20 @@ public sealed class WatchJobNotifier
     private static string BuildBody(WatchJob job, WatchJudgeResult result)
     {
         var sb = new StringBuilder();
+        if (job.Kind == WatchJobKind.Briefing)
+        {
+            // Briefing: Überblick, dann je Meldung Titel, Einordnung und Link.
+            sb.Append("📰 ").Append(job.Title).Append("\n").Append(result.Summary);
+            foreach (var e in result.Evidence)
+            {
+                sb.Append("\n\n• ").Append(e.Shop);
+                if (!string.IsNullOrWhiteSpace(e.Quote)) sb.Append(" — ").Append(e.Quote);
+                if (!string.IsNullOrWhiteSpace(e.Url)) sb.Append("\n  ").Append(e.Url);
+            }
+
+            return sb.ToString();
+        }
+
         sb.Append("🟢 ").Append(job.Title).Append(": ").Append(result.Summary);
 
         foreach (var e in result.Evidence)

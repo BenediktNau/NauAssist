@@ -28,6 +28,8 @@ public sealed record ExecutionOutcome(
 public sealed class WatchJobExecutor
 {
     private const int MaxResultsPerQuery = 5;
+    private const int MaxDailyRetries = 2;
+    private const int DailyRetryMinutes = 15;
 
     private static readonly JsonSerializerOptions JsonOpts = new()
     {
@@ -71,6 +73,11 @@ public sealed class WatchJobExecutor
         if (job.Budget.MaxChecks is { } maxChecks && checkCount > maxChecks)
         {
             return Expired(job, now, checkCount);
+        }
+
+        if (job.Kind == WatchJobKind.Briefing)
+        {
+            return await RunBriefingAsync(job, now, checkCount, ct);
         }
 
         WatchJudgeResult judgeResult;
@@ -126,13 +133,72 @@ public sealed class WatchJobExecutor
         return new ExecutionOutcome(
             Fired: false,
             Status: WatchJobStatus.Active,
-            NextDueAt: judgeResult.PartialSignal ? HotNextDueAt(now) : NextDueAt(job, now, backoff: true),
+            // Hot-Mode nur für Intervall-Jobs — eine feste Uhrzeit bleibt eine feste Uhrzeit.
+            NextDueAt: judgeResult.PartialSignal && DailyTime(job) is null
+                ? HotNextDueAt(now)
+                : NextDueAt(job, now, backoff: true),
             CheckedAt: now,
             CheckCount: checkCount,
             ConsecutiveErrors: 0,
             ResultJson: resultJson,
             FiredHash: job.FiredHash,
             JudgeResult: judgeResult);
+    }
+
+    /// <summary>
+    /// Briefing-Lauf: fasst zusammen, was es zum Thema Neues gibt, und meldet sich bei jedem
+    /// erfolgreichen Lauf — auch wenn nichts Wichtiges dabei ist (das steht dann in der Meldung).
+    /// Der Job bleibt aktiv; es gibt keine Confidence-Schwelle und keine Evidenz-Idempotenz.
+    /// </summary>
+    private async Task<ExecutionOutcome> RunBriefingAsync(WatchJob job, DateTimeOffset now, int checkCount, CancellationToken ct)
+    {
+        WatchJudgeResult briefing;
+        try
+        {
+            var sources = await GatherAsync(job, ct);
+            if (sources.Count == 0)
+            {
+                _logger.LogWarning("WatchJob {Id}: Briefing ohne erreichbare Quellen.", job.Id);
+                return Error(job, now, checkCount);
+            }
+
+            var snapshot = _clock.Build();
+            briefing = await _judge.BriefAsync(job, sources, snapshot.Today, PreviouslyReportedUrls(job), ct);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _logger.LogWarning(ex, "WatchJob {Id} Briefing fehlgeschlagen.", job.Id);
+            return Error(job, now, checkCount);
+        }
+
+        // Met=false heißt hier: das Modell hat kein verwertbares Briefing geliefert.
+        if (!briefing.Met) return Error(job, now, checkCount);
+
+        return new ExecutionOutcome(
+            Fired: true,
+            Status: WatchJobStatus.Active,
+            NextDueAt: NextDueAt(job, now, backoff: false),
+            CheckedAt: now,
+            CheckCount: checkCount,
+            ConsecutiveErrors: 0,
+            ResultJson: JsonSerializer.Serialize(briefing, JsonOpts),
+            FiredHash: job.FiredHash,
+            JudgeResult: briefing);
+    }
+
+    /// <summary>URLs aus dem letzten Briefing — damit dieselbe Meldung nicht zwei Tage in Folge kommt.</summary>
+    private static IReadOnlyList<string> PreviouslyReportedUrls(WatchJob job)
+    {
+        if (string.IsNullOrWhiteSpace(job.LastResultJson)) return [];
+        try
+        {
+            var last = JsonSerializer.Deserialize<WatchJudgeResult>(job.LastResultJson, JsonOpts);
+            return last?.Evidence?.Select(e => e.Url).Where(u => !string.IsNullOrWhiteSpace(u)).ToList() ?? [];
+        }
+        catch (JsonException)
+        {
+            return [];
+        }
     }
 
     private async Task<IReadOnlyList<GatheredSource>> GatherAsync(WatchJob job, CancellationToken ct)
@@ -166,6 +232,12 @@ public sealed class WatchJobExecutor
     /// </summary>
     private DateTimeOffset NextDueAt(WatchJob job, DateTimeOffset now, bool backoff)
     {
+        // Feste Uhrzeit: immer der nächste Zeitpunkt, an dem es lokal so spät ist.
+        if (DailyTime(job) is { } at)
+        {
+            return WatchJobDailyTime.NextOccurrence(at, now, Zone());
+        }
+
         var floor = Math.Max(1, _options.MinIntervalSeconds);
         var ceil = Math.Max(floor, job.Schedule.MaxIntervalSeconds);
         var baseInterval = Math.Clamp(job.Schedule.IntervalSeconds, floor, ceil);
@@ -212,10 +284,24 @@ public sealed class WatchJobExecutor
         FiredHash: job.FiredHash,
         JudgeResult: null);
 
+    private static TimeOnly? DailyTime(WatchJob job)
+        => WatchJobDailyTime.TryParse(job.Schedule.DailyAt, out var at) ? at : null;
+
+    private TimeZoneInfo Zone() => TimeZoneInfo.FindSystemTimeZoneById(_clock.Build().Timezone);
+
+    /// <summary>
+    /// Nach einem Fehler: normal per Backoff. Ein Job mit fester Uhrzeit würde sonst einen ganzen
+    /// Tag ausfallen — er versucht es bis zu zweimal nach je <see cref="DailyRetryMinutes"/> Minuten erneut.
+    /// </summary>
+    private DateTimeOffset NextDueAfterError(WatchJob job, DateTimeOffset now)
+        => DailyTime(job) is not null && job.ConsecutiveErrors < MaxDailyRetries
+            ? now.AddMinutes(DailyRetryMinutes)
+            : NextDueAt(job, now, backoff: true);
+
     private ExecutionOutcome Error(WatchJob job, DateTimeOffset now, int checkCount) => new(
         Fired: false,
         Status: WatchJobStatus.Active,
-        NextDueAt: NextDueAt(job, now, backoff: true),
+        NextDueAt: NextDueAfterError(job, now),
         CheckedAt: now,
         CheckCount: checkCount,
         ConsecutiveErrors: job.ConsecutiveErrors + 1,
