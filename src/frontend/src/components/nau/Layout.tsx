@@ -1,8 +1,9 @@
-import type { ReactNode } from "react";
+import { useRef, type ReactNode } from "react";
 import { Header } from "@/components/nau/Header";
 import { MobileTabBar } from "@/components/nau/MobileTabBar";
 import type { AppPage } from "@/App";
-import type { TabKey } from "@/components/nau/tabs";
+import { navTabs, type TabKey } from "@/components/nau/tabs";
+import { useSwipeNavigation } from "@/hooks/useSwipe";
 
 interface LayoutProps {
   /** Aktive Tab-Seite — steuert den gleitenden Indikator der MobileTabBar. */
@@ -26,10 +27,21 @@ interface LayoutProps {
  * den nötigen Abstand polstern die Seiten selbst (`.nau-page-scroll` bzw.
  * `--nau-header-h` / `--nau-tabbar-space`). `overflow-hidden` kappt den
  * horizontalen Überhang der Wechsel-Animation.
+ *
+ * Seitliches Wischen wechselt zum Nachbar-Tab — außer ein Bereich unter dem
+ * Finger verarbeitet die Geste selbst (siehe `useSwipeNavigation`).
  */
 export function Layout({ current, onNavigate, watchersEnabled, children }: LayoutProps) {
+  const rootRef = useRef<HTMLDivElement | null>(null);
+  useSwipeNavigation(rootRef, (dir) => {
+    const tabs = navTabs(watchersEnabled ?? false);
+    const idx = tabs.findIndex((t) => t.key === current);
+    const next = tabs[idx + (dir === "next" ? 1 : -1)];
+    if (idx >= 0 && next) onNavigate(next.key);
+  });
+
   return (
-    <div className="relative h-dvh overflow-hidden bg-nau-bg text-nau-fg">
+    <div ref={rootRef} className="relative h-dvh overflow-hidden bg-nau-bg text-nau-fg">
       <main className="absolute inset-0 overflow-hidden">{children}</main>
       <Header
         current={current}

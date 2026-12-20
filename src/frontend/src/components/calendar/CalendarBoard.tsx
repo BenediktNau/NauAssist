@@ -31,6 +31,8 @@ import { parseEvents, type ParsedEvent } from "./utils";
 import { categorizeEvents, NotConnectedError } from "@/api/calendar";
 import { useIsMobile, isMobileViewport } from "@/hooks/useIsMobile";
 import { PageLoader } from "@/components/nau/PageLoader";
+import { SwipeZone } from "@/components/nau/SwipeZone";
+import type { SwipeDir } from "@/hooks/useSwipe";
 import {
   useCalendarRangeQuery,
   useCalendarSettingsQuery,
@@ -249,14 +251,33 @@ export function CalendarBoard({
     }
   };
 
-  const navigate = (delta: number) => {
-    setAnchor((d) => {
-      if (view === "day") return addDays(d, delta);
-      if (view === "week") return addWeeks(d, delta);
-      if (view === "month") return addMonths(d, delta);
-      return addYears(d, delta);
-    });
+  const shiftAnchor = (d: Date, delta: number) => {
+    if (view === "day") return addDays(d, delta);
+    if (view === "week") return addWeeks(d, delta);
+    if (view === "month") return addMonths(d, delta);
+    return addYears(d, delta);
   };
+  const navigate = (delta: number) => setAnchor((d) => shiftAnchor(d, delta));
+
+  // Wischen im Raster blättert den Zeitraum. `seq` mountet das Raster neu, damit
+  // die Gleit-Animation in Wischrichtung läuft; `anchorMs` merkt sich das Ziel.
+  const [swipe, setSwipe] = useState<{ seq: number; delta: 1 | -1; anchorMs: number } | null>(
+    null,
+  );
+  const handleSwipe = (dir: SwipeDir) => {
+    const delta = dir === "next" ? 1 : -1;
+    const next = shiftAnchor(anchor, delta);
+    setAnchor(next);
+    setSwipe((s) => ({ seq: (s?.seq ?? 0) + 1, delta, anchorMs: next.getTime() }));
+  };
+  // Nur solange der Anker noch das Wischziel ist (nicht nach „Heute“, Pfeilen …).
+  const lastSwipe = swipe && swipe.anchorMs === anchor.getTime() ? swipe : null;
+  const swipeAnim =
+    lastSwipe === null
+      ? ""
+      : lastSwipe.delta === 1
+        ? " motion-safe:animate-page-switch-right"
+        : " motion-safe:animate-page-switch-left";
 
   if (initialPending) {
     if (compact) {
@@ -396,6 +417,7 @@ export function CalendarBoard({
         rowHeight={48}
         fitHeight={compact ? fitHeight : undefined}
         visibleDays={mobileFull ? 3 : undefined}
+        startAtEnd={lastSwipe?.delta === -1}
         onHoverEvent={handleHoverEvent}
         onClickEvent={handleClickEvent}
         proposals={parsedProposals}
@@ -427,11 +449,13 @@ export function CalendarBoard({
   const body = compact ? (
     <div className="flex h-full min-h-0 flex-col gap-3">
       {header}
-      <div
-        className={`flex min-h-0 flex-1 flex-col ${view === "week" || view === "day" ? "" : "overflow-y-auto"}`}
+      <SwipeZone
+        key={swipe?.seq ?? 0}
+        onSwipe={view === "agenda" ? undefined : handleSwipe}
+        className={`flex min-h-0 flex-1 flex-col ${view === "week" || view === "day" ? "" : "overflow-y-auto"}${swipeAnim}`}
       >
         {grid}
-      </div>
+      </SwipeZone>
     </div>
   ) : (
     <div className="flex flex-col gap-4">
@@ -440,7 +464,9 @@ export function CalendarBoard({
         <div className="mx-auto w-full max-w-[760px]">{grid}</div>
       ) : (
         <div className="grid gap-5 lg:grid-cols-[1fr_320px]">
-          <div className="min-w-0">{grid}</div>
+          <SwipeZone key={swipe?.seq ?? 0} onSwipe={handleSwipe} className={`min-w-0${swipeAnim}`}>
+            {grid}
+          </SwipeZone>
           <aside className="hidden min-w-0 lg:block">
             <WhatsNext onHoverEvent={handleHoverEvent} onClickEvent={handleClickEvent} />
           </aside>
