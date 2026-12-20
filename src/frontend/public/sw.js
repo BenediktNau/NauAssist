@@ -88,7 +88,9 @@ self.addEventListener("push", (event) => {
     tag: payload.tag || undefined,
     data: { url: payload.url || "/" },
     icon: "/icon-192.png",
-    badge: "/icon-192.png",
+    // Android zeigt vom Badge nur die Form (Alphakanal) in der Statusleiste — ein
+    // deckendes Icon würde dort als weißes Quadrat erscheinen. Daher das freigestellte "N".
+    badge: "/badge-96.png",
   };
 
   event.waitUntil(self.registration.showNotification(title, options));

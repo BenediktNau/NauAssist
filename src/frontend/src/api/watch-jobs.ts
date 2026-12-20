@@ -17,6 +17,12 @@ export interface WatchJobDto {
   nextDueAt: string;
   lastSummary: string | null;
   createdAt: string;
+  /** Prüfabstand in Sekunden (ohne Bedeutung, wenn dailyAt gesetzt ist). */
+  intervalSeconds: number;
+  /** Feste Uhrzeit "HH:mm" für einen Lauf pro Tag, sonst null. */
+  dailyAt: string | null;
+  /** Anzahl der Suchanfragen und festen Seiten, die der Auftrag auswertet. */
+  sourceCount: number;
 }
 
 export async function listWatchJobs(): Promise<WatchJobDto[]> {

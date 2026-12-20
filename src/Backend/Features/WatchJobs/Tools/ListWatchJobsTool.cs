@@ -31,6 +31,9 @@ public sealed class ListWatchJobsTool : ITool
             {
                 id = j.Id,
                 title = j.Title,
+                kind = j.Kind.ToWire(),
+                daily_at = j.Schedule.DailyAt,
+                interval_seconds = j.Schedule.DailyAt is null ? j.Schedule.IntervalSeconds : (int?)null,
                 status = j.Status.ToString().ToLowerInvariant(),
                 check_count = j.CheckCount,
                 last_summary = WatchJobResultSummary.Extract(j.LastResultJson),

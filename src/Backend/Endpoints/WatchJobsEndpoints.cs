@@ -51,7 +51,10 @@ public static class WatchJobsEndpoints
         j.LastCheckedAt,
         j.NextDueAt,
         WatchJobResultSummary.Extract(j.LastResultJson),
-        j.CreatedAt);
+        j.CreatedAt,
+        j.Schedule.IntervalSeconds,
+        j.Schedule.DailyAt,
+        j.Spec.SearchQueries.Count + j.Spec.TargetUrls.Count);
 
     private sealed record WatchJobDto(
         long Id,
@@ -63,5 +66,8 @@ public static class WatchJobsEndpoints
         DateTimeOffset? LastCheckedAt,
         DateTimeOffset NextDueAt,
         string? LastSummary,
-        DateTimeOffset CreatedAt);
+        DateTimeOffset CreatedAt,
+        int IntervalSeconds,
+        string? DailyAt,
+        int SourceCount);
 }

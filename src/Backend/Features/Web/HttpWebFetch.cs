@@ -101,7 +101,9 @@ public sealed partial class HttpWebFetch : IWebFetch
     {
         if (string.IsNullOrEmpty(html)) return "";
 
-        var withoutComments = CommentRegex().Replace(html, " ");
+        // Feeds (RSS/Atom) packen Titel und Texte in CDATA — auspacken, sonst fräße sie der Tag-Filter.
+        var unwrapped = html.Replace("<![CDATA[", " ", StringComparison.Ordinal).Replace("]]>", " ", StringComparison.Ordinal);
+        var withoutComments = CommentRegex().Replace(unwrapped, " ");
         var withoutScripts = ScriptStyleRegex().Replace(withoutComments, " ");
         var withoutTags = TagRegex().Replace(withoutScripts, " ");
         var decoded = WebUtility.HtmlDecode(withoutTags);

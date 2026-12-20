@@ -1,9 +1,14 @@
 namespace NauAssist.Backend.Features.WatchJobs;
 
-/// <summary>Art des Watch-Jobs — wählt die Skill-Pipeline im Executor. Phase 1: nur Web-Verfügbarkeit.</summary>
+/// <summary>
+/// Art des Watch-Jobs — wählt die Pipeline im Executor. <see cref="WebAvailability"/> prüft eine
+/// Ja/Nein-Frage und meldet sich nur bei einem Treffer; <see cref="Briefing"/> fasst bei jedem
+/// Lauf zusammen, was es Neues gibt, und meldet sich immer.
+/// </summary>
 public enum WatchJobKind
 {
     WebAvailability,
+    Briefing,
 }
 
 /// <summary>Lebenszyklus eines Watch-Jobs.</summary>
@@ -24,10 +29,14 @@ public sealed record WatchJobSpec(
     string JudgeQuestion,
     string SuccessCriteria);
 
-/// <summary>Wie oft geprüft wird. Phase 1: einfaches Intervall + Obergrenze fürs Backoff.</summary>
+/// <summary>
+/// Wann geprüft wird: Intervall + Obergrenze fürs Backoff, oder — wenn <see cref="DailyAt"/>
+/// gesetzt ist — einmal täglich zur festen Uhrzeit (<c>HH:mm</c>, Zeitzone des Nutzers).
+/// </summary>
 public sealed record WatchJobSchedule(
     int IntervalSeconds,
-    int MaxIntervalSeconds);
+    int MaxIntervalSeconds,
+    string? DailyAt = null);
 
 /// <summary>Über welche Kanäle beim Treffer benachrichtigt wird und ob danach Schluss ist.</summary>
 public sealed record WatchJobNotify(
@@ -65,12 +74,14 @@ internal static class WatchJobKindExtensions
     public static string ToWire(this WatchJobKind k) => k switch
     {
         WatchJobKind.WebAvailability => "web_availability",
+        WatchJobKind.Briefing => "briefing",
         _ => throw new ArgumentOutOfRangeException(nameof(k), k, "Unbekannter WatchJobKind."),
     };
 
     public static WatchJobKind ParseWire(string s) => s switch
     {
         "web_availability" => WatchJobKind.WebAvailability,
+        "briefing" => WatchJobKind.Briefing,
         _ => throw new ArgumentException($"Unbekannter WatchJobKind '{s}'.", nameof(s)),
     };
 
@@ -80,6 +91,9 @@ internal static class WatchJobKindExtensions
         {
             case "web_availability":
                 kind = WatchJobKind.WebAvailability;
+                return true;
+            case "briefing":
+                kind = WatchJobKind.Briefing;
                 return true;
             default:
                 kind = default;
