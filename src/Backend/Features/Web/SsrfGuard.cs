@@ -10,8 +10,8 @@ namespace NauAssist.Backend.Features.Web;
 ///
 /// Der eigentliche IP-Block läuft als <see cref="SocketsHttpHandler.ConnectCallback"/>:
 /// die Auflösung+Prüfung passiert unmittelbar vor dem Connect (kein DNS-Rebinding-TOCTOU),
-/// und jeder Redirect-Hop läuft erneut durch den Callback. Der SearXNG-Such-Client nutzt
-/// diesen Handler bewusst NICHT — SearXNG ist ein gewollt interner Dienst.
+/// und jeder Redirect-Hop läuft erneut durch den Callback. Der Such-Client braucht
+/// diesen Handler nicht — er ruft nur den festen DuckDuckGo-Endpunkt auf.
 /// </summary>
 internal static class SsrfGuard
 {

@@ -4,8 +4,7 @@ using NauAssist.Backend.Features.Agent;
 namespace NauAssist.Backend.Features.Web.Tools;
 
 /// <summary>
-/// Chat-Tool „web_search": Web-Suche über die konfigurierte SearXNG-Instanz.
-/// Wird nur registriert, wenn <c>Web:SearxngBaseUrl</c> gesetzt ist (Program.cs).
+/// Chat-Tool „web_search": Web-Suche über <see cref="IWebSearch"/> (DuckDuckGo).
 /// </summary>
 public sealed class WebSearchTool : ITool
 {

@@ -223,23 +223,18 @@ builder.Services.Configure<WebOptions>(
 var watchJobOptions = builder.Configuration
     .GetSection("AutonomousAgent:WatchJobs").Get<WatchJobOptions>() ?? new WatchJobOptions();
 
-builder.Services.AddHttpClient(SearxngWebSearch.HttpClientName);
+// Web-Suche: direkter HTTP-Aufruf an DuckDuckGo (kein Key, kein Zusatzdienst).
+builder.Services.AddHttpClient(DuckDuckGoWebSearch.HttpClientName);
 // Fetch beliebiger Ziel-URLs läuft über einen SSRF-gehärteten Client (blockt interne/
-// private Adressen, auch über Redirects). SearXNG bleibt bewusst ungeschützt = interner Dienst.
+// private Adressen, auch über Redirects).
 builder.Services.AddHttpClient(HttpWebFetch.HttpClientName)
     .ConfigurePrimaryHttpMessageHandler(SsrfGuard.CreateGuardedHandler);
-builder.Services.AddScoped<IWebSearch, SearxngWebSearch>();
+builder.Services.AddScoped<IWebSearch, DuckDuckGoWebSearch>();
 builder.Services.AddScoped<IWebFetch, HttpWebFetch>();
 
-var webOptions = builder.Configuration.GetSection("Web").Get<WebOptions>() ?? new WebOptions();
-
-// Web-Chat-Tools nur anbieten, wenn eine SearXNG-Instanz konfiguriert ist — ohne
-// Such-Backend wären web_search/fetch_webpage tote Tools im Prompt.
-if (!string.IsNullOrWhiteSpace(webOptions.SearxngBaseUrl))
-{
-    builder.Services.AddScoped<ITool, WebSearchTool>();
-    builder.Services.AddScoped<ITool, FetchWebpageTool>();
-}
+// Die Suche braucht keine Einrichtung mehr ⇒ die Web-Chat-Tools sind immer dabei.
+builder.Services.AddScoped<ITool, WebSearchTool>();
+builder.Services.AddScoped<ITool, FetchWebpageTool>();
 
 builder.Services.AddScoped<WatchJobRepository>();
 builder.Services.AddScoped<WatchJudge>();

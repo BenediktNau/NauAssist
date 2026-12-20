@@ -12,7 +12,7 @@ namespace NauAssist.Backend.Features.Web;
 /// </summary>
 public sealed partial class HttpWebFetch : IWebFetch
 {
-    /// <summary>Eigener, SSRF-gehärteter Client (vgl. <see cref="SsrfGuard"/>) — getrennt vom SearXNG-Client.</summary>
+    /// <summary>Eigener, SSRF-gehärteter Client (vgl. <see cref="SsrfGuard"/>) — getrennt vom Such-Client.</summary>
     public const string HttpClientName = "WebFetch";
 
     private readonly IHttpClientFactory _httpFactory;
@@ -92,18 +92,26 @@ public sealed partial class HttpWebFetch : IWebFetch
         return Encoding.UTF8.GetString(buffer.GetBuffer(), 0, (int)buffer.Length);
     }
 
-    /// <summary>Grobe HTML→Text-Reduktion: script/style raus, Tags strippen, Entities decoden, Whitespace normalisieren.</summary>
+    /// <summary>
+    /// Grobe HTML→Text-Reduktion: Kommentare und inhaltsfremde Blöcke (script/style, Navigation,
+    /// Footer, Seitenleisten, eingebettete Grafiken) raus, Tags strippen, Entities decoden,
+    /// Whitespace normalisieren. So landet im gekappten LLM-Kontext möglichst nur Seiteninhalt.
+    /// </summary>
     internal static string HtmlToText(string html)
     {
         if (string.IsNullOrEmpty(html)) return "";
 
-        var withoutScripts = ScriptStyleRegex().Replace(html, " ");
+        var withoutComments = CommentRegex().Replace(html, " ");
+        var withoutScripts = ScriptStyleRegex().Replace(withoutComments, " ");
         var withoutTags = TagRegex().Replace(withoutScripts, " ");
         var decoded = WebUtility.HtmlDecode(withoutTags);
         return WhitespaceRegex().Replace(decoded, " ").Trim();
     }
 
-    [GeneratedRegex(@"<(script|style)\b[^>]*>.*?</\1>", RegexOptions.IgnoreCase | RegexOptions.Singleline)]
+    [GeneratedRegex("<!--.*?-->", RegexOptions.Singleline)]
+    private static partial Regex CommentRegex();
+
+    [GeneratedRegex(@"<(script|style|noscript|svg|nav|footer|aside|iframe|template)\b[^>]*>.*?</\1>", RegexOptions.IgnoreCase | RegexOptions.Singleline)]
     private static partial Regex ScriptStyleRegex();
 
     [GeneratedRegex("<[^>]+>")]
