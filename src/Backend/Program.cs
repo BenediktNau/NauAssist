@@ -224,7 +224,12 @@ var watchJobOptions = builder.Configuration
     .GetSection("AutonomousAgent:WatchJobs").Get<WatchJobOptions>() ?? new WatchJobOptions();
 
 // Web-Suche: direkter HTTP-Aufruf an DuckDuckGo (kein Key, kein Zusatzdienst).
-builder.Services.AddHttpClient(DuckDuckGoWebSearch.HttpClientName);
+builder.Services.AddHttpClient(DuckDuckGoWebSearch.HttpClientName)
+    .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler
+    {
+        // Sendet Accept-Encoding wie ein Browser und entpackt die Antwort.
+        AutomaticDecompression = System.Net.DecompressionMethods.All,
+    });
 // Fetch beliebiger Ziel-URLs läuft über einen SSRF-gehärteten Client (blockt interne/
 // private Adressen, auch über Redirects).
 builder.Services.AddHttpClient(HttpWebFetch.HttpClientName)

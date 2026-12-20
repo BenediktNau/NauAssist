@@ -15,6 +15,12 @@ public sealed class WatchJobOptions
     /// <summary>Erzwungene Untergrenze für das Prüfintervall (Schutz gegen IP-Sperren/Last).</summary>
     public int MinIntervalSeconds { get; set; } = 30;
 
+    /// <summary>
+    /// Prüfintervall, wenn beim Anlegen keines genannt wird: einmal täglich. Kürzere Intervalle
+    /// (bis hinunter zu <see cref="MinIntervalSeconds"/>) gibt es nur auf ausdrücklichen Wunsch.
+    /// </summary>
+    public int DefaultIntervalSeconds { get; set; } = 86_400;
+
     /// <summary>Maximale parallele Job-Executions über alle User.</summary>
     public int MaxConcurrent { get; set; } = 4;
 

@@ -65,6 +65,26 @@ public sealed class WatchJobToolsTests
     }
 
     [Fact]
+    public async Task Create_WithoutSchedule_ChecksOnceADay_WithoutBackoffBeyondADay()
+    {
+        using var temp = new TempSqliteDb();
+        var repo = new WatchJobRepository(temp.AppDb, new UserContextHolder());
+        var tool = new CreateWatchJobTool(repo, Clock, Options.Create(new WatchJobOptions { MaxActivePerUser = 10 }));
+
+        var result = await tool.ExecuteAsync(Args("""
+            {
+              "title": "RTX 6000", "goal": "Neue Karten",
+              "spec": { "searchQueries": ["RTX 6000"], "judgeQuestion": "q", "successCriteria": "c" }
+            }
+            """), CancellationToken.None);
+
+        result.GetProperty("ok").GetBoolean().Should().BeTrue();
+        var job = (await repo.ListActiveByUserAsync(CancellationToken.None)).Single();
+        job.Schedule.IntervalSeconds.Should().Be(86_400);
+        job.Schedule.MaxIntervalSeconds.Should().Be(86_400);
+    }
+
+    [Fact]
     public async Task Create_RejectsNonHttpTargetUrl()
     {
         using var temp = new TempSqliteDb();

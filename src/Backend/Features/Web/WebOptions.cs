@@ -24,6 +24,13 @@ public sealed class WebOptions
     /// <summary>Timeout pro Such-/Fetch-Aufruf.</summary>
     public int FetchTimeoutSeconds { get; set; } = 15;
 
+    /// <summary>
+    /// Browser-Kennung nur für die Suchanfrage an DuckDuckGo — mit <see cref="UserAgent"/>
+    /// lehnt DuckDuckGo die Anfrage als Bot ab. Seitenabrufe nutzen weiter <see cref="UserAgent"/>.
+    /// </summary>
+    public string SearchUserAgent { get; set; } =
+        "Mozilla/5.0 (X11; Linux x86_64; rv:140.0) Gecko/20100101 Firefox/140.0";
+
     /// <summary>Identifizierbarer User-Agent (Fairness gegenüber Shops, robots-freundlich).</summary>
     public string UserAgent { get; set; } = "NauAssist/1.0 (+https://github.com/BenediktNau/NauAssist)";
 }
