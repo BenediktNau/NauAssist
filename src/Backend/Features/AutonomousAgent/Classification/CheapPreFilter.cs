@@ -15,6 +15,8 @@ public static class CheapPreFilter
         "schaffst", "schaffen wir", "hast du", "kannst du",
         "morgen", "übermorgen", "wochenende", "diese woche", "nächste woche",
         "meeting", "call", "anruf",
+        // Feste Termine: Reservierungen, Buchungen, Bestätigungen, Einladungen.
+        "reservier", "buchung", "gebucht", "bestätig", "einladung", "eingeladen", "ticket",
         "?",
     ];
 

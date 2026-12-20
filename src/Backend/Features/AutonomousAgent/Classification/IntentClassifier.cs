@@ -78,7 +78,10 @@ public sealed class IntentClassifier
                 DurationMinutes: GetInt(root, "duration_minutes"),
                 DraftReply: GetString(root, "draft_reply"),
                 Confidence: GetDouble(root, "confidence") ?? 0.0,
-                PersonaUpdate: GetString(root, "persona_update"));
+                PersonaUpdate: GetString(root, "persona_update"),
+                EventStart: GetString(root, "event_start"),
+                EventEnd: GetString(root, "event_end"),
+                EventLocation: GetString(root, "event_location"));
         }
         catch (JsonException ex)
         {
@@ -91,7 +94,7 @@ public sealed class IntentClassifier
     {
         var sb = new StringBuilder();
         sb.AppendLine("Du bist ein autonomer Agent, der eingehende Chat-/Mail-Nachrichten klassifiziert.");
-        sb.AppendLine("Deine Aufgabe: erkenne, ob die Nachricht eine Terminanfrage an den User ist, und schlage einen Slot-Suchbereich vor.");
+        sb.AppendLine("Deine Aufgabe: erkenne, ob die Nachricht eine Terminanfrage an den User ist (dann schlage einen Slot-Suchbereich vor) oder einen bereits feststehenden Termin des Users enthält (dann lies Zeit und Ort aus).");
         sb.AppendLine();
         sb.AppendLine("[Zeit-Kontext]");
         sb.AppendLine($"Jetzt: {s.NowLocal:yyyy-MM-ddTHH:mm:sszzz} ({s.WeekdayDe}, KW {s.IsoWeek})");
@@ -114,18 +117,24 @@ public sealed class IntentClassifier
         sb.AppendLine();
         sb.AppendLine("Schema:");
         sb.AppendLine("{");
-        sb.AppendLine("  \"intent\": \"schedule_request\" | \"none\",");
+        sb.AppendLine("  \"intent\": \"schedule_request\" | \"event_confirmation\" | \"none\",");
         sb.AppendLine("  \"topic\": string | null,                      // kurzer Titel, z.B. \"Volleyball\"");
         sb.AppendLine("  \"requester\": string | null,                  // wer fragt (Vorname reicht)");
         sb.AppendLine("  \"date_hint\": string | null,                  // einer von: today, tomorrow, this_week, next_week, this_weekend, next_weekend, oder ISO-Datum \"YYYY-MM-DD\", oder ISO-Range \"YYYY-MM-DD/YYYY-MM-DD\"");
         sb.AppendLine("  \"duration_minutes\": number | null,           // Standard 60 wenn unklar");
         sb.AppendLine("  \"draft_reply\": string | null,                // kurzer Antwort-Entwurf aus Sicht des Users, max 280 Zeichen");
+        sb.AppendLine("  \"event_start\": string | null,                // nur event_confirmation: Beginn als lokale Zeit \"YYYY-MM-DDTHH:mm\"");
+        sb.AppendLine("  \"event_end\": string | null,                  // nur event_confirmation: Ende \"YYYY-MM-DDTHH:mm\", falls genannt oder ableitbar (z.B. \"Tisch für 2 Stunden\"); sonst null");
+        sb.AppendLine("  \"event_location\": string | null,             // nur event_confirmation: Ort/Adresse, falls genannt");
         sb.AppendLine("  \"confidence\": number,                        // 0..1, wie sicher ist die Klassifikation");
         sb.AppendLine("  \"persona_update\": string | null              // optional: ergänze, was du Neues über den User gelernt hast (max 400 Zeichen)");
         sb.AppendLine("}");
         sb.AppendLine();
         sb.AppendLine("Regeln:");
         sb.AppendLine("- Wenn intent=none, dürfen alle anderen Felder null oder leer sein.");
+        sb.AppendLine("- schedule_request: jemand möchte einen Termin mit dem User ausmachen, Zeit ist noch offen.");
+        sb.AppendLine("- event_confirmation: die Nachricht nennt einen FESTEN Termin mit Datum und Uhrzeit, an dem der User teilnimmt — z.B. Reservierungs- oder Buchungsbestätigung (Restaurant, Arzt, Friseur, Werkstatt, Hotel, Ticket), Terminbestätigung oder Einladung mit fester Zeit. Dann: topic = aussagekräftiger Kalendertitel (z.B. \"TONDAS – Reservierung (5 Pers.)\"), requester = Absender/Anbieter, event_start setzen, draft_reply = null, date_hint = null.");
+        sb.AppendLine("- Kein event_confirmation bei: Werbung/Newsletter, Versand- oder Lieferankündigungen, Rechnungen, Stornierungen/Absagen, Erinnerungen ohne konkrete Uhrzeit, Terminen ohne Bezug zum User. Ohne eindeutiges Datum UND Uhrzeit: none.");
         sb.AppendLine("- Setze confidence niedrig, wenn die Nachricht mehrdeutig ist — lieber none.");
         sb.AppendLine("- date_hint ist die zeitliche Bandbreite, nicht ein einzelner Slot. Der User wählt später aus konkreten Vorschlägen.");
         sb.AppendLine("- draft_reply: aus Sicht des Users formuliert, du-Form, knapp, ohne Anrede/Schlusszeile, lass den konkreten Slot als Platzhalter [SLOT].");

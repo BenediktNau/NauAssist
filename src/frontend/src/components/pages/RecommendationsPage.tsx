@@ -1,9 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
-import { queryKeys } from "@/hooks/queries";
+import { queryKeys, useInvalidateCalendar } from "@/hooks/queries";
 import { PageLoader } from "@/components/nau/PageLoader";
 import {
+  addSuggestionToCalendar,
   dismissSuggestion,
+  EVENT_CONFIRMATION,
   listSuggestions,
   pickSuggestionSlot,
   pollSuggestionsNow,
@@ -37,6 +39,7 @@ export function RecommendationsPage({
   const [pollMessage, setPollMessage] = useState<string | null>(null);
 
   const queryClient = useQueryClient();
+  const invalidateCalendar = useInvalidateCalendar();
   const suggestionsQuery = useQuery({
     queryKey: queryKeys.suggestions(filter),
     queryFn: () => listSuggestions(filter === "all" ? undefined : filter),
@@ -121,6 +124,19 @@ export function RecommendationsPage({
     }
   };
 
+  const onAddToCalendar = async (id: number) => {
+    setError(null);
+    try {
+      const updated = await addSuggestionToCalendar(id);
+      replaceItem(updated);
+      void reloadSuggestions();
+      // Kalender-Ansichten sollen den neuen Termin sofort zeigen.
+      invalidateCalendar();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    }
+  };
+
   const displayError =
     error ?? (suggestionsQuery.error ? suggestionsQuery.error.message : null);
 
@@ -141,9 +157,9 @@ export function RecommendationsPage({
                   Empfehlungen
                 </h1>
                 <p className="m-0 mt-2 max-w-xl font-sans text-sm leading-relaxed text-nau-fg-dim">
-                  Hier erscheinen Termin-Vorschläge, die der Agent aus deinen freigegebenen
-                  Quellen abgeleitet hat. Phase 1 zeigt noch nichts an — Backend-Foundation
-                  steht, Quellen folgen.
+                  Der Agent prüft deine freigegebenen Quellen. Bei Terminanfragen schlägt er
+                  freie Zeiten und eine Antwort vor; feste Termine wie Reservierungen oder
+                  Buchungen trägst du mit einem Klick in den Kalender ein.
                 </p>
               </div>
               <button
@@ -205,6 +221,7 @@ export function RecommendationsPage({
                     onDismiss={onDismiss}
                     onSaveDraft={onSaveDraft}
                     onSend={onSend}
+                    onAddToCalendar={onAddToCalendar}
                     focused={focusSuggestionId === s.id}
                     onFocusHandled={onFocusHandled}
                   />
@@ -224,6 +241,7 @@ interface SuggestionCardProps {
   onDismiss: (id: number) => void;
   onSaveDraft: (id: number, text: string) => Promise<void> | void;
   onSend: (id: number, text: string) => Promise<void> | void;
+  onAddToCalendar: (id: number) => Promise<void> | void;
   focused?: boolean;
   onFocusHandled?: () => void;
 }
@@ -234,10 +252,13 @@ function SuggestionCard({
   onDismiss,
   onSaveDraft,
   onSend,
+  onAddToCalendar,
   focused,
   onFocusHandled,
 }: SuggestionCardProps) {
   const isPending = suggestion.status === "pending";
+  const isEvent = suggestion.intent === EVENT_CONFIRMATION;
+  const [adding, setAdding] = useState(false);
   const hasPick = suggestion.pickedSlot !== null && suggestion.pickedSlot !== undefined;
 
   const [draft, setDraft] = useState(suggestion.draftReply);
@@ -303,6 +324,15 @@ function SuggestionCard({
     }
   };
 
+  const addToCalendar = async () => {
+    setAdding(true);
+    try {
+      await onAddToCalendar(suggestion.id);
+    } finally {
+      setAdding(false);
+    }
+  };
+
   return (
     <li
       ref={liRef}
@@ -329,7 +359,9 @@ function SuggestionCard({
             (suggestion.status === "responded" ? "text-nau-accent" : "text-nau-fg-dim")
           }
         >
-          {suggestion.status.toUpperCase()}
+          {isEvent && suggestion.status === "responded"
+            ? "EINGETRAGEN"
+            : suggestion.status.toUpperCase()}
         </span>
       </div>
 
@@ -342,7 +374,20 @@ function SuggestionCard({
         </blockquote>
       )}
 
-      {suggestion.slots.length > 0 && (
+      {isEvent && suggestion.slots.length > 0 && (
+        <div className="mt-3 rounded-xl border border-nau-line bg-white/[0.03] px-3.5 py-2.5">
+          <div className="font-sans text-[15px] font-medium text-nau-fg">
+            {formatSlotRange(suggestion.slots[0].start, suggestion.slots[0].end)}
+          </div>
+          {suggestion.eventLocation && (
+            <div className="mt-0.5 font-sans text-sm text-nau-fg-dim">
+              {suggestion.eventLocation}
+            </div>
+          )}
+        </div>
+      )}
+
+      {!isEvent && suggestion.slots.length > 0 && (
         <div className="mt-3 flex flex-wrap gap-2">
           {suggestion.slots.map((slot, idx) => (
             <button
@@ -382,6 +427,16 @@ function SuggestionCard({
       )}
 
       <div className="mt-4 flex flex-wrap gap-2">
+        {isEvent && isPending && (
+          <button
+            type="button"
+            onClick={addToCalendar}
+            disabled={adding}
+            className="min-h-10 cursor-pointer rounded-xl border-none bg-nau-accent px-3 py-2 font-mono text-[11px] tracking-mono-wide text-nau-bg disabled:opacity-40"
+          >
+            {adding ? "TRAGE EIN …" : "IN KALENDER EINTRAGEN"}
+          </button>
+        )}
         {(hasPick || draft) && (
           <button
             type="button"

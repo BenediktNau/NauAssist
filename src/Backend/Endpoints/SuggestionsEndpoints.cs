@@ -1,7 +1,10 @@
+using Mediator;
 using Microsoft.Extensions.Logging;
 using NauAssist.Backend.Features.AutonomousAgent;
 using NauAssist.Backend.Features.AutonomousAgent.Classification;
 using NauAssist.Backend.Features.AutonomousAgent.Sources;
+using NauAssist.Backend.Features.Calendar.CreateEvent;
+using NauAssist.Backend.Features.Calendar.Google;
 using NauAssist.Backend.Features.Infrastructure.Security;
 
 namespace NauAssist.Backend.Endpoints;
@@ -163,6 +166,55 @@ public static class SuggestionsEndpoints
             return updated is null ? Results.NotFound() : Results.Ok(ToDto(updated));
         });
 
+        // Ein Klick: erkannten festen Termin (Reservierung, Buchung, …) in den Kalender eintragen.
+        group.MapPost("/{id:long}/add-to-calendar", async (
+            long id,
+            SuggestionRepository repo,
+            IMediator mediator,
+            Func<DateTimeOffset> clock,
+            ILogger<SuggestionsEndpointsTag> log,
+            CancellationToken ct) =>
+        {
+            var s = await repo.GetAsync(id, ct);
+            if (s is null) return Results.NotFound();
+            if (s.Status != SuggestionStatus.Pending)
+            {
+                return Results.BadRequest(new { error = "suggestion_not_pending" });
+            }
+            if (s.Intent != Intents.EventConfirmation || s.Slots.Count == 0)
+            {
+                return Results.BadRequest(new { error = "not_an_event_suggestion" });
+            }
+
+            var slot = s.Slots[0];
+            try
+            {
+                await mediator.Send(
+                    new CreateEventRequest(
+                        Title: string.IsNullOrWhiteSpace(s.Topic) ? "Termin" : s.Topic,
+                        Start: slot.Start,
+                        End: slot.End,
+                        Description: null,
+                        Location: EventLocation(s)),
+                    ct);
+            }
+            catch (NotAuthenticatedException ex)
+            {
+                return Results.Json(
+                    new { error = ex.Message, code = "not_connected" },
+                    statusCode: StatusCodes.Status409Conflict);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                log.LogWarning(ex, "Eintragen in den Kalender für Suggestion {Id} fehlgeschlagen.", id);
+                return Results.BadRequest(new { error = "create_failed", detail = SafeError.Describe(ex) });
+            }
+
+            await repo.SetStatusAsync(id, SuggestionStatus.Responded, clock(), ct);
+            var updated = await repo.GetAsync(id, ct);
+            return updated is null ? Results.NotFound() : Results.Ok(ToDto(updated));
+        });
+
         group.MapPost("/{id:long}/dismiss", async (
             long id,
             SuggestionRepository repo,
@@ -200,7 +252,15 @@ public static class SuggestionsEndpoints
         s.PickedSlot,
         s.CreatedAt,
         s.UpdatedAt,
-        s.RespondedAt);
+        s.RespondedAt,
+        EventLocation(s));
+
+    private static string? EventLocation(Suggestion s) =>
+        s.ReplyMetadata is not null
+        && s.ReplyMetadata.TryGetValue(AutonomousReasoner.EventLocationKey, out var loc)
+        && !string.IsNullOrWhiteSpace(loc)
+            ? loc
+            : null;
 
     private sealed record PickPayload(int SlotIndex);
     private sealed record DraftPayload(string? Text);
@@ -223,7 +283,8 @@ public static class SuggestionsEndpoints
         int? PickedSlot,
         DateTimeOffset CreatedAt,
         DateTimeOffset UpdatedAt,
-        DateTimeOffset? RespondedAt);
+        DateTimeOffset? RespondedAt,
+        string? EventLocation);
 
     private sealed record SlotDto(DateTimeOffset Start, DateTimeOffset End, string? Note);
 }
