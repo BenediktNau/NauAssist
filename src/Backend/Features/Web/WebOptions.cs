@@ -2,13 +2,21 @@ namespace NauAssist.Backend.Features.Web;
 
 /// <summary>
 /// Bindet die top-level <c>Web</c>-Sektion. Steuert den Web-Zugriff von Chat-Tools und
-/// Watch-Jobs: SearXNG-Endpoint sowie Fetch-Limits. Default-SearXNG ist leer ⇒ Suche liefert
-/// (geloggt) leere Treffer, bis eine Instanz konfiguriert ist.
+/// Watch-Jobs: Such-Region, Cache/Drosselung der Suche sowie Fetch-Limits.
 /// </summary>
 public sealed class WebOptions
 {
-    /// <summary>Basis-URL der SearXNG-Instanz, z.B. <c>http://searxng:8080</c> (ohne <c>/search</c>).</summary>
-    public string SearxngBaseUrl { get; set; } = "";
+    /// <summary>DuckDuckGo-Region/Sprache der Treffer (<c>kl</c>-Parameter), z.B. <c>de-de</c>, <c>us-en</c>. Leer = keine Vorgabe.</summary>
+    public string SearchRegion { get; set; } = "de-de";
+
+    /// <summary>
+    /// Wie lange Treffer einer Suchanfrage wiederverwendet werden. Schützt vor Drosselung,
+    /// wenn Watch-Jobs dieselbe Anfrage im Sekundentakt stellen.
+    /// </summary>
+    public int SearchCacheSeconds { get; set; } = 600;
+
+    /// <summary>Pause nach einer Drosselung durch die Suchmaschine, bevor wieder angefragt wird.</summary>
+    public int SearchCooldownSeconds { get; set; } = 120;
 
     /// <summary>Obergrenze der Antwortgröße pro Fetch (Schutz gegen riesige Seiten).</summary>
     public int MaxFetchBytes { get; set; } = 2_000_000;
