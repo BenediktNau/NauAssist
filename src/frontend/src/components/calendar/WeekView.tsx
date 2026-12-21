@@ -51,6 +51,8 @@ interface WeekViewProps {
    * der Rest der Woche ist seitlich wischbar, eine Wochenleiste gibt den Überblick.
    */
   visibleDays?: number;
+  /** Handy: Woche am Sonntag statt am Montag aufschlagen (rückwärts hineingewischt). */
+  startAtEnd?: boolean;
 }
 
 const DEFAULT_ROW_HEIGHT = 44;
@@ -72,6 +74,7 @@ export function WeekView({
   onCreateAt,
   fitHeight,
   visibleDays,
+  startAtEnd = false,
 }: WeekViewProps) {
   const eventColor = useEventColor();
   const days = useMemo(
@@ -151,7 +154,8 @@ export function WeekView({
   const columnWidth = (el: HTMLElement) =>
     (el.clientWidth - HOUR_LABEL_WIDTH) / (visibleDays ?? 7);
 
-  // Beim Wochenwechsel: heute nach vorn holen, sonst am Montag beginnen.
+  // Beim Wochenwechsel: heute nach vorn holen, sonst am Montag beginnen — bzw.
+  // am Wochenende, wenn man rückwärts aus der Folgewoche hereinwischt.
   const weekStartMs = weekStart.getTime();
   useLayoutEffect(() => {
     const el = scrollerRef.current;
@@ -159,7 +163,7 @@ export function WeekView({
     const todayIdx = Array.from({ length: 7 }, (_, i) => addDays(new Date(weekStartMs), i)).findIndex(
       (d) => isToday(d),
     );
-    const idx = Math.min(Math.max(todayIdx, 0), maxFirst);
+    const idx = startAtEnd ? maxFirst : Math.min(Math.max(todayIdx, 0), maxFirst);
     el.scrollLeft = idx * columnWidth(el);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [weekStartMs, paged, maxFirst]);

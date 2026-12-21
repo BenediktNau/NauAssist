@@ -1,6 +1,8 @@
 import { useRef, useState } from "react";
 
 const SNAP_MIN = 15;
+/** Touch: mehr Fingerweg als das ist Wischen/Scrollen, kein Tippen. */
+const TAP_SLOP_PX = 10;
 
 export interface DragRange {
   startMin: number;
@@ -16,7 +18,13 @@ export function useCreateDrag(
   onCreate: ((startMin: number, endMin: number) => void) | undefined,
 ) {
   const [preview, setPreview] = useState<DragRange | null>(null);
-  const origin = useRef<{ min: number; pointerId: number; moved: boolean } | null>(null);
+  const origin = useRef<{
+    min: number;
+    pointerId: number;
+    moved: boolean;
+    x: number;
+    y: number;
+  } | null>(null);
 
   const snap = (m: number) => Math.round(m / SNAP_MIN) * SNAP_MIN;
   const minuteAt = (e: React.PointerEvent<HTMLElement>) => {
@@ -31,7 +39,7 @@ export function useCreateDrag(
       // Nur direkte Klicks auf die Fläche (nicht auf Termine) und nur linke Maustaste/Touch.
       if (e.target !== e.currentTarget || e.button !== 0) return;
       const min = Math.floor(minuteAt(e) / SNAP_MIN) * SNAP_MIN;
-      origin.current = { min, pointerId: e.pointerId, moved: false };
+      origin.current = { min, pointerId: e.pointerId, moved: false, x: e.clientX, y: e.clientY };
       // Touch: kein Ziehen (sonst blockiert es das Scrollen) – nur Tippen.
       if (e.pointerType === "mouse") e.currentTarget.setPointerCapture(e.pointerId);
     },
@@ -49,13 +57,17 @@ export function useCreateDrag(
       const o = origin.current;
       origin.current = null;
       if (!o) return;
+      const travelled = Math.hypot(e.clientX - o.x, e.clientY - o.y);
+      if (e.pointerType !== "mouse" && travelled > TAP_SLOP_PX) {
+        setPreview(null);
+        return;
+      }
       if (o.moved && preview) {
         onCreate(preview.startMin, preview.endMin);
       } else if (!o.moved) {
         onCreate(o.min, o.min + 60);
       }
       setPreview(null);
-      void e;
     },
     onPointerCancel: () => {
       origin.current = null;
