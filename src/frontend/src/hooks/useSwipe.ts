@@ -13,7 +13,8 @@ const MAX_DURATION_MS = 700;
 /** Am Bildschirmrand gehört die Geste dem Browser (Zurück/Vor). */
 const EDGE_GUARD = 24;
 
-const IGNORED_TARGETS = 'input, textarea, select, [contenteditable="true"], [data-no-swipe]';
+const IGNORED_TARGETS =
+  'input, textarea, select, [contenteditable="true"], [role="separator"], [data-no-swipe]';
 
 interface Scroller {
   left: number;
