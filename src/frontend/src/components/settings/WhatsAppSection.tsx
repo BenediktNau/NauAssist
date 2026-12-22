@@ -55,7 +55,8 @@ export function WhatsAppSection({ anchor }: WhatsAppSectionProps) {
       <SectionHead label="WhatsApp" title="WhatsApp-Nummer." />
       <p className="mb-4 max-w-[640px] font-sans text-sm leading-relaxed text-nau-fg-dim">
         Verbinde eine WhatsApp-Nummer per QR-Scan. Der Agent liest die freigegebenen
-        Chats und schlägt passende Termin-Slots vor. Inoffizielle Anbindung &mdash; nutze
+        Chats, schlägt passende Termin-Slots vor und kann sie durchsuchen, wenn du im Chat
+        danach fragst. Inoffizielle Anbindung &mdash; nutze
         besser eine <strong>Zweitnummer</strong>, nicht deine private Hauptnummer.
       </p>
 
@@ -190,10 +191,17 @@ function WaAccountCard({ account, onChanged }: WaAccountCardProps) {
     setError(null);
     try {
       const sessionId = account.credentials.sessionId;
-      await deleteSourceAccount(account.id);
+      // Erst Session + gespeicherte Nachrichten: schlägt das fehl, bleibt das Konto für einen
+      // neuen Versuch stehen, statt die Nachrichten unerreichbar im Dienst zurückzulassen.
       if (sessionId) {
-        await deleteWhatsAppSession(sessionId).catch(() => {});
+        try {
+          await deleteWhatsAppSession(sessionId);
+        } catch {
+          setError("WhatsApp-Dienst nicht erreichbar — nichts gelöscht. Bitte später erneut versuchen.");
+          return;
+        }
       }
+      await deleteSourceAccount(account.id);
       await onChanged();
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));

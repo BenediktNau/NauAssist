@@ -24,5 +24,21 @@ public sealed record WhatsAppMessage(
 /// <summary>Seite + neuer Cursor aus <c>GET /sessions/:id/messages</c>.</summary>
 public sealed record WhatsAppMessagePage(IReadOnlyList<WhatsAppMessage> Messages, long Cursor);
 
+/// <summary>Body von <c>POST /sessions/:id/search</c>. Zeiten in Unix-ms, <c>To</c> exklusiv.</summary>
+public sealed record WhatsAppSearchRequest(
+    IReadOnlyList<string> ChatIds,
+    IReadOnlyList<string> Terms,
+    string? Chat,
+    long? From,
+    long? To,
+    int Limit);
+
+/// <summary>Suchtreffer (neueste zuerst) samt Namen der durchsuchten Chats.</summary>
+public sealed record WhatsAppSearchResult(
+    IReadOnlyList<WhatsAppMessage> Messages,
+    bool Truncated,
+    IReadOnlyList<string> Chats,
+    long? OldestTs);
+
 /// <summary>Ergebnis einer onWhatsApp-Auflösung: kanonische JID + optionale LID-Form.</summary>
 public sealed record WhatsAppResolveResult(string ChatId, string? Lid, bool Exists);

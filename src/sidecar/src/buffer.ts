@@ -1,8 +1,9 @@
+import { jidNormalizedUser } from "@whiskeysockets/baileys";
 import Database from "better-sqlite3";
 import fs from "node:fs";
 import path from "node:path";
 
-/** Eine im Sidecar gepufferte WhatsApp-Nachricht (Übergabe-Speicher, keine Historie). */
+/** Eine im Sidecar gespeicherte WhatsApp-Nachricht. */
 export interface BufferedMessage {
   seq: number;
   sessionId: string;
@@ -27,6 +28,35 @@ export interface IncomingMessage {
   text: string;
   ts: number;
   fromMe: boolean;
+  /**
+   * Nur für die Suche speichern, nicht an den Agenten-Poll (`getSince`) liefern — z.B. Verlauf
+   * vom Pairing. Sonst würde der Agent alte Nachrichten als neue Terminanfragen behandeln.
+   */
+  searchOnly?: boolean;
+}
+
+export interface SearchOptions {
+  /** Freigegebene Chats; jede Gruppe enthält alle JIDs desselben Chats (Nummer + LID). */
+  chats: string[][];
+  /** Treffer, wenn mindestens ein Begriff vorkommt. Leer = alle Nachrichten. */
+  terms?: string[];
+  /** Nur Chats, deren Name (oder JID) diesen Text enthält. */
+  chat?: string;
+  /** Zeitraum in Unix-ms, `from` inklusiv, `to` exklusiv. */
+  from?: number;
+  to?: number;
+  limit: number;
+}
+
+export interface SearchResult {
+  /** Neueste zuerst. */
+  messages: BufferedMessage[];
+  /** Es gäbe mehr Treffer als `limit`. */
+  truncated: boolean;
+  /** Namen der durchsuchten Chats (nach dem `chat`-Filter). */
+  chats: string[];
+  /** Zeitpunkt der ältesten gespeicherten Nachricht dieser Chats. */
+  oldestTs: number | null;
 }
 
 interface MessageRow {
@@ -42,10 +72,14 @@ interface MessageRow {
   from_me: number;
 }
 
+export const DEFAULT_MAX_ROWS = 50_000;
+export const DEFAULT_RETENTION_DAYS = 90;
+
 /**
- * SQLite-Puffer mit global monotoner `seq` als Cursor. Das .NET-Backend pollt
+ * SQLite-Speicher mit global monotoner `seq` als Cursor. Das .NET-Backend pollt
  * `getSince(sessionId, cursor)` im 20-min-Tick — analog zu Matrix-Sync-Token /
- * IMAP-UID. Der Puffer ist bewusst flüchtig (Retention nach Zeit + Zeilenkappung).
+ * IMAP-UID. Zugleich Datenbasis der Chat-Suche (`search`); begrenzt durch Retention
+ * nach Zeit + Zeilenkappung.
  */
 export class MessageBuffer {
   private db: Database.Database;
@@ -67,7 +101,8 @@ export class MessageBuffer {
         sender_name TEXT,
         text        TEXT NOT NULL,
         ts          INTEGER NOT NULL,
-        from_me     INTEGER NOT NULL DEFAULT 0
+        from_me     INTEGER NOT NULL DEFAULT 0,
+        search_only INTEGER NOT NULL DEFAULT 0
       );
       CREATE INDEX IF NOT EXISTS idx_messages_session_seq ON messages(session_id, seq);
       CREATE TABLE IF NOT EXISTS chats (
@@ -77,17 +112,52 @@ export class MessageBuffer {
         PRIMARY KEY (session_id, chat_id)
       );
     `);
-    this.maxRows = opts?.maxRows ?? 5000;
-    this.retentionMs = (opts?.retentionDays ?? 14) * 24 * 60 * 60 * 1000;
+    // Bestehende Datenbanken kennen die Spalte noch nicht.
+    const columns = this.db.pragma("table_info(messages)") as Array<{ name: string }>;
+    if (!columns.some((c) => c.name === "search_only")) {
+      this.db.exec(`ALTER TABLE messages ADD COLUMN search_only INTEGER NOT NULL DEFAULT 0`);
+    }
+    this.db.exec(`
+      CREATE INDEX IF NOT EXISTS idx_messages_ts ON messages(ts);
+      CREATE INDEX IF NOT EXISTS idx_messages_session_chat_ts ON messages(session_id, chat_id, ts);
+      CREATE INDEX IF NOT EXISTS idx_messages_session_msg ON messages(session_id, msg_id);
+    `);
+    this.maxRows = opts?.maxRows ?? DEFAULT_MAX_ROWS;
+    this.retentionMs = (opts?.retentionDays ?? DEFAULT_RETENTION_DAYS) * 24 * 60 * 60 * 1000;
   }
 
   insert(m: IncomingMessage): void {
+    this.insertMany([m]);
+  }
+
+  insertMany(messages: IncomingMessage[]): void {
+    if (messages.length === 0) return;
+    this.db.transaction(() => {
+      for (const m of messages) this.insertOne(m);
+      this.trim();
+    })();
+  }
+
+  private insertOne(m: IncomingMessage): void {
+    if (m.msgId) {
+      // WhatsApp liefert Nachrichten mehrfach (Verlauf, Nachlieferung, live) — nur einmal speichern.
+      const existing = this.db
+        .prepare(
+          `SELECT seq, search_only FROM messages WHERE session_id = ? AND msg_id = ? AND chat_id = ?`,
+        )
+        .get(m.sessionId, m.msgId, m.chatId) as { seq: number; search_only: number } | undefined;
+      if (existing) {
+        if (m.searchOnly || existing.search_only === 0) return;
+        // Kommt sie doch noch live, braucht der Agent-Poll eine frische seq.
+        this.db.prepare(`DELETE FROM messages WHERE seq = ?`).run(existing.seq);
+      }
+    }
     this.db
       .prepare(
         `INSERT INTO messages
-           (session_id, msg_id, chat_id, chat_name, sender, sender_name, text, ts, from_me)
+           (session_id, msg_id, chat_id, chat_name, sender, sender_name, text, ts, from_me, search_only)
          VALUES
-           (@sessionId, @msgId, @chatId, @chatName, @sender, @senderName, @text, @ts, @fromMe)`,
+           (@sessionId, @msgId, @chatId, @chatName, @sender, @senderName, @text, @ts, @fromMe, @searchOnly)`,
       )
       .run({
         sessionId: m.sessionId,
@@ -99,8 +169,8 @@ export class MessageBuffer {
         text: m.text,
         ts: m.ts,
         fromMe: m.fromMe ? 1 : 0,
+        searchOnly: m.searchOnly ? 1 : 0,
       });
-    this.trim();
   }
 
   /** Nachrichten mit seq > since, aufsteigend, gedeckelt. Cursor = letzte gelieferte seq. */
@@ -113,7 +183,7 @@ export class MessageBuffer {
       .prepare(
         `SELECT seq, session_id, msg_id, chat_id, chat_name, sender, sender_name, text, ts, from_me
            FROM messages
-          WHERE session_id = ? AND seq > ?
+          WHERE session_id = ? AND seq > ? AND search_only = 0
           ORDER BY seq ASC
           LIMIT ?`,
       )
@@ -148,18 +218,108 @@ export class MessageBuffer {
     return rows;
   }
 
+  /** Durchsucht die gespeicherten Nachrichten — ausschließlich in den übergebenen Chats. */
+  search(sessionId: string, opts: SearchOptions): SearchResult {
+    // Ohne neue Nachrichten liefe die Retention sonst nie.
+    this.trim();
+
+    const names = new Map<string, string>(); // gespeicherte chat_id -> Anzeigename
+    const stored = this.db
+      .prepare(`SELECT chat_id AS chatId, MAX(chat_name) AS name FROM messages WHERE session_id = ? GROUP BY chat_id`)
+      .all(sessionId) as Array<{ chatId: string; name: string | null }>;
+    const known = new Map(this.listChats(sessionId).map((c) => [normalizeJid(c.chatId), c.name]));
+
+    const chatFilter = opts.chat ? fold(opts.chat) : "";
+    const chatNames: string[] = [];
+    const chatIds: string[] = [];
+    for (const group of opts.chats) {
+      const ids = new Set(group.map(normalizeJid));
+      const storedIds = stored.filter((c) => ids.has(normalizeJid(c.chatId)));
+      const candidates = [
+        ...[...ids].map((id) => known.get(id)),
+        ...storedIds.map((c) => c.name),
+      ].filter((n): n is string => !!n);
+      // Als Name taugt nur, was keine JID ist (Baileys kennt den Namen oft erst später).
+      const name = candidates.find((n) => !n.includes("@")) ?? group[0];
+      if (chatFilter && ![...candidates, ...ids].some((n) => fold(n).includes(chatFilter))) continue;
+      chatNames.push(name);
+      for (const c of storedIds) {
+        chatIds.push(c.chatId);
+        names.set(c.chatId, name);
+      }
+    }
+    if (chatIds.length === 0) return { messages: [], truncated: false, chats: chatNames, oldestTs: null };
+
+    const inChats = `session_id = ? AND chat_id IN (${chatIds.map(() => "?").join(",")})`;
+    const { oldest } = this.db
+      .prepare(`SELECT MIN(ts) AS oldest FROM messages WHERE ${inChats}`)
+      .get(sessionId, ...chatIds) as { oldest: number | null };
+
+    // Vergleich in JS statt per LIKE: SQLite kennt Groß/Klein nur für ASCII (Ä ≠ ä).
+    const terms = (opts.terms ?? []).map(fold).filter((t) => t !== "");
+    const rows = this.db
+      .prepare(
+        `SELECT seq, session_id, msg_id, chat_id, chat_name, sender, sender_name, text, ts, from_me
+           FROM messages
+          WHERE ${inChats} AND ts >= ? AND ts < ?
+          ORDER BY ts DESC, seq DESC`,
+      )
+      .iterate(
+        sessionId,
+        ...chatIds,
+        opts.from ?? 0,
+        opts.to ?? Number.MAX_SAFE_INTEGER,
+      ) as IterableIterator<MessageRow>;
+
+    const messages: BufferedMessage[] = [];
+    let truncated = false;
+    for (const row of rows) {
+      if (terms.length > 0) {
+        const text = fold(row.text);
+        if (!terms.some((t) => text.includes(t))) continue;
+      }
+      if (messages.length === opts.limit) {
+        truncated = true;
+        break;
+      }
+      messages.push({ ...mapRow(row), chatName: names.get(row.chat_id) ?? row.chat_name });
+    }
+    return { messages, truncated, chats: chatNames, oldestTs: oldest };
+  }
+
+  /** Löscht alles, was zu einer Session gespeichert ist. */
+  deleteSession(sessionId: string): void {
+    this.db.transaction(() => {
+      this.db.prepare(`DELETE FROM messages WHERE session_id = ?`).run(sessionId);
+      this.db.prepare(`DELETE FROM chats WHERE session_id = ?`).run(sessionId);
+    })();
+  }
+
+  close(): void {
+    this.db.close();
+  }
+
   private trim(): void {
     const cutoff = Date.now() - this.retentionMs;
     this.db.prepare(`DELETE FROM messages WHERE ts < ?`).run(cutoff);
-    // Nur die neuesten maxRows behalten. OFFSET liefert die seq an Position maxRows
-    // von neu→alt; alles <= davon wird gelöscht. Bei <maxRows Zeilen: no-op.
+    // Nur die neuesten maxRows behalten — nach Zeit, nicht nach seq: nachgeladener Verlauf
+    // hat hohe seqs, soll aber keine neueren Nachrichten verdrängen.
     this.db
       .prepare(
         `DELETE FROM messages
-          WHERE seq <= (SELECT seq FROM messages ORDER BY seq DESC LIMIT 1 OFFSET ?)`,
+          WHERE seq IN (SELECT seq FROM messages ORDER BY ts DESC, seq DESC LIMIT -1 OFFSET ?)`,
       )
       .run(this.maxRows);
   }
+}
+
+/** Vergleichsform: Kleinschreibung, ohne Akzente/Umlautpunkte, ß = ss. */
+function fold(s: string): string {
+  return s.normalize("NFKD").replace(/\p{M}/gu, "").toLowerCase().replace(/ß/g, "ss").trim();
+}
+
+function normalizeJid(jid: string): string {
+  return jidNormalizedUser(jid) || jid;
 }
 
 function mapRow(r: MessageRow): BufferedMessage {

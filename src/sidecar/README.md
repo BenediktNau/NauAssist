@@ -1,9 +1,12 @@
 # nauassist-wa — WhatsApp-Sidecar (Baileys)
 
 Hält die persistente WhatsApp-Web-Session ([Baileys](https://github.com/WhiskeySockets/Baileys)),
-puffert eingehende Text-Nachrichten in SQLite und bietet dem .NET-Backend eine
-schmale HTTP-API. Das Backend pollt den Puffer im 20-min-Tick (`WhatsAppObserver`)
-und sendet Antworten (`WhatsAppSender`).
+speichert Text-Nachrichten befristet in SQLite und bietet dem .NET-Backend eine
+schmale HTTP-API. Das Backend pollt neue Nachrichten im 20-min-Tick (`WhatsAppObserver`),
+durchsucht freigegebene Chats (`WhatsAppChatSearch`) und sendet Antworten (`WhatsAppSender`).
+
+Durchsuchbar sind Texte und Bildunterschriften: alles seit dem Verbinden und der jüngste
+Verlauf, den das Handy beim Pairing mitschickt. Der Verlauf geht nicht an den Agenten-Poll.
 
 > ⚠️ Inoffizielle WhatsApp-Web-Anbindung (ToS). Die genutzte Nummer kann gesperrt
 > werden — **Zweitnummer** verwenden, nicht die private Hauptnummer.
@@ -16,8 +19,8 @@ und sendet Antworten (`WhatsAppSender`).
 | `DATA_DIR` | `/data` | Volume: `sessions/<id>/` (Auth-State) + `buffer.db` |
 | `SIDECAR_TOKEN` | _(leer)_ | Bearer-Token. **Pflicht** — ohne Token startet der Sidecar nicht |
 | `ALLOW_INSECURE_NO_AUTH` | `false` | `true` erlaubt den Start ohne Token (nur lokale Entwicklung!) |
-| `MAX_BUFFER_ROWS` | `5000` | Zeilen-Obergrenze des Puffers |
-| `RETENTION_DAYS` | `14` | Nachrichten älter als X werden gekappt |
+| `MAX_BUFFER_ROWS` | `50000` | Obergrenze gespeicherter Nachrichten (alle Sessions zusammen) |
+| `RETENTION_DAYS` | `90` | Ältere Nachrichten werden gelöscht — so weit reicht die Suche zurück |
 | `LOG_LEVEL` | `info` | pino-Loglevel |
 
 ## HTTP-API
@@ -32,8 +35,9 @@ genutzt) — alles andere wird mit `400 invalid_session_id` abgelehnt.
 | `GET /sessions/:id` | Status fürs QR-Polling → `{ state, qr?, phone? }` |
 | `GET /sessions/:id/chats` | Chats für Allowlist → `[{ chatId, name }]` |
 | `GET /sessions/:id/messages?since=&limit=` | Gepufferte Nachrichten → `{ messages, cursor }` |
+| `POST /sessions/:id/search` `{ chatIds, terms?, chat?, from?, to?, limit? }` | Suche in den angegebenen Chats, neueste zuerst → `{ messages, truncated, chats, oldestTs }` |
 | `POST /sessions/:id/send` `{ chatId, text }` | Antwort senden → `{ ok }` |
-| `DELETE /sessions/:id` | Logout + Auth-State löschen |
+| `DELETE /sessions/:id` | Logout, Auth-State und gespeicherte Nachrichten löschen |
 | `GET /health` | `200 "ok"` |
 
 `state` ∈ `pairing` · `connected` · `loggedOut` · `disconnected`. `qr` ist eine

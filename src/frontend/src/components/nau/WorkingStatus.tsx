@@ -22,6 +22,7 @@ const TOOL_LABEL: Record<string, string> = {
   cancel_watch_job: "Beendet eine Beobachtung",
   list_unanswered_mails: "Sucht unbeantwortete Mails",
   search_mail: "Durchsucht Mails",
+  search_chats: "Durchsucht Chats",
   read_mail: "Liest eine Mail",
   move_mail: "Verschiebt eine Mail",
   restore_mail: "Stellt eine Mail wieder her",
