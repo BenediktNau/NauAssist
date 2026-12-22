@@ -2,14 +2,15 @@ import Fastify from "fastify";
 import { createHash, timingSafeEqual } from "node:crypto";
 import pino from "pino";
 import { BaileysManager, isValidSessionId } from "./baileys-manager.js";
-import { MessageBuffer } from "./buffer.js";
+import { DEFAULT_MAX_ROWS, DEFAULT_RETENTION_DAYS, MessageBuffer } from "./buffer.js";
 
 const PORT = Number(process.env.PORT ?? 3000);
 const DATA_DIR = process.env.DATA_DIR ?? "/data";
 const TOKEN = process.env.SIDECAR_TOKEN ?? "";
-const MAX_ROWS = Number(process.env.MAX_BUFFER_ROWS ?? 5000);
-const RETENTION_DAYS = Number(process.env.RETENTION_DAYS ?? 14);
+const MAX_ROWS = Number(process.env.MAX_BUFFER_ROWS || DEFAULT_MAX_ROWS);
+const RETENTION_DAYS = Number(process.env.RETENTION_DAYS || DEFAULT_RETENTION_DAYS);
 const MESSAGE_LIMIT_CAP = 1000;
+const SEARCH_LIMIT_CAP = 200;
 // Nur für lokale Entwicklung: Start ohne Token ausdrücklich erlauben.
 const ALLOW_NO_AUTH = process.env.ALLOW_INSECURE_NO_AUTH === "true";
 
@@ -79,6 +80,34 @@ app.get("/sessions/:id/messages", async (req) => {
   const since = Number(q.since ?? 0) || 0;
   const limit = Math.min(Number(q.limit ?? 200) || 200, MESSAGE_LIMIT_CAP);
   return buffer.getSince(id, since, limit);
+});
+
+// POST statt GET: Suchbegriffe und Chat-IDs gehören nicht in URLs (Logs), die Allowlist kann lang sein.
+app.post("/sessions/:id/search", async (req, reply) => {
+  const { id } = req.params as { id: string };
+  const body = (req.body ?? {}) as Record<string, unknown>;
+  const isStrings = (v: unknown): v is string[] =>
+    Array.isArray(v) && v.every((x) => typeof x === "string");
+  const isOptional = (v: unknown, type: "string" | "number") => v == null || typeof v === type;
+  if (
+    !isStrings(body.chatIds) ||
+    !(body.terms == null || isStrings(body.terms)) ||
+    !isOptional(body.chat, "string") ||
+    !isOptional(body.from, "number") ||
+    !isOptional(body.to, "number") ||
+    !isOptional(body.limit, "number")
+  ) {
+    return reply.code(400).send({ error: "invalid_search" });
+  }
+  const result = await manager.search(id, body.chatIds, {
+    terms: body.terms ?? undefined,
+    chat: (body.chat as string | null) ?? undefined,
+    from: (body.from as number | null) ?? undefined,
+    to: (body.to as number | null) ?? undefined,
+    limit: Math.min(Math.max(Math.trunc((body.limit as number | null) ?? 20), 1), SEARCH_LIMIT_CAP),
+  });
+  if (!result) return reply.code(404).send({ error: "not_found" });
+  return result;
 });
 
 app.post("/sessions/:id/send", async (req, reply) => {

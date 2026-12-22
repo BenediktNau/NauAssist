@@ -19,6 +19,7 @@ internal static class AgentOperatingRules
         if (tools.Contains("create_watch_job")) text += WatchJobRules;
         if (tools.Contains("web_search")) text += WebRules;
         if (tools.Contains("search_mail")) text += MailRules;
+        if (tools.Contains("search_chats")) text += ChatSearchRules;
         text += DateTimeRules;
         return text;
     }
@@ -64,6 +65,13 @@ internal static class AgentOperatingRules
         "- Dauerhafte Sortierwünsche ('X immer nach Y') → Mail-Regel per create_mail_rule statt Verweis auf Mailprogramme; Regeln können nur verschieben, als gelesen markieren und Wichtigkeit setzen. " +
         "Sage danach kurz, welche Regel du angelegt/geändert/gelöscht hast. Frage vor apply_to_existing, ob auch der bestehende Posteingang aufgeräumt werden soll. " +
         "Liefert ein Regel-Tool needs_confirmation, nenne die Regel und warte auf die Zustimmung des Users, dann confirm_mail_rule_proposal.\n";
+
+    private const string ChatSearchRules =
+        "- Chats (WhatsApp usw.): Fragt der User nach etwas aus seinen Chats, oder fehlt dir eine Angabe, die dort stehen könnte (Uhrzeit, Ort, Absprache), → search_chats. " +
+        "Gib in terms mehrere Varianten an, wie die Leute es wirklich schreiben (z.B. ['arzt','praxis','termin','attest']), nicht den ganzen Satz. " +
+        "Steht die Antwort nicht im Treffer selbst, lies die Nachrichten drumherum: search_chats ohne terms, mit chat und from/to um den Treffer. " +
+        "Nenne in der Antwort Chat, Absender und Datum der Fundstelle. Nichts gefunden: sage, welche Chats du durchsucht hast und wie weit sie zurückreichen. " +
+        "Widerspricht ein Chat dem Kalender, weise darauf hin und ändere den Termin erst nach Bestätigung.\n";
 
     private const string DateTimeRules =
         "\n" +

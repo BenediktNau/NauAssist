@@ -21,6 +21,7 @@ Ein .NET-Container liefert API und Frontend, die Daten liegen in einer SQLite-Da
   oder CalDAV (z. B. Mailcow/SOGo). Eigene Planungsregeln wie „keine Termine vor 9 Uhr“.
 - **Empfehlungen:** Liest E-Mail (IMAP) und WhatsApp auf Terminanfragen, schlägt freie Zeiten vor
   und schreibt einen Antwortentwurf. Bestätigte Termine trägst du mit einem Klick ein.
+- **Chat-Suche:** Findet Absprachen in freigegebenen WhatsApp-Chats („Wann war der Arzttermin?“).
 - **Web:** Sucht im Internet (DuckDuckGo, ohne API-Key) und liest Webseiten.
 - **Watcher:** Aufträge im Hintergrund, im Chat angelegt – Beobachtungen („sag mir, wenn …“) und
   Briefings zu fester Uhrzeit („informiere mich jeden Morgen um 7 über …“).

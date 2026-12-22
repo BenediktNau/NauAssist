@@ -58,6 +58,8 @@ services:
     environment:
       # Pflicht: ohne Token verweigert der Sidecar den Start.
       - SIDECAR_TOKEN=${WHATSAPP_SHARED_SECRET:-}
+      # So viele Tage bleiben Nachrichten gespeichert und damit durchsuchbar.
+      - RETENTION_DAYS=${WHATSAPP_RETENTION_DAYS:-90}
       - PORT=3000
     expose:
       - "3000" # nur internes Compose-Netz, kein Host-Port

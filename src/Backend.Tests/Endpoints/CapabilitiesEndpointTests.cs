@@ -94,5 +94,23 @@ public sealed class CapabilitiesEndpointTests : IClassFixture<TestAppFactory>
         scope.ServiceProvider.GetRequiredService<MailAssistant>().Should().NotBeNull();
     }
 
+    [Fact]
+    public void ChatSearchTool_IsRegistered_OnlyWithAChatSource()
+    {
+        using (var scope = _factory.Services.CreateScope())
+        {
+            scope.ServiceProvider.GetServices<ITool>().Select(t => t.Name).Should().NotContain("search_chats");
+        }
+
+        var factory = _factory.WithWebHostBuilder(builder =>
+        {
+            builder.UseSetting("AutonomousAgent:WhatsApp:Enabled", "true");
+            builder.UseSetting("AutonomousAgent:WhatsApp:SidecarBaseUrl", "http://localhost:1");
+            builder.UseSetting("AutonomousAgent:WhatsApp:SharedSecret", "test");
+        });
+        using var withWhatsApp = factory.Services.CreateScope();
+        withWhatsApp.ServiceProvider.GetServices<ITool>().Select(t => t.Name).Should().Contain("search_chats");
+    }
+
     private sealed record CapsDto(bool WhatsApp, bool WatchJobs, bool Mail);
 }

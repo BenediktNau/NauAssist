@@ -10,6 +10,8 @@ public interface IWhatsAppSidecarClient
     Task<WhatsAppSessionStatus?> GetSessionAsync(string sessionId, CancellationToken ct);
     Task<IReadOnlyList<WhatsAppChat>> ListChatsAsync(string sessionId, CancellationToken ct);
     Task<WhatsAppMessagePage> GetMessagesAsync(string sessionId, long since, int limit, CancellationToken ct);
+    /// <summary>Durchsucht gespeicherte Nachrichten. <c>null</c> = Session im Sidecar unbekannt.</summary>
+    Task<WhatsAppSearchResult?> SearchAsync(string sessionId, WhatsAppSearchRequest request, CancellationToken ct);
     Task SendAsync(string sessionId, string chatId, string text, CancellationToken ct);
     Task<WhatsAppResolveResult> ResolveChatAsync(string sessionId, string phone, CancellationToken ct);
     Task DeleteSessionAsync(string sessionId, CancellationToken ct);

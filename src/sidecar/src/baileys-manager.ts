@@ -1,14 +1,17 @@
 import makeWASocket, {
   DisconnectReason,
   fetchLatestBaileysVersion,
+  jidNormalizedUser,
+  normalizeMessageContent,
   useMultiFileAuthState,
+  type WAMessage,
 } from "@whiskeysockets/baileys";
 import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import QRCode from "qrcode";
 import type { Logger } from "pino";
-import type { MessageBuffer } from "./buffer.js";
+import type { IncomingMessage, MessageBuffer, SearchOptions, SearchResult } from "./buffer.js";
 
 export type SessionState = "pairing" | "connected" | "loggedOut" | "disconnected";
 
@@ -37,7 +40,8 @@ export function isValidSessionId(id: unknown): id is string {
 /**
  * Verwaltet pro `sessionId` eine persistente WhatsApp-Web-Verbindung (Baileys).
  * Auth-State liegt je Session unter <dataDir>/sessions/<id> und überlebt Restarts.
- * Eingehende Text-Nachrichten (nur Live, type="notify") landen im MessageBuffer.
+ * Text-Nachrichten landen im MessageBuffer: live empfangene für den Agenten-Poll und die
+ * Suche, Verlauf und Nachlieferungen nur für die Suche.
  */
 export class BaileysManager {
   private sessions = new Map<string, Session>();
@@ -161,15 +165,24 @@ export class BaileysManager {
       if (!s) return;
       for (const c of chats) {
         if (c.id) {
-          const name = c.name ?? c.id;
+          const name = c.name ?? s.chats.get(c.id) ?? c.id;
           s.chats.set(c.id, name);
           this.buffer.upsertChat(id, c.id, name);
         }
       }
     };
     sock.ev.on("chats.upsert", rememberChats as never);
-    sock.ev.on("messaging-history.set", ((arg: { chats?: Array<{ id?: string | null; name?: string | null }> }) =>
-      rememberChats(arg.chats ?? [])) as never);
+    // Verlauf, den das Handy nach dem Pairing schickt: Chat-Namen + Nachrichten für die Suche.
+    sock.ev.on("messaging-history.set", ({ chats, messages }) => {
+      rememberChats(chats ?? []);
+      const s = this.sessions.get(id);
+      if (!s) return;
+      const history = (messages ?? [])
+        .map((m) => toIncoming(id, m, s.chats, true))
+        .filter((m): m is IncomingMessage => m !== null);
+      this.buffer.insertMany(history);
+      this.logger.info({ id, count: history.length }, "history stored for search");
+    });
     sock.ev.on("contacts.upsert", ((contacts: Array<{ id?: string | null; name?: string | null; notify?: string | null }>) => {
       const s = this.sessions.get(id);
       if (!s) return;
@@ -183,34 +196,66 @@ export class BaileysManager {
     }) as never);
 
     sock.ev.on("messages.upsert", (payload) => {
-      if (payload.type !== "notify") return; // nur Live-Nachrichten puffern, keine History
       const s = this.sessions.get(id);
       if (!s) return;
+      // "append" = nachgelieferte Nachrichten (z.B. vom Handy gesendet, Sidecar offline).
+      const live = payload.type === "notify";
 
       for (const m of payload.messages) {
-        const text = m.message?.conversation ?? m.message?.extendedTextMessage?.text ?? "";
         const chatId = m.key.remoteJid ?? "";
-        if (!text || !chatId || chatId === "status@broadcast") continue;
-
-        // pushName direkter 1:1-Chats als Anzeigename merken.
-        if (m.pushName && chatId.endsWith("@s.whatsapp.net")) {
+        // pushName direkter 1:1-Chats als Anzeigename merken (bei eigenen Nachrichten wäre es der eigene).
+        if (live && m.pushName && !m.key.fromMe && chatId.endsWith("@s.whatsapp.net")) {
           s.chats.set(chatId, m.pushName);
           this.buffer.upsertChat(id, chatId, m.pushName);
         }
 
-        this.buffer.insert({
-          sessionId: id,
-          msgId: m.key.id ?? "",
-          chatId,
-          chatName: s.chats.get(chatId) ?? m.pushName ?? null,
-          sender: m.key.participant ?? m.key.remoteJid ?? null,
-          senderName: m.pushName ?? null,
-          text,
-          ts: toMillis(m.messageTimestamp),
-          fromMe: !!m.key.fromMe,
-        });
+        const incoming = toIncoming(id, m, s.chats, !live);
+        if (incoming) this.buffer.insert(incoming);
       }
     });
+  }
+
+  /**
+   * Durchsucht die gespeicherten Nachrichten der freigegebenen Chats. Geht auch ohne
+   * bestehende WhatsApp-Verbindung. `null` = Session unbekannt.
+   */
+  async search(
+    id: string,
+    chatIds: string[],
+    opts: Omit<SearchOptions, "chats">,
+  ): Promise<SearchResult | null> {
+    const s = this.sessions.get(id);
+    if (!s) return null;
+    return this.buffer.search(id, { ...opts, chats: await this.groupAliases(s, chatIds) });
+  }
+
+  /**
+   * WhatsApp führt denselben 1:1-Chat mal unter der Nummer, mal unter einer LID. Fasst beide
+   * zusammen, soweit die Zuordnung lokal bekannt ist (keine Anfrage an WhatsApp).
+   */
+  private async groupAliases(s: Session, chatIds: string[]): Promise<string[][]> {
+    const ids = [...new Set(chatIds.map((c) => jidNormalizedUser(c) || c))];
+    const pnByLid = new Map<string, string>();
+    try {
+      const mapping = s.sock?.signalRepository?.lidMapping;
+      const pairs = [
+        ...((await mapping?.getLIDsForPNs(
+          ids.filter((c) => c.endsWith("@s.whatsapp.net")),
+          { useUSync: false },
+        )) ?? []),
+        ...((await mapping?.getPNsForLIDs(ids.filter((c) => c.endsWith("@lid")))) ?? []),
+      ];
+      for (const { lid, pn } of pairs) pnByLid.set(jidNormalizedUser(lid), jidNormalizedUser(pn));
+    } catch (e) {
+      this.logger.warn({ id: s.id, err: e }, "LID lookup for search failed");
+    }
+
+    const groups = new Map<string, Set<string>>();
+    const add = (key: string, jid: string) =>
+      groups.set(key, (groups.get(key) ?? new Set<string>()).add(jid));
+    for (const c of ids) add(pnByLid.get(c) ?? c, c);
+    for (const [lid, pn] of pnByLid) add(pn, pn).get(pn)!.add(lid);
+    return [...groups.values()].map((g) => [...g]);
   }
 
   getStatus(id: string): { state: SessionState; qr?: string; phone?: string } | null {
@@ -302,8 +347,50 @@ export class BaileysManager {
     }
     this.sessions.delete(id);
     fs.rmSync(this.authDir(id), { recursive: true, force: true });
+    this.buffer.deleteSession(id);
     return true;
   }
+}
+
+/** Text-Nachricht in die Puffer-Form bringen; `null`, wenn es nichts zu speichern gibt. */
+export function toIncoming(
+  sessionId: string,
+  m: WAMessage,
+  chatNames: ReadonlyMap<string, string>,
+  searchOnly: boolean,
+): IncomingMessage | null {
+  const chatId = m.key.remoteJid ?? "";
+  if (!chatId || chatId === "status@broadcast") return null;
+
+  let text = m.message?.conversation || m.message?.extendedTextMessage?.text || "";
+  if (!text) {
+    // Selbstlöschende Nachrichten und Bildunterschriften: durchsuchbar, aber wie bisher
+    // kein Signal für den autonomen Agenten.
+    const content = normalizeMessageContent(m.message);
+    text =
+      content?.conversation ||
+      content?.extendedTextMessage?.text ||
+      content?.imageMessage?.caption ||
+      content?.videoMessage?.caption ||
+      content?.documentMessage?.caption ||
+      "";
+    searchOnly = true;
+  }
+  if (!text) return null;
+
+  const fromMe = !!m.key.fromMe;
+  return {
+    sessionId,
+    msgId: m.key.id ?? "",
+    chatId,
+    chatName: chatNames.get(chatId) ?? (fromMe || chatId.endsWith("@g.us") ? null : m.pushName) ?? null,
+    sender: m.key.participant ?? m.key.remoteJid ?? null,
+    senderName: m.pushName ?? null,
+    text,
+    ts: toMillis(m.messageTimestamp),
+    fromMe,
+    searchOnly,
+  };
 }
 
 function toMillis(ts: number | { toNumber?: () => number } | null | undefined): number {

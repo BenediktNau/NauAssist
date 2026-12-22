@@ -57,6 +57,17 @@ public sealed class WhatsAppSidecarClient : IWhatsAppSidecarClient
                ?? new WhatsAppMessagePage(Array.Empty<WhatsAppMessage>(), since);
     }
 
+    public async Task<WhatsAppSearchResult?> SearchAsync(
+        string sessionId, WhatsAppSearchRequest request, CancellationToken ct)
+    {
+        using var client = _http.CreateClient("WhatsApp");
+        using var res = await client.PostAsJsonAsync(
+            $"sessions/{Uri.EscapeDataString(sessionId)}/search", request, ct);
+        if (res.StatusCode == HttpStatusCode.NotFound) return null;
+        res.EnsureSuccessStatusCode();
+        return await res.Content.ReadFromJsonAsync<WhatsAppSearchResult>(JsonOpts, ct);
+    }
+
     public async Task SendAsync(string sessionId, string chatId, string text, CancellationToken ct)
     {
         using var client = _http.CreateClient("WhatsApp");

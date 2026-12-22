@@ -17,6 +17,7 @@ using NauAssist.Backend.Features.Calendar.CalendarContext;
 using NauAssist.Backend.Features.Calendar.Google;
 using NauAssist.Backend.Features.Chat;
 using NauAssist.Backend.Features.Chat.Runs;
+using NauAssist.Backend.Features.ChatSearch;
 using NauAssist.Backend.Features.Events;
 using NauAssist.Backend.Features.Infrastructure.Auth;
 using NauAssist.Backend.Features.Infrastructure.Audit;
@@ -200,6 +201,13 @@ if (whatsAppOptions.Enabled)
     builder.Services.AddScoped<IWhatsAppSidecarClient, WhatsAppSidecarClient>();
     builder.Services.AddScoped<ISourceObserver, WhatsAppObserver>();
     builder.Services.AddScoped<ISourceSender, WhatsAppSender>();
+    builder.Services.AddScoped<IChatSearchSource, WhatsAppChatSearch>();
+}
+
+// Chat-Suche: ein Tool über alle angebundenen Chat-Dienste — nur, wenn es mindestens einen gibt.
+if (builder.Services.Any(s => s.ServiceType == typeof(IChatSearchSource)))
+{
+    builder.Services.AddScoped<ITool, SearchChatsTool>();
 }
 
 builder.Services.AddScoped<IntentClassifier>();

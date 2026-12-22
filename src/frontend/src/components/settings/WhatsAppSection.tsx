@@ -55,7 +55,8 @@ export function WhatsAppSection({ anchor }: WhatsAppSectionProps) {
       <SectionHead label="WhatsApp" title="WhatsApp-Nummer." />
       <p className="mb-4 max-w-[640px] font-sans text-sm leading-relaxed text-nau-fg-dim">
         Verbinde eine WhatsApp-Nummer per QR-Scan. Der Agent liest die freigegebenen
-        Chats und schlägt passende Termin-Slots vor. Inoffizielle Anbindung &mdash; nutze
+        Chats, schlägt passende Termin-Slots vor und kann sie durchsuchen, wenn du im Chat
+        danach fragst. Inoffizielle Anbindung &mdash; nutze
         besser eine <strong>Zweitnummer</strong>, nicht deine private Hauptnummer.
       </p>
 

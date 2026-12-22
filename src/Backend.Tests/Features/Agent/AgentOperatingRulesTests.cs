@@ -32,4 +32,11 @@ public sealed class AgentOperatingRulesTests
         withWeb.Should().Contain("web_search");
         withWeb.Should().Contain("fetch_webpage");
     }
+
+    [Fact]
+    public void Compose_ChatSearchParagraph_OnlyWithChatSearchTool()
+    {
+        AgentOperatingRules.Compose(BaseTools).Should().NotContain("search_chats");
+        AgentOperatingRules.Compose([.. BaseTools, "search_chats"]).Should().Contain("search_chats");
+    }
 }
