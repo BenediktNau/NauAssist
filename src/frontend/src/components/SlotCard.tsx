@@ -76,7 +76,7 @@ export function SlotSuggestions({ slots, onPick, disabled }: SlotSuggestionsProp
         style={{
           gridTemplateColumns:
             slots.length === 1
-              ? "1fr"
+              ? "minmax(0, 1fr)"
               : `repeat(${Math.min(slots.length, 3)}, minmax(0, 1fr))`,
         }}
       >
@@ -89,7 +89,7 @@ export function SlotSuggestions({ slots, onPick, disabled }: SlotSuggestionsProp
               onClick={() => !disabled && onPick(slot)}
               disabled={disabled}
               className={[
-                "flex flex-col gap-1 rounded-[14px] px-4 py-3 text-left transition-colors",
+                "flex min-w-0 flex-col gap-1 rounded-[14px] [overflow-wrap:anywhere] px-4 py-3 text-left transition-colors",
                 primary
                   ? "border border-nau-accent/45 bg-nau-accent/[0.07] text-nau-fg hover:bg-nau-accent/[0.12]"
                   : "border border-nau-line bg-white/[0.03] text-nau-fg hover:bg-white/[0.06]",

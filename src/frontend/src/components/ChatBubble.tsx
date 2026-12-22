@@ -41,6 +41,17 @@ const MARKDOWN_COMPONENTS: Components = {
     </blockquote>
   ),
   hr: () => <hr className="my-2 border-nau-line" />,
+  // Breite Tabellen scrollen in sich, statt den ganzen Verlauf zu verbreitern.
+  table: ({ children }) => (
+    <div className="my-2 overflow-x-auto [overflow-wrap:normal]">
+      <table className="border-collapse text-sm">{children}</table>
+    </div>
+  ),
+  th: ({ children }) => (
+    <th className="border border-nau-line px-2 py-1 text-left font-semibold">{children}</th>
+  ),
+  td: ({ children }) => <td className="border border-nau-line px-2 py-1 align-top">{children}</td>,
+  img: ({ src, alt }) => <img src={src} alt={alt} className="max-w-full" />,
 };
 
 function formatStamp(iso: string): string {
@@ -68,7 +79,7 @@ export function ChatBubble({ bubble, onPickSlot, pickDisabled, showIncomplete = 
       <div className="mb-6 flex justify-end">
         <div
           title={stamp}
-          className="max-w-[78%] whitespace-pre-wrap break-words rounded-[18px] rounded-br-md bg-white/[0.07] px-4 py-3 font-sans text-base leading-normal text-nau-fg"
+          className="max-w-[78%] whitespace-pre-wrap [overflow-wrap:anywhere] rounded-[18px] rounded-br-md bg-white/[0.07] px-4 py-3 font-sans text-base leading-normal text-nau-fg"
         >
           {bubble.content}
         </div>
@@ -83,7 +94,7 @@ export function ChatBubble({ bubble, onPickSlot, pickDisabled, showIncomplete = 
           NAU · {stamp}
         </span>
       </div>
-      <div className="font-sans text-base leading-relaxed text-nau-fg">
+      <div className="font-sans text-base leading-relaxed text-nau-fg [overflow-wrap:anywhere]">
         {bubble.content ? (
           <ReactMarkdown remarkPlugins={[remarkGfm]} components={MARKDOWN_COMPONENTS}>
             {bubble.content}
