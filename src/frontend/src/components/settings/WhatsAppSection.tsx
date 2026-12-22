@@ -191,10 +191,17 @@ function WaAccountCard({ account, onChanged }: WaAccountCardProps) {
     setError(null);
     try {
       const sessionId = account.credentials.sessionId;
-      await deleteSourceAccount(account.id);
+      // Erst Session + gespeicherte Nachrichten: schlägt das fehl, bleibt das Konto für einen
+      // neuen Versuch stehen, statt die Nachrichten unerreichbar im Dienst zurückzulassen.
       if (sessionId) {
-        await deleteWhatsAppSession(sessionId).catch(() => {});
+        try {
+          await deleteWhatsAppSession(sessionId);
+        } catch {
+          setError("WhatsApp-Dienst nicht erreichbar — nichts gelöscht. Bitte später erneut versuchen.");
+          return;
+        }
       }
+      await deleteSourceAccount(account.id);
       await onChanged();
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
