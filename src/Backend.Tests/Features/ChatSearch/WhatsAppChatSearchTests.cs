@@ -2,6 +2,7 @@ using System.Net;
 using System.Text;
 using System.Text.Json;
 using AwesomeAssertions;
+using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using NauAssist.Backend.Features.AutonomousAgent.Sources;
 using NauAssist.Backend.Features.AutonomousAgent.Sources.WhatsApp;
@@ -33,7 +34,8 @@ public sealed class WhatsAppChatSearchTests
         await accounts.AddAsync("whatsapp", "WA", """{"sessionId":"sess1"}""", allowlist, Now, Ct);
         if (owned) await sessions.ClaimAsync("sess1", Now, Ct);
         var http = new FakeHttp(status, Response);
-        return (new WhatsAppChatSearch(accounts, sessions, new WhatsAppSidecarClient(http), Options.Create(new WhatsAppOptions())), http);
+        return (new WhatsAppChatSearch(accounts, sessions, new WhatsAppSidecarClient(http), Options.Create(new WhatsAppOptions()),
+            NullLogger<WhatsAppChatSearch>.Instance), http);
     }
 
     [Fact]
@@ -81,10 +83,28 @@ public sealed class WhatsAppChatSearchTests
         await search.Invoking(s => s.SearchAsync(Query, Ct)).Should().ThrowAsync<InvalidOperationException>();
     }
 
+    [Fact]
+    public async Task OneBrokenAccount_KeepsHitsOfTheOthers()
+    {
+        using var db = new TempSqliteDb();
+        var (search, http) = await BuildAsync(db, ["49111@s.whatsapp.net"]);
+        var user = new UserContextHolder();
+        await new SourceAccountRepository(db.AppDb, user)
+            .AddAsync("whatsapp", "Alt", """{"sessionId":"gone"}""", ["49222@s.whatsapp.net"], Now, Ct);
+        await new WhatsAppSessionRepository(db.AppDb, user).ClaimAsync("gone", Now, Ct);
+        http.MissingSession = "gone";
+
+        var result = await search.SearchAsync(Query, Ct);
+
+        result.Hits.Should().ContainSingle();
+        result.Unavailable.Should().Equal("whatsapp (Alt)");
+    }
+
     private sealed class FakeHttp(HttpStatusCode status, string response) : HttpMessageHandler, IHttpClientFactory
     {
         public string? Path { get; private set; }
         public string? Body { get; private set; }
+        public string? MissingSession { get; set; }
 
         public HttpClient CreateClient(string name) =>
             new(this, disposeHandler: false) { BaseAddress = new Uri("http://sidecar/") };
@@ -93,7 +113,8 @@ public sealed class WhatsAppChatSearchTests
         {
             Path = request.RequestUri!.AbsolutePath;
             Body = await request.Content!.ReadAsStringAsync(ct);
-            return new HttpResponseMessage(status) { Content = new StringContent(response, Encoding.UTF8, "application/json") };
+            var code = MissingSession is not null && Path.Contains(MissingSession) ? HttpStatusCode.NotFound : status;
+            return new HttpResponseMessage(code) { Content = new StringContent(response, Encoding.UTF8, "application/json") };
         }
     }
 }

@@ -93,6 +93,17 @@ public sealed class SearchChatsToolTests
     }
 
     [Fact]
+    public async Task UnknownChat_WhenTheProbeFails_DoesNotClaimNothingIsReleased()
+    {
+        var source = new FakeSource("whatsapp",
+            q => q.Chat is null ? throw new HttpRequestException("down") : new ChatSearchResult([], false, [], null));
+
+        var error = (await Call(new { chat = "Praxis" }, source)).GetProperty("error").GetString();
+
+        error.Should().Contain("Nicht erreichbar: whatsapp").And.NotContain("Einstellungen");
+    }
+
+    [Fact]
     public async Task NoReleasedChats_PointsToSettings()
     {
         var result = await Call(new { }, new FakeSource("whatsapp", _ => new ChatSearchResult([], false, [], null)));

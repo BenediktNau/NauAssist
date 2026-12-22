@@ -95,6 +95,15 @@ test("Zeilenkappung verdrängt die ältesten, nicht die neuesten Nachrichten", (
   assert.deepEqual(texts(buffer.search("s", { chats: [[DOC]], limit: 10 })), ["neu", "mittel"]);
 });
 
+test("abgelaufene Nachrichten sind auch ohne neue Eingänge nicht mehr auffindbar", () => {
+  buffer.insertMany([msg("alt", { ts: now - 5 * 24 * 60 * MIN }), msg("neu")]);
+  buffer.close();
+  buffer = new MessageBuffer(dir, { retentionDays: 3 });
+  const r = buffer.search("s", { chats: [[DOC]], from: 1, limit: 10 });
+  assert.deepEqual(texts(r), ["neu"]);
+  assert.equal(r.oldestTs, now - MIN);
+});
+
 test("deleteSession entfernt nur Daten dieser Session", () => {
   buffer.insertMany([msg("weg"), msg("bleibt", { sessionId: "other" })]);
   buffer.deleteSession("s");
@@ -123,6 +132,7 @@ test("toIncoming: Klartext live, Bildunterschrift und selbstlöschende Nachricht
   const none = new Map<string, string>();
   assert.equal(toIncoming("s", wa({ conversation: "hi" }), none, false)?.searchOnly, false);
   assert.equal(toIncoming("s", wa({ conversation: "hi" }, true), none, false)?.chatName, null);
+  assert.equal(toIncoming("s", wa({ conversation: "hi" }), new Map([[DOC, DOC]]), true)?.chatName, "Ich");
   const caption = toIncoming("s", wa({ imageMessage: { caption: "Rezept" } }), none, false);
   assert.equal(caption?.text, "Rezept");
   assert.equal(caption?.searchOnly, true);

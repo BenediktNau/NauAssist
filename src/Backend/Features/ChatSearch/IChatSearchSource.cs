@@ -37,8 +37,10 @@ public sealed record ChatSearchHit(
 /// <param name="Truncated">Es gäbe mehr Treffer als das Limit.</param>
 /// <param name="Chats">Namen der durchsuchten Chats (nach dem Chat-Filter).</param>
 /// <param name="Oldest">So weit reichen die gespeicherten Nachrichten dieser Chats zurück.</param>
+/// <param name="Unavailable">Konten der Quelle, die nicht durchsucht werden konnten (Teilausfall).</param>
 public sealed record ChatSearchResult(
     IReadOnlyList<ChatSearchHit> Hits,
     bool Truncated,
     IReadOnlyList<string> Chats,
-    DateTimeOffset? Oldest);
+    DateTimeOffset? Oldest,
+    IReadOnlyList<string>? Unavailable = null);

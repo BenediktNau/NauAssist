@@ -65,13 +65,18 @@ public sealed class SearchChatsTool : ITool
         if (results.All(r => r.Chats.Count == 0))
         {
             // Filter ohne Treffer: die freigegebenen Chats nennen, damit der nächste Versuch sitzt.
-            var available = query.Chat is null
-                ? []
-                : (await SearchAllAsync(new ChatSearchQuery([], null, null, null, 1), ct)).Results
-                    .SelectMany(r => r.Chats).ToList();
-            var error = available.Count == 0
-                ? "Es sind keine Chats für die Suche freigegeben (Einstellungen → WhatsApp → Chats verwalten)."
-                : $"Kein freigegebener Chat passt zu „{query.Chat}“. Freigegeben: {string.Join(", ", available)}.";
+            List<string> available = [];
+            if (query.Chat is not null)
+            {
+                var probe = await SearchAllAsync(new ChatSearchQuery([], null, null, null, 1), ct);
+                available = probe.Results.SelectMany(r => r.Chats).ToList();
+                unavailable = unavailable.Union(probe.Unavailable).ToList();
+            }
+            var error = available.Count > 0
+                ? $"Kein freigegebener Chat passt zu „{query.Chat}“. Freigegeben: {string.Join(", ", available)}."
+                : unavailable.Count > 0
+                    ? "In den erreichbaren Quellen gibt es keinen passenden freigegebenen Chat."
+                    : "Es sind keine Chats für die Suche freigegeben (Einstellungen → WhatsApp → Chats verwalten).";
             if (unavailable.Count > 0) error += $" Nicht erreichbar: {string.Join(", ", unavailable)}.";
             throw new ArgumentException(error);
         }
@@ -105,7 +110,9 @@ public sealed class SearchChatsTool : ITool
         {
             try
             {
-                results.Add(await source.SearchAsync(query, ct));
+                var result = await source.SearchAsync(query, ct);
+                results.Add(result);
+                unavailable.AddRange(result.Unavailable ?? []);
             }
             catch (Exception ex) when (!ct.IsCancellationRequested)
             {

@@ -220,6 +220,9 @@ export class MessageBuffer {
 
   /** Durchsucht die gespeicherten Nachrichten — ausschließlich in den übergebenen Chats. */
   search(sessionId: string, opts: SearchOptions): SearchResult {
+    // Ohne neue Nachrichten liefe die Retention sonst nie.
+    this.trim();
+
     const names = new Map<string, string>(); // gespeicherte chat_id -> Anzeigename
     const stored = this.db
       .prepare(`SELECT chat_id AS chatId, MAX(chat_name) AS name FROM messages WHERE session_id = ? GROUP BY chat_id`)

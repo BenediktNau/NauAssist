@@ -15,9 +15,13 @@ import type { IncomingMessage, MessageBuffer, SearchOptions, SearchResult } from
 
 export type SessionState = "pairing" | "connected" | "loggedOut" | "disconnected";
 
+type Socket = ReturnType<typeof makeWASocket>;
+
 interface Session {
   id: string;
-  sock?: ReturnType<typeof makeWASocket>;
+  sock?: Socket;
+  /** Nummer↔LID-Zuordnung; bleibt nach einem Logout für die Suche verfügbar (sock ist dann weg). */
+  lidMapping?: Socket["signalRepository"]["lidMapping"];
   state: SessionState;
   qr?: string; // Data-URL (PNG)
   phone?: string;
@@ -116,6 +120,7 @@ export class BaileysManager {
       markOnlineOnConnect: false,
     });
     session.sock = sock;
+    session.lidMapping = sock.signalRepository?.lidMapping;
     session.starting = false;
 
     sock.ev.on("creds.update", saveCreds);
@@ -237,7 +242,7 @@ export class BaileysManager {
     const ids = [...new Set(chatIds.map((c) => jidNormalizedUser(c) || c))];
     const pnByLid = new Map<string, string>();
     try {
-      const mapping = s.sock?.signalRepository?.lidMapping;
+      const mapping = s.lidMapping;
       const pairs = [
         ...((await mapping?.getLIDsForPNs(
           ids.filter((c) => c.endsWith("@s.whatsapp.net")),
@@ -379,11 +384,14 @@ export function toIncoming(
   if (!text) return null;
 
   const fromMe = !!m.key.fromMe;
+  // Für namenlose Chats merkt sich der Manager die JID als Platzhalter — das ist kein Name.
+  const known = chatNames.get(chatId);
+  const knownName = known?.includes("@") ? undefined : known;
   return {
     sessionId,
     msgId: m.key.id ?? "",
     chatId,
-    chatName: chatNames.get(chatId) ?? (fromMe || chatId.endsWith("@g.us") ? null : m.pushName) ?? null,
+    chatName: knownName ?? (fromMe || chatId.endsWith("@g.us") ? null : m.pushName) ?? null,
     sender: m.key.participant ?? m.key.remoteJid ?? null,
     senderName: m.pushName ?? null,
     text,
