@@ -137,7 +137,7 @@ export function ChatView({ onNavigate }: ChatViewProps) {
           <section className="relative flex min-w-0 flex-1 flex-col overflow-hidden bg-nau-bg-alt lg:rounded-[20px] lg:border lg:border-white/[0.07]">
             <div
               ref={scrollRef}
-              className="flex-1 overflow-y-auto px-[18px] pt-[calc(var(--nau-header-h)+1.5rem)] lg:px-9 lg:pt-8"
+              className="flex-1 overflow-y-auto overflow-x-hidden px-[18px] pt-[calc(var(--nau-header-h)+1.5rem)] lg:px-9 lg:pt-8"
               style={{ paddingBottom: composerSpace }}
             >
               {bubbles.length === 0 && (
