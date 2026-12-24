@@ -73,10 +73,13 @@ export function WorkingStatus({ activity }: WorkingStatusProps) {
 
   return (
     <div className="mb-6 flex items-center gap-2.5" role="status" aria-live="polite">
-      <span className="nau-pulse-dot" aria-hidden="true" />
-      <span className="font-sans text-sm text-nau-fg">{label(activity, now)}</span>
+      <span className="nau-pulse-dot shrink-0" aria-hidden="true" />
+      <span className="min-w-0 font-sans text-sm text-nau-fg [overflow-wrap:anywhere]">
+        {label(activity, now)}
+      </span>
       <span className="font-mono text-xs tabular-nums text-nau-fg-dim">
-        · {seconds} s{slow ? " · dauert länger als üblich" : ""}
+        <span className="whitespace-nowrap">· {seconds} s</span>
+        {slow ? " · dauert länger als üblich" : ""}
       </span>
     </div>
   );
