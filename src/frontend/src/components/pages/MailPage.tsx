@@ -126,6 +126,7 @@ function MailClient({ onOpenSettings, onShowInCalendar }: MailPageProps) {
   const openLayer = mobile && openMail !== null;
   useBackLayer(openLayer, () => setOpenMail(null));
   useBackLayer(mobile && foldersOpen, () => setFoldersOpen(false));
+  useBackLayer(mobile && selected.size > 0, () => setSelected(new Set()));
 
   // Geöffnete Mails gelten als gelesen, egal wie sie geöffnet wurden.
   const { setFlags } = actions;

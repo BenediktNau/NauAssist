@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type RefObject } from "react";
+import { useEffect, useRef, type RefObject } from "react";
 import { useDraggable } from "@dnd-kit/core";
 import {
   Archive, Check, ChevronDown, Clock, FilePen, FolderInput, Inbox, Mail, MailOpen, Paperclip, Reply, Search, Sparkles, Star, Trash2, TriangleAlert, X,
@@ -70,10 +70,26 @@ export function MailList({ searchRef, ...p }: MailListProps) {
     return () => io.disconnect();
   }, [p.hasMore, p.items.length]);
 
+  const selectionBar = selected.length > 0 && (
+    <div className={cn("flex items-center gap-0.5 bg-[#1d1a0c]", p.mobile ? "rounded-xl pl-1" : "border-b border-nau-line px-2 py-1.5")}>
+      <b className="min-w-0 flex-1 truncate px-2 text-sm">{selected.length} ausgewählt</b>
+      <IconButton icon={Archive} label="Archivieren" onClick={() => p.onArchive(selected)} />
+      <IconButton icon={Trash2} label="Löschen" onClick={() => p.onTrash(selected)} />
+      <IconButton icon={FolderInput} label="Verschieben" onClick={(e) => p.onMove(selected, e.currentTarget.getBoundingClientRect())} />
+      <IconButton
+        icon={selected.some((m) => !m.seen) ? MailOpen : Mail}
+        label={selected.some((m) => !m.seen) ? "Als gelesen markieren" : "Als ungelesen markieren"}
+        onClick={() => p.onToggleRead(selected)}
+      />
+      <IconButton icon={X} label="Auswahl aufheben" onClick={p.onClearSelection} />
+    </div>
+  );
+
   return (
     <div className="flex h-full min-h-0 flex-col font-sans">
       <div className="grid gap-2.5 border-b border-nau-line px-3.5 pb-2.5 pt-2.5 lg:pt-3.5">
-        {p.mobile ? (
+        {/* Am Handy ersetzt die Auswahl den Titel: So springt die Liste nicht unter dem Finger. */}
+        {p.mobile ? selectionBar || (
           <button
             type="button"
             onClick={p.onOpenFolders}
@@ -111,23 +127,9 @@ export function MailList({ searchRef, ...p }: MailListProps) {
         )}
       </div>
 
-      {selected.length > 0 && (
-        <div className="flex items-center gap-0.5 border-b border-nau-line bg-[#1d1a0c] px-2 py-1.5">
-          <b className="min-w-0 flex-1 truncate px-2 text-sm">{selected.length} ausgewählt</b>
-          <IconButton icon={Archive} label="Archivieren" onClick={() => p.onArchive(selected)} />
-          <IconButton icon={Trash2} label="Löschen" onClick={() => p.onTrash(selected)} />
-          <IconButton icon={FolderInput} label="Verschieben" onClick={(e) => p.onMove(selected, e.currentTarget.getBoundingClientRect())} />
-          <IconButton
-            icon={selected.some((m) => !m.seen) ? MailOpen : Mail}
-            label={selected.some((m) => !m.seen) ? "Als gelesen markieren" : "Als ungelesen markieren"}
-            onClick={() => p.onToggleRead(selected)}
-          />
-          <IconButton icon={X} label="Auswahl aufheben" onClick={p.onClearSelection} />
-        </div>
-      )}
+      {!p.mobile && selectionBar}
 
       <div
-        data-no-swipe
         className={cn(
           "min-h-0 flex-1 overflow-y-auto overscroll-contain pb-[calc(var(--nau-tabbar-space)+5rem)] lg:pb-0",
           reveal && "nau-reveal",
@@ -154,6 +156,7 @@ export function MailList({ searchRef, ...p }: MailListProps) {
             active={!p.mobile && p.openKey === mailKey(m)}
             checked={p.selected.has(mailKey(m))}
             mobile={p.mobile}
+            selecting={p.mobile && selected.length > 0}
             onOpen={() => p.onOpen(m)}
             onToggle={() => p.onToggle(m)}
             onArchive={() => p.onArchive([m])}
@@ -223,28 +226,24 @@ interface MailRowProps {
   active: boolean;
   checked: boolean;
   mobile: boolean;
+  /** Handy, schon etwas ausgewählt: Antippen wählt weiter aus, statt zu öffnen. */
+  selecting: boolean;
   onOpen: () => void;
   onToggle: () => void;
   onArchive: () => void;
   onTrash: () => void;
 }
 
-const SWIPE_TRIGGER = 90;
+const LONG_PRESS_MS = 450;
 
-function MailRow({ mail: m, account, outgoing, active, checked, mobile, onOpen, onToggle, onArchive, onTrash }: MailRowProps) {
+function MailRow({ mail: m, account, outgoing, active, checked, mobile, selecting, onOpen, onToggle, onArchive, onTrash }: MailRowProps) {
   const { setNodeRef, listeners, isDragging } = useDraggable({ id: mailKey(m), data: { mail: m }, disabled: mobile });
   const row = useRef<HTMLDivElement | null>(null);
-  const dx = useRowSwipe(row, mobile, onArchive, onTrash);
+  useLongPress(row, mobile, onToggle);
   const name = outgoing ? `An: ${m.toAddresses || "ohne Empfänger"}` : senderName(m);
 
   return (
     <div ref={row} className={cn("group relative overflow-hidden border-b border-white/[0.06]", isDragging && "opacity-40")}>
-      {dx !== 0 && (
-        <div aria-hidden="true" className={cn("absolute inset-0 flex items-center justify-between px-6", dx > 0 ? "bg-[#1f3a2c]" : "bg-[#43212f]")}>
-          <Archive size={22} />
-          <Trash2 size={22} />
-        </div>
-      )}
       <div
         ref={setNodeRef}
         {...(mobile ? {} : listeners)}
@@ -252,12 +251,10 @@ function MailRow({ mail: m, account, outgoing, active, checked, mobile, onOpen, 
         tabIndex={0}
         aria-label={`${m.seen ? "" : "Ungelesen: "}${name}, ${m.subject || "ohne Betreff"}`}
         aria-current={active ? "true" : undefined}
-        onClick={onOpen}
+        onClick={selecting ? onToggle : onOpen}
         onKeyDown={(e) => e.key === "Enter" && e.target === e.currentTarget && onOpen()}
-        style={dx !== 0 ? { transform: `translateX(${dx}px)` } : undefined}
         className={cn(
-          "relative grid cursor-pointer touch-pan-y select-none grid-cols-[36px_minmax(0,1fr)] gap-3 bg-nau-bg px-4 py-[13px] outline-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-nau-accent lg:px-3.5 lg:py-3",
-          dx === 0 && "transition-transform",
+          "relative grid cursor-pointer touch-pan-y select-none [-webkit-touch-callout:none] grid-cols-[36px_minmax(0,1fr)] gap-3 bg-nau-bg px-4 py-[13px] outline-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-nau-accent lg:px-3.5 lg:py-3",
           checked ? "bg-[#1d1a0c]" : active ? "bg-[#1c1c1e]" : "lg:hover:bg-[#121213]",
         )}
       >
@@ -307,55 +304,48 @@ function MailRow({ mail: m, account, outgoing, active, checked, mobile, onOpen, 
   );
 }
 
-/** Zeile zur Seite wischen: rechts archiviert, links löscht. Senkrecht bleibt Scrollen. */
-function useRowSwipe(row: RefObject<HTMLElement | null>, enabled: boolean, onRight: () => void, onLeft: () => void): number {
-  const [dx, setDx] = useState(0);
-  const actions = useRef({ onRight, onLeft });
+/** Langes Drücken wählt aus; Bewegen (Scrollen, Bereich wechseln) bricht ab. Der Klick danach zählt nicht. */
+function useLongPress(row: RefObject<HTMLElement | null>, enabled: boolean, onPress: () => void) {
+  const action = useRef(onPress);
   useEffect(() => {
-    actions.current = { onRight, onLeft };
+    action.current = onPress;
   });
 
   useEffect(() => {
     const el = row.current;
     if (!el || !enabled) return;
-    let start: { x: number; y: number; axis: "x" | "y" | null } | null = null;
-    let offset = 0;
-    let swipedAt = 0;
+    let timer = 0;
+    let start = { x: 0, y: 0 };
+    let pressed = false;
     const ctrl = new AbortController();
-    const on = <K extends keyof HTMLElementEventMap>(type: K, fn: (e: HTMLElementEventMap[K]) => void, capture = false) =>
-      el.addEventListener(type, fn, { signal: ctrl.signal, passive: !capture, capture });
-    const reset = () => {
-      start = null;
-      offset = 0;
-      setDx(0);
-    };
+    const { signal } = ctrl;
+    const cancel = () => window.clearTimeout(timer);
 
-    on("touchstart", (e) => {
+    el.addEventListener("touchstart", (e) => {
+      cancel();
+      pressed = false;
+      if (e.touches.length !== 1) return;
+      start = { x: e.touches[0].clientX, y: e.touches[0].clientY };
+      timer = window.setTimeout(() => {
+        pressed = true;
+        navigator.vibrate?.(10);
+        action.current();
+      }, LONG_PRESS_MS);
+    }, { signal, passive: true });
+    el.addEventListener("touchmove", (e) => {
       const t = e.touches[0];
-      // Am Rand gehört die Geste dem System (Zurück).
-      start = e.touches.length === 1 && t.clientX > 24 ? { x: t.clientX, y: t.clientY, axis: null } : null;
-    });
-    on("touchmove", (e) => {
-      if (!start) return;
-      const x = e.touches[0].clientX - start.x;
-      const y = e.touches[0].clientY - start.y;
-      if (start.axis === null && Math.max(Math.abs(x), Math.abs(y)) > 10) start.axis = Math.abs(x) > Math.abs(y) * 1.3 ? "x" : "y";
-      if (start.axis !== "x") return;
-      offset = x;
-      setDx(x);
-    });
-    on("touchend", () => {
-      if (start?.axis !== "x") return;
-      swipedAt = Date.now();
-      const distance = offset;
-      reset();
-      if (distance > SWIPE_TRIGGER) actions.current.onRight();
-      else if (distance < -SWIPE_TRIGGER) actions.current.onLeft();
-    });
-    on("touchcancel", reset);
-    // Nach einer Wischgeste kein Klick auf die Zeile.
-    on("click", (e) => Date.now() - swipedAt < 350 && e.stopPropagation(), true);
-    return () => ctrl.abort();
+      if (Math.hypot(t.clientX - start.x, t.clientY - start.y) > 10) cancel();
+    }, { signal, passive: true });
+    el.addEventListener("touchend", (e) => {
+      cancel();
+      if (pressed) e.preventDefault(); // Sonst öffnet das Loslassen die Mail.
+    }, { signal });
+    el.addEventListener("touchcancel", cancel, { signal });
+    // Android meldet langes Drücken auch als Kontextmenü.
+    el.addEventListener("contextmenu", (e) => e.preventDefault(), { signal });
+    return () => {
+      cancel();
+      ctrl.abort();
+    };
   }, [row, enabled]);
-  return dx;
 }
