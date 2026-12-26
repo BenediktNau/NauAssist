@@ -54,7 +54,8 @@ public sealed class ChatEndpointTests : IDisposable
 
         events.Select(e => e.Event).Should().ContainInOrder("token", "token", "done");
 
-        var firstToken = JsonSerializer.Deserialize<JsonElement>(events[0].Data);
+        // Auf langsamen Maschinen kommt vor dem ersten Token schon ein Ping.
+        var firstToken = JsonSerializer.Deserialize<JsonElement>(events.First(e => e.Event == "token").Data);
         firstToken.GetProperty("text").GetString().Should().Be("Hallo ");
     }
 
