@@ -10,13 +10,17 @@ import {
   listSourceAccounts,
   listWhatsAppChats,
   listWhatsAppChatsForAccount,
+  requestWhatsAppPairingCode,
   resolveWhatsAppChat,
   startWhatsAppSession,
   updateSourceAccount,
   type SourceAccountDto,
   type WhatsAppChatDto,
   type WhatsAppResolveDto,
+  type WhatsAppSessionStatusDto,
 } from "@/api/source-accounts";
+import { isMobileViewport } from "@/hooks/useIsMobile";
+import { pendingPairing } from "@/lib/pendingPairing";
 
 interface WhatsAppSectionProps {
   anchor: string;
@@ -27,7 +31,8 @@ export function WhatsAppSection({ anchor }: WhatsAppSectionProps) {
   const [accounts, setAccounts] = useState<SourceAccountDto[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [adding, setAdding] = useState(false);
+  // Lädt das Handy die App beim Wechsel zu WhatsApp neu, geht die Kopplung hier weiter.
+  const [adding, setAdding] = useState(() => pendingPairing.get() !== null);
 
   const reload = async () => {
     setLoading(true);
@@ -54,7 +59,7 @@ export function WhatsAppSection({ anchor }: WhatsAppSectionProps) {
     <div id={anchor}>
       <SectionHead label="WhatsApp" title="WhatsApp-Nummer." />
       <p className="mb-4 max-w-[640px] font-sans text-sm leading-relaxed text-nau-fg-dim">
-        Verbinde eine WhatsApp-Nummer per QR-Scan. Der Agent liest die freigegebenen
+        Verbinde eine WhatsApp-Nummer per Code oder QR-Scan. Der Agent liest die freigegebenen
         Chats, schlägt passende Termin-Slots vor und kann sie durchsuchen, wenn du im Chat
         danach fragst. Inoffizielle Anbindung &mdash; nutze
         besser eine <strong>Zweitnummer</strong>, nicht deine private Hauptnummer.
@@ -345,7 +350,13 @@ interface AddWhatsAppFormProps {
 }
 
 function AddWhatsAppForm({ onCreated, onCancel }: AddWhatsAppFormProps) {
-  const [step, setStep] = useState<"idle" | "pairing" | "connected">("idle");
+  const [connected, setConnected] = useState(false);
+  // Am Handy kann man den QR-Code des eigenen Bildschirms nicht scannen.
+  const [method, setMethod] = useState<"code" | "qr">(() => (isMobileViewport() ? "code" : "qr"));
+  const [ownNumber, setOwnNumber] = useState("");
+  const [pairing, setPairing] = useState<{ code: string; phone: string } | null>(null);
+  const [expired, setExpired] = useState(false);
+  const [linking, setLinking] = useState(false);
   const [sessionId, setSessionId] = useState<string | null>(null);
   const [qr, setQr] = useState<string | null>(null);
   const [phone, setPhone] = useState<string | null>(null);
@@ -359,6 +370,8 @@ function AddWhatsAppForm({ onCreated, onCancel }: AddWhatsAppFormProps) {
 
   const pollRef = useRef<number | null>(null);
   const savedRef = useRef(false);
+  /** Abfragen, die vor dem neuesten Code losliefen, wissen noch nichts von ihm. */
+  const codeSinceRef = useRef(0);
   const sessionIdRef = useRef<string | null>(null);
 
   const stopPoll = () => {
@@ -382,43 +395,100 @@ function AddWhatsAppForm({ onCreated, onCancel }: AddWhatsAppFormProps) {
     return () => {
       stopPoll();
       if (sessionIdRef.current && !savedRef.current) {
+        pendingPairing.clear();
         void deleteWhatsAppSession(sessionIdRef.current).catch(() => {});
       }
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const connect = async () => {
+  const applyStatus = async (id: string, status: WhatsAppSessionStatusDto, asked: number) => {
+    setQr(status.qr);
+    setLinking(status.linking);
+    if (status.state === "connected") {
+      stopPoll();
+      setPhone(status.phone);
+      setConnected(true);
+      setError(null);
+      setChats(await listWhatsAppChats(id));
+    } else if (status.state === "loggedOut") {
+      stopPoll();
+      setPairing(null);
+      setSessionId(null);
+      pendingPairing.clear();
+      void deleteWhatsAppSession(id).catch(() => {});
+      setError("WhatsApp hat die Verbindung abgelehnt. Bitte versuche es noch einmal.");
+    } else if (asked >= codeSinceRef.current && !status.linking) {
+      const code = status.pairingCode;
+      setPairing((prev) => {
+        if (prev && !code) setExpired(true);
+        return code ? { code, phone: status.pairingPhone ?? prev?.phone ?? "" } : null;
+      });
+    }
+  };
+
+  const startPoll = (id: string) => {
+    stopPoll();
+    pollRef.current = window.setInterval(async () => {
+      const asked = Date.now();
+      try {
+        await applyStatus(id, await getWhatsAppSession(id), asked);
+      } catch {
+        // transient — nächster Tick versucht es erneut
+      }
+    }, 2000);
+  };
+
+  // Nach einem Neuladen: angefangene Kopplung wieder aufnehmen.
+  useEffect(() => {
+    const id = pendingPairing.get();
+    if (!id) return;
+    let gone = false;
+    getWhatsAppSession(id).then(
+      (status) => {
+        if (gone) return;
+        if (status.pairingCode) setMethod("code");
+        setSessionId(id);
+        startPoll(id);
+        void applyStatus(id, status, Date.now()).catch(() => {});
+      },
+      () => pendingPairing.clear(),
+    );
+    return () => {
+      gone = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const ensureSession = async () => {
+    if (sessionId) return sessionId;
+    const s = await startWhatsAppSession();
+    pendingPairing.set(s.sessionId);
+    setSessionId(s.sessionId);
+    startPoll(s.sessionId);
+    return s.sessionId;
+  };
+
+  const run = async (work: () => Promise<unknown>) => {
     setBusy(true);
     setError(null);
     try {
-      const s = await startWhatsAppSession();
-      setSessionId(s.sessionId);
-      setStep("pairing");
-      stopPoll();
-      pollRef.current = window.setInterval(async () => {
-        try {
-          const status = await getWhatsAppSession(s.sessionId);
-          setQr(status.qr);
-          if (status.state === "connected") {
-            stopPoll();
-            setPhone(status.phone);
-            setStep("connected");
-            setChats(await listWhatsAppChats(s.sessionId));
-          } else if (status.state === "loggedOut") {
-            stopPoll();
-            setError("Session abgemeldet — bitte erneut verbinden.");
-          }
-        } catch {
-          // transient — nächster Tick versucht es erneut
-        }
-      }, 2000);
+      await work();
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {
       setBusy(false);
     }
   };
+
+  const connect = () => run(ensureSession);
+  const requestCode = () =>
+    run(async () => {
+      const next = await requestWhatsAppPairingCode(await ensureSession(), ownNumber || pairing?.phone || "");
+      codeSinceRef.current = Date.now();
+      setExpired(false);
+      setPairing(next);
+    });
 
   const toggle = (chatId: string) =>
     setAllowlist((prev) =>
@@ -462,6 +532,7 @@ function AddWhatsAppForm({ onCreated, onCancel }: AddWhatsAppFormProps) {
         allowlist,
       );
       savedRef.current = true;
+      pendingPairing.clear();
       await onCreated();
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
@@ -476,37 +547,81 @@ function AddWhatsAppForm({ onCreated, onCancel }: AddWhatsAppFormProps) {
         // NEUE WHATSAPP-NUMMER
       </div>
 
-      {step === "idle" && (
-        <button
-          type="button"
-          onClick={connect}
-          disabled={busy}
-          className="min-h-11 cursor-pointer rounded-xl border border-nau-line bg-transparent px-4 py-2.5 font-mono text-[11px] tracking-mono-wide text-nau-fg transition-colors hover:border-nau-accent hover:text-nau-accent disabled:opacity-40"
-        >
-          {busy ? "STARTE …" : "VERBINDEN & QR ANZEIGEN"}
-        </button>
-      )}
-
-      {step === "pairing" && (
-        <div className="flex flex-col items-start gap-3">
-          <div className="font-mono text-[11px] tracking-mono text-nau-fg-dim">
-            // Öffne WhatsApp → Einstellungen → Verknüpfte Geräte → Gerät verknüpfen
-          </div>
-          {qr ? (
-            <img
-              src={qr}
-              alt="WhatsApp QR-Code"
-              className="h-56 w-56 rounded-xl border border-nau-line bg-white p-2"
-            />
-          ) : (
-            <div className="flex h-56 w-56 items-center justify-center border border-dashed border-nau-line font-mono text-[11px] tracking-mono-wide text-nau-fg-dim">
-              // WARTE AUF QR …
-            </div>
-          )}
+      {!connected && linking && (
+        <div role="status" className="flex items-center gap-2.5 font-sans text-sm text-nau-fg">
+          <span className="nau-pulse-dot" /> Gekoppelt. WhatsApp verbindet sich …
         </div>
       )}
 
-      {step === "connected" && (
+      {!connected && !linking && method === "code" && (
+        <div className="flex flex-col items-start gap-4 font-sans text-sm text-nau-fg">
+          {pairing ? (
+            <PairingCode {...pairing} />
+          ) : (
+            <form
+              className="flex w-full flex-col gap-3"
+              onSubmit={(e) => {
+                e.preventDefault();
+                void requestCode();
+              }}
+            >
+              {expired && <p className="text-nau-fg-dim">Der Code ist abgelaufen. Hol dir einen neuen.</p>}
+              <label className="flex flex-col gap-1.5">
+                Deine WhatsApp-Nummer
+                <input
+                  type="tel"
+                  autoComplete="tel"
+                  value={ownNumber}
+                  onChange={(e) => setOwnNumber(e.target.value)}
+                  placeholder="+49 151 23456789"
+                  className="min-h-11 w-full rounded-xl border border-nau-line bg-white/[0.03] px-3.5 py-3 text-base text-nau-fg lg:max-w-[360px]"
+                />
+              </label>
+              <button
+                type="submit"
+                disabled={busy || !ownNumber.trim()}
+                className="min-h-11 cursor-pointer self-start rounded-xl border-none bg-nau-accent px-4 py-2.5 font-semibold text-nau-bg disabled:opacity-40"
+              >
+                {busy ? "Code wird geholt …" : "Code holen"}
+              </button>
+            </form>
+          )}
+          <SwitchMethod onClick={() => { setMethod("qr"); void connect(); }}>Lieber QR-Code scannen</SwitchMethod>
+        </div>
+      )}
+
+      {!connected && !linking && method === "qr" && (
+        <div className="flex flex-col items-start gap-3 font-sans text-sm text-nau-fg">
+          {sessionId ? (
+            <>
+              <p>Scanne den Code in WhatsApp unter „Verknüpfte Geräte“ → „Gerät hinzufügen“.</p>
+              {qr ? (
+                <img
+                  src={qr}
+                  alt="WhatsApp QR-Code"
+                  className="h-56 w-56 rounded-xl border border-nau-line bg-white p-2"
+                />
+              ) : (
+                <div className="flex h-56 w-56 items-center justify-center rounded-xl border border-dashed border-nau-line text-nau-fg-dim">
+                  Warte auf den QR-Code …
+                </div>
+              )}
+            </>
+          ) : (
+            <button
+              type="button"
+              onClick={connect}
+              disabled={busy}
+              className="min-h-11 cursor-pointer rounded-xl border-none bg-nau-accent px-4 py-2.5 font-semibold text-nau-bg disabled:opacity-40"
+            >
+              {busy ? "Startet …" : "QR-Code anzeigen"}
+            </button>
+          )}
+          <SwitchMethod onClick={() => setMethod("code")}>WhatsApp ist auf diesem Gerät? Mit Code koppeln</SwitchMethod>
+        </div>
+      )}
+
+      {connected && (
         <div className="flex flex-col gap-3">
           <div className="font-mono text-[11px] tracking-mono text-nau-accent">
             VERBUNDEN {phone ? `· ${phone}` : ""}
@@ -574,7 +689,7 @@ function AddWhatsAppForm({ onCreated, onCancel }: AddWhatsAppFormProps) {
       )}
 
       <div className="mt-4 flex flex-wrap gap-2">
-        {step === "connected" && (
+        {connected && (
           <button
             type="button"
             onClick={save}
@@ -596,6 +711,53 @@ function AddWhatsAppForm({ onCreated, onCancel }: AddWhatsAppFormProps) {
       {error && (
         <div className="mt-3 font-mono text-[11px] tracking-mono text-nau-danger">// {error}</div>
       )}
+    </div>
+  );
+}
+
+function SwitchMethod({ onClick, children }: { onClick: () => void; children: React.ReactNode }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className="min-h-11 cursor-pointer text-left text-nau-fg-dim underline underline-offset-4 hover:text-nau-fg"
+    >
+      {children}
+    </button>
+  );
+}
+
+function PairingCode({ code, phone }: { code: string; phone: string }) {
+  const [copied, setCopied] = useState(false);
+  const copy = () =>
+    navigator.clipboard?.writeText(code).then(
+      () => setCopied(true),
+      () => {},
+    );
+  return (
+    <div className="flex w-full flex-col items-start gap-3">
+      <p className="text-nau-fg-dim">Dein Code für +{phone}</p>
+      <div className="flex flex-wrap items-center gap-3">
+        <output aria-label="Kopplungscode" className="select-all font-mono text-[28px] font-bold tracking-[0.12em] text-nau-accent">
+          {code.slice(0, 4)}-{code.slice(4)}
+        </output>
+        <button
+          type="button"
+          onClick={() => void copy()}
+          className="min-h-11 cursor-pointer rounded-xl border border-nau-line px-4 text-nau-fg hover:border-nau-accent"
+        >
+          {copied ? "Kopiert" : "Kopieren"}
+        </button>
+      </div>
+      <ol className="flex list-decimal flex-col gap-1.5 pl-5 leading-relaxed">
+        <li>Öffne WhatsApp und dort „Verknüpfte Geräte“ (iPhone: unter Einstellungen, Android: im Menü ⋮).</li>
+        <li>Tippe auf „Gerät hinzufügen“.</li>
+        <li>Statt zu scannen, tippe auf „Mit Telefonnummer verknüpfen“.</li>
+        <li>Gib den Code ein und komm hierher zurück.</li>
+      </ol>
+      <p className="text-nau-fg-dim">
+        Oft schickt WhatsApp auch gleich eine Mitteilung, die direkt zur Eingabe führt. Der Code gilt etwa zwei Minuten.
+      </p>
     </div>
   );
 }

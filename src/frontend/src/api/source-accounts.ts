@@ -117,6 +117,25 @@ export interface WhatsAppSessionStatusDto {
   state: string;
   qr: string | null;
   phone: string | null;
+  /** Code zum Eintippen in WhatsApp; null = keiner angefordert oder abgelaufen. */
+  pairingCode: string | null;
+  pairingPhone: string | null;
+  /** Gekoppelt, die Verbindung wird gerade aufgebaut. */
+  linking: boolean;
+}
+
+/** Fordert einen Kopplungscode an — statt QR, wenn WhatsApp auf demselben Handy läuft. */
+export async function requestWhatsAppPairingCode(sessionId: string, phone: string): Promise<{ code: string; phone: string }> {
+  const res = await fetch(`/api/source-accounts/whatsapp/session/${encodeURIComponent(sessionId)}/pairing-code`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ phone }),
+  });
+  if (!res.ok) {
+    const body = (await res.json().catch(() => ({}))) as { error?: string; detail?: string };
+    throw new Error(body.detail ?? "Der Kopplungscode ließ sich nicht abrufen. Bitte versuche es noch einmal.");
+  }
+  return (await res.json()) as { code: string; phone: string };
 }
 
 export interface WhatsAppChatDto {

@@ -32,7 +32,8 @@ genutzt) — alles andere wird mit `400 invalid_session_id` abgelehnt.
 | Methode & Pfad | Zweck |
 | --- | --- |
 | `POST /sessions` `{ sessionId? }` | Session starten/renutzen → `{ sessionId, state }` |
-| `GET /sessions/:id` | Status fürs QR-Polling → `{ state, qr?, phone? }` |
+| `GET /sessions/:id` | Status während der Kopplung → `{ state, qr?, phone?, pairingCode?, pairingPhone?, linking }` |
+| `POST /sessions/:id/pairing-code` `{ phone }` | Code zum Eintippen statt QR → `{ code, phone }` |
 | `GET /sessions/:id/chats` | Chats für Allowlist → `[{ chatId, name }]` |
 | `GET /sessions/:id/messages?since=&limit=` | Gepufferte Nachrichten → `{ messages, cursor }` |
 | `POST /sessions/:id/search` `{ chatIds, terms?, chat?, from?, to?, limit? }` | Suche in den angegebenen Chats, neueste zuerst → `{ messages, truncated, chats, oldestTs }` |

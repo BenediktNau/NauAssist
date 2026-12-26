@@ -66,6 +66,7 @@ Die App läuft auf http://localhost:8080 und führt beim ersten Start durch die 
 | PostgreSQL statt SQLite | `DB_PROVIDER` und `DB_CONNECTION_STRING` in der `.env` |
 | Interne Server (z. B. Ollama im LAN) | `TRUSTED_HOST_0=hostname` in der `.env` |
 
+Gekoppelt wird per QR-Code oder, wenn WhatsApp auf demselben Handy läuft, per Kopplungscode.
 WhatsApp läuft über die inoffizielle Bibliothek Baileys. Das verstößt gegen die
 Nutzungsbedingungen von WhatsApp und kann zur Sperrung führen – nimm eine Zweitnummer.
 

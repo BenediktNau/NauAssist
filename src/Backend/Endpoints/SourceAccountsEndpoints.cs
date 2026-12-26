@@ -158,7 +158,7 @@ public static class SourceAccountsEndpoints
     }
 
     /// <summary>
-    /// WhatsApp-spezifische Helfer (QR-Pairing-Flow + Chat-Listing). Wird nur gemappt,
+    /// WhatsApp-spezifische Helfer (Kopplung per QR oder Code + Chat-Listing). Wird nur gemappt,
     /// wenn <c>AutonomousAgent:WhatsApp:Enabled</c> — dann ist auch der Sidecar-Client registriert.
     /// </summary>
     public static IEndpointRouteBuilder MapWhatsAppSourceEndpoints(this IEndpointRouteBuilder app)
@@ -199,7 +199,7 @@ public static class SourceAccountsEndpoints
             }
         });
 
-        // Pairing-Status pollen (QR-Data-URL + Telefonnummer sobald verbunden).
+        // Pairing-Status pollen (QR-Data-URL bzw. Kopplungscode, Telefonnummer sobald verbunden).
         group.MapGet("/whatsapp/session/{sessionId}", async (
             string sessionId,
             IWhatsAppSidecarClient client,
@@ -212,6 +212,44 @@ public static class SourceAccountsEndpoints
             {
                 var status = await client.GetSessionAsync(sessionId, ct);
                 return status is null ? Results.NotFound() : Results.Ok(status);
+            }
+            catch (Exception ex)
+            {
+                return SidecarError(logger, ex);
+            }
+        });
+
+        // Kopplungscode statt QR: für alle, die NauAssist auf dem Handy mit diesem WhatsApp einrichten.
+        group.MapPost("/whatsapp/session/{sessionId}/pairing-code", async (
+            string sessionId,
+            PairingCodePayload? body,
+            IWhatsAppSidecarClient client,
+            WhatsAppSessionRepository sessions,
+            ILogger<WhatsAppSessionRepository> logger,
+            CancellationToken ct) =>
+        {
+            if (string.IsNullOrWhiteSpace(body?.Phone) || body.Phone.Length > 40)
+            {
+                return Results.BadRequest(new { error = "phone_required", detail = "Bitte gib deine WhatsApp-Nummer ein." });
+            }
+            if (!await sessions.IsOwnedAsync(sessionId, ct)) return Results.NotFound();
+            try
+            {
+                var pairing = await client.RequestPairingCodeAsync(sessionId, body.Phone, ct);
+                if (pairing is { Code: { } code, Phone: { } phone }) return Results.Ok(new { code, phone });
+                return pairing.Error == "not_found"
+                    ? Results.NotFound()
+                    : Results.BadRequest(new
+                    {
+                        error = pairing.Error,
+                        detail = pairing.Error switch
+                        {
+                            "invalid_phone" => "Das ist keine gültige Nummer. Beispiel: +49 151 23456789",
+                            "already_connected" => "WhatsApp ist schon gekoppelt.",
+                            "refused" => "WhatsApp hat keinen Code vergeben. Prüfe die Nummer oder versuche es in ein paar Minuten noch einmal.",
+                            _ => "WhatsApp antwortet gerade nicht. Bitte versuche es noch einmal.",
+                        },
+                    });
             }
             catch (Exception ex)
             {
@@ -417,6 +455,7 @@ public static class SourceAccountsEndpoints
     private sealed record ListImapFoldersPayload(Dictionary<string, object> Credentials);
     private sealed record StartWhatsAppPayload(string? SessionId);
     private sealed record ResolveChatPayload(string? Phone);
+    private sealed record PairingCodePayload(string? Phone);
 
     private sealed record SourceAccountDto(
         long Id,

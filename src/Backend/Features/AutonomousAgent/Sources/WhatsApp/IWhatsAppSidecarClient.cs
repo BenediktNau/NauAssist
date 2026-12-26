@@ -8,6 +8,8 @@ public interface IWhatsAppSidecarClient
 {
     Task<WhatsAppSession> CreateSessionAsync(string? sessionId, CancellationToken ct);
     Task<WhatsAppSessionStatus?> GetSessionAsync(string sessionId, CancellationToken ct);
+    /// <summary>Kopplungscode zum Eintippen in WhatsApp — statt des QR-Codes.</summary>
+    Task<WhatsAppPairingCode> RequestPairingCodeAsync(string sessionId, string phone, CancellationToken ct);
     Task<IReadOnlyList<WhatsAppChat>> ListChatsAsync(string sessionId, CancellationToken ct);
     Task<WhatsAppMessagePage> GetMessagesAsync(string sessionId, long since, int limit, CancellationToken ct);
     /// <summary>Durchsucht gespeicherte Nachrichten. <c>null</c> = Session im Sidecar unbekannt.</summary>

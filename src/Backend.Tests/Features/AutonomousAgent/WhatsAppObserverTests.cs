@@ -174,6 +174,8 @@ public sealed class WhatsAppObserverTests
             Task.FromResult(new WhatsAppSession("sess1", "connected"));
         public Task<WhatsAppSessionStatus?> GetSessionAsync(string sessionId, CancellationToken ct) =>
             Task.FromResult<WhatsAppSessionStatus?>(null);
+        public Task<WhatsAppPairingCode> RequestPairingCodeAsync(string sessionId, string phone, CancellationToken ct) =>
+            Task.FromResult(new WhatsAppPairingCode("ABCD1234", phone));
         public Task<IReadOnlyList<WhatsAppChat>> ListChatsAsync(string sessionId, CancellationToken ct) =>
             Task.FromResult<IReadOnlyList<WhatsAppChat>>(Array.Empty<WhatsAppChat>());
         public Task<WhatsAppSearchResult?> SearchAsync(string sessionId, WhatsAppSearchRequest request, CancellationToken ct) =>

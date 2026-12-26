@@ -24,12 +24,35 @@ interface Session {
   lidMapping?: Socket["signalRepository"]["lidMapping"];
   state: SessionState;
   qr?: string; // Data-URL (PNG)
+  /** Code zum Eintippen in WhatsApp (statt QR) und die Nummer, für die er gilt. */
+  pairing?: { code: string; phone: string };
+  /** Gekoppelt, WhatsApp verlangt aber erst einen Neuaufbau der Verbindung. */
+  linking?: boolean;
   phone?: string;
   chats: Map<string, string>; // chatId (JID) -> Anzeigename
   starting: boolean;
 }
 
 const RECONNECT_DELAY_MS = 2000;
+/** So lange auf eine kopplungsbereite Verbindung warten, bevor ein Code angefordert wird. */
+const PAIRING_READY_MS = 20_000;
+
+export type PairingResult =
+  | { code: string; phone: string }
+  | { error: "invalid_phone" | "not_found" | "already_connected" | "not_ready" | "refused" };
+
+/**
+ * Nummer im internationalen Format ohne „+“, wie WhatsApp sie erwartet. Eine führende 0 gilt als
+ * deutsche Nummer. `null`, wenn es keine Telefonnummer sein kann.
+ */
+export function normalizePhone(input: string): string | null {
+  const international = /^\s*(\+|00)/.test(input);
+  let digits = input.replace(/\(0\)/, "").replace(/\D/g, "");
+  if (international) digits = digits.replace(/^00/, "");
+  else if (digits.startsWith("0")) digits = `49${digits.slice(1)}`;
+  digits = digits.replace(/^490+/, "49");
+  return /^[1-9]\d{7,14}$/.test(digits) ? digits : null;
+}
 
 /**
  * Session-IDs landen als Verzeichnisname unter <dataDir>/sessions — nur ein harmloses
@@ -54,6 +77,8 @@ export class BaileysManager {
     private dataDir: string,
     private buffer: MessageBuffer,
     private logger: Logger,
+    private createSocket: typeof makeWASocket = makeWASocket,
+    private pairingReadyMs = PAIRING_READY_MS,
   ) {}
 
   private sessionsDir(): string {
@@ -110,7 +135,7 @@ export class BaileysManager {
     const { state, saveCreds } = await useMultiFileAuthState(this.authDir(id));
     const { version } = await fetchLatestBaileysVersion();
 
-    const sock = makeWASocket({
+    const sock = this.createSocket({
       version,
       auth: state,
       printQRInTerminal: false,
@@ -126,9 +151,15 @@ export class BaileysManager {
     sock.ev.on("creds.update", saveCreds);
 
     sock.ev.on("connection.update", async (update) => {
-      const { connection, lastDisconnect, qr } = update;
+      const { connection, lastDisconnect, qr, isNewLogin } = update;
       const s = this.sessions.get(id);
       if (!s) return;
+
+      if (isNewLogin) {
+        s.linking = true;
+        s.qr = undefined;
+        s.pairing = undefined;
+      }
 
       if (qr) {
         s.state = "pairing";
@@ -141,15 +172,21 @@ export class BaileysManager {
 
       if (connection === "open") {
         s.state = "connected";
+        s.linking = false;
         s.qr = undefined;
+        s.pairing = undefined;
         s.phone = sock.user?.id;
         this.logger.info({ id, phone: s.phone }, "session connected");
         void this.refreshGroups(id);
       } else if (connection === "close") {
+        // QR und Code gelten nur für die Verbindung, in der sie entstanden sind.
+        s.qr = undefined;
+        s.pairing = undefined;
         const code = (lastDisconnect?.error as { output?: { statusCode?: number } } | undefined)
           ?.output?.statusCode;
         if (code === DisconnectReason.loggedOut) {
           s.state = "loggedOut";
+          s.linking = false;
           s.sock = undefined;
           this.logger.warn({ id }, "logged out — QR re-pairing required");
         } else {
@@ -263,10 +300,60 @@ export class BaileysManager {
     return [...groups.values()].map((g) => [...g]);
   }
 
-  getStatus(id: string): { state: SessionState; qr?: string; phone?: string } | null {
+  getStatus(id: string): {
+    state: SessionState;
+    qr?: string;
+    phone?: string;
+    pairingCode?: string;
+    pairingPhone?: string;
+    linking: boolean;
+  } | null {
     const s = this.sessions.get(id);
     if (!s) return null;
-    return { state: s.state, qr: s.qr, phone: s.phone };
+    return {
+      state: s.state,
+      qr: s.qr,
+      phone: s.phone,
+      pairingCode: s.pairing?.code,
+      pairingPhone: s.pairing?.phone,
+      linking: s.linking ?? false,
+    };
+  }
+
+  /**
+   * Fordert einen Kopplungscode für die Nummer an — die Alternative zum QR-Code, wenn WhatsApp auf
+   * demselben Gerät läuft wie NauAssist.
+   */
+  async requestPairingCode(id: string, input: string): Promise<PairingResult> {
+    const phone = normalizePhone(input);
+    if (!phone) return { error: "invalid_phone" };
+
+    // Der erste QR-Code zeigt an, dass WhatsApp auf die Kopplung wartet.
+    const deadline = Date.now() + this.pairingReadyMs;
+    let sock: Socket | undefined;
+    for (;;) {
+      const s = this.sessions.get(id);
+      if (!s) return { error: "not_found" };
+      if (s.state === "connected" || s.linking) return { error: "already_connected" };
+      if (s.qr && s.sock) {
+        sock = s.sock;
+        break;
+      }
+      if (Date.now() >= deadline) return { error: "not_ready" };
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+
+    try {
+      const code = await sock.requestPairingCode(phone);
+      const s = this.sessions.get(id);
+      // Inzwischen getrennt: Der Code gehört zur alten Verbindung und ist wertlos.
+      if (!s || s.sock !== sock || !s.qr) return { error: "not_ready" };
+      s.pairing = { code, phone };
+      return s.pairing;
+    } catch (e) {
+      this.logger.warn({ id, err: e }, "pairing code refused");
+      return { error: "refused" };
+    }
   }
 
   /** Lädt alle teilnehmenden Gruppen aktiv (ohne auf Live-Events zu warten). */

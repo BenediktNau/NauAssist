@@ -46,6 +46,8 @@ public sealed class WhatsAppSenderTests
             Task.FromResult(new WhatsAppSession("sess9", "connected"));
         public Task<WhatsAppSessionStatus?> GetSessionAsync(string sessionId, CancellationToken ct) =>
             Task.FromResult<WhatsAppSessionStatus?>(null);
+        public Task<WhatsAppPairingCode> RequestPairingCodeAsync(string sessionId, string phone, CancellationToken ct) =>
+            Task.FromResult(new WhatsAppPairingCode("ABCD1234", phone));
         public Task<IReadOnlyList<WhatsAppChat>> ListChatsAsync(string sessionId, CancellationToken ct) =>
             Task.FromResult<IReadOnlyList<WhatsAppChat>>(Array.Empty<WhatsAppChat>());
         public Task<WhatsAppMessagePage> GetMessagesAsync(string sessionId, long since, int limit, CancellationToken ct) =>

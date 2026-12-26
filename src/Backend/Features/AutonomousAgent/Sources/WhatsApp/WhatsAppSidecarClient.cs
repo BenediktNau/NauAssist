@@ -37,6 +37,21 @@ public sealed class WhatsAppSidecarClient : IWhatsAppSidecarClient
         return await res.Content.ReadFromJsonAsync<WhatsAppSessionStatus>(JsonOpts, ct);
     }
 
+    public async Task<WhatsAppPairingCode> RequestPairingCodeAsync(string sessionId, string phone, CancellationToken ct)
+    {
+        using var client = _http.CreateClient("WhatsApp");
+        using var res = await client.PostAsJsonAsync(
+            $"sessions/{Uri.EscapeDataString(sessionId)}/pairing-code", new { phone }, ct);
+        // Diese Antworten nennen den Grund; alles andere ist ein Fehler des Dienstes.
+        if (res.StatusCode is not (HttpStatusCode.BadRequest or HttpStatusCode.NotFound or HttpStatusCode.Conflict
+            or HttpStatusCode.UnprocessableEntity or HttpStatusCode.ServiceUnavailable))
+        {
+            res.EnsureSuccessStatusCode();
+        }
+        return await res.Content.ReadFromJsonAsync<WhatsAppPairingCode>(JsonOpts, ct)
+               ?? throw new InvalidOperationException("Sidecar lieferte keinen Kopplungscode.");
+    }
+
     public async Task<IReadOnlyList<WhatsAppChat>> ListChatsAsync(string sessionId, CancellationToken ct)
     {
         using var client = _http.CreateClient("WhatsApp");
