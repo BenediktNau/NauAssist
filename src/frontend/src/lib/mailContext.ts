@@ -1,5 +1,5 @@
 import { createContext, useContext } from "react";
-import { saveDraft, type DraftContent, type FolderKind, type MailRef, type RuleFields } from "@/api/mail";
+import { saveDraft, type DraftContent, type FolderKind, type FoundRecipient, type MailRef, type NauDraft, type RuleFields } from "@/api/mail";
 import type { ComposerContent } from "@/lib/mailText";
 
 export interface FolderSelection {
@@ -56,12 +56,14 @@ export interface ComposerInit {
   storedFiles: string[];
   /** Antwort direkt unter der offenen Mail (Desktop). */
   inline: boolean;
+  /** Von Nau aus dem Chat heraus begonnen: noch nicht gespeichert, ggf. mit gefundenem Empfänger. */
+  byNau?: { recipient: FoundRecipient | null };
 }
 
 /** Zugriff von außen (Schnellchat) auf den offenen Editor. */
 export interface ComposerHandle {
   read: () => { to: string; subject: string; body: string };
-  apply: (text: string, subject: string | null) => void;
+  apply: (draft: NauDraft) => void;
 }
 
 export interface RuleEdit {
@@ -84,7 +86,7 @@ export interface MailState {
   openMail: MailRef | null;
   setOpenMail: (m: MailRef | null) => void;
   composer: ComposerInit | null;
-  openComposer: (init: Pick<ComposerInit, "content" | "inline"> & Partial<Pick<ComposerInit, "files" | "storedFiles">> & { id?: number | null }) => void;
+  openComposer: (init: Pick<ComposerInit, "content" | "inline"> & Partial<Pick<ComposerInit, "files" | "storedFiles" | "byNau">> & { id?: number | null }) => void;
   /** Merkt sich den Stand, wenn der Editor (Seitenwechsel, andere Mail) aus dem Bild verschwindet. */
   stashComposer: (key: number, change: Partial<Pick<ComposerInit, "content" | "files" | "storedFiles" | "inline">>) => void;
   closeComposer: () => void;

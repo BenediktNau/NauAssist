@@ -4,7 +4,8 @@ import {
   Bold, Clock, Italic, Link as LinkIcon, List, ListOrdered, Maximize2, Paperclip, Send, Trash2, Underline, Undo2, X,
 } from "lucide-react";
 import {
-  deleteDraft, sendMail, unscheduleDraft, writeMail, type DraftContent, type MailAccount, type MailRef, type MessagesPage,
+  deleteDraft, sendMail, unscheduleDraft, writeMail, type DraftContent, type FoundRecipient, type MailAccount, type MailRef,
+  type MessagesPage, type NauDraft,
 } from "@/api/mail";
 import { Btn, Chip, ChipRow, Dialog, IconButton, inputClass, Menu, NauBadge } from "@/components/nau/ui";
 import { mailKeys, useReplySuggestions } from "@/hooks/useMail";
@@ -56,6 +57,7 @@ export function Composer({ init, accounts, mobile }: ComposerProps) {
   const [variant, setVariant] = useState(0);
   const [prompt, setPrompt] = useState("");
   const [writing, setWriting] = useState(false);
+  const [found, setFound] = useState<FoundRecipient | null>(init.byNau?.recipient ?? null);
   /** Stand vor der letzten Änderung durch Nau. */
   const [before, setBefore] = useState<string | null>(null);
   const [menuAt, setMenuAt] = useState<DOMRect | null>(null);
@@ -126,13 +128,15 @@ export function Composer({ init, accounts, mobile }: ComposerProps) {
 
   // Startinhalt einmal setzen; danach gehört das Feld dem Nutzer.
   const start = useRef(init.content.body);
+  const unsaved = useRef(init.byNau !== undefined);
   const started = useRef(false);
   useLayoutEffect(() => {
     // Kommt die Seite aus dem Verborgenen zurück, steht der Text noch da.
     if (started.current) return;
     started.current = true;
     if (editor.current) editor.current.innerHTML = start.current;
-    lastSaved.current = JSON.stringify(contentRef.current());
+    // Was Nau im Chat geschrieben hat, ist noch nirgends gespeichert.
+    if (!unsaved.current) lastSaved.current = JSON.stringify(contentRef.current());
   }, []);
   useEffect(() => {
     contentRef.current = content;
@@ -203,15 +207,17 @@ export function Composer({ init, accounts, mobile }: ComposerProps) {
     if (editor.current) focusEnd(editor.current);
   };
 
-  const applyText = useCallback((text: string, subject: string | null) => {
+  const applyDraft = useCallback(({ text, subject, recipient }: NauDraft) => {
     setBefore(editor.current?.innerHTML ?? "");
     setBody(textToHtml(text));
-    if (subject) setFields((f) => ({ ...f, subject }));
+    // Einen eingetragenen Empfänger ersetzt Nau nie, es schlägt den gefundenen nur vor.
+    setFields((f) => ({ ...f, subject: subject || f.subject, to: f.to.trim() ? f.to : (recipient?.address ?? "") }));
+    if (recipient) setFound(recipient);
   }, []);
 
   useEffect(
-    () => registerComposer({ read: () => ({ to: fields.to, subject: fields.subject, body: bodyText() || ghost }), apply: applyText }),
-    [registerComposer, fields.to, fields.subject, ghost, applyText],
+    () => registerComposer({ read: () => ({ to: fields.to, subject: fields.subject, body: bodyText() || ghost }), apply: applyDraft }),
+    [registerComposer, fields.to, fields.subject, ghost, applyDraft],
   );
 
   const askNau = async (instruction: string) => {
@@ -228,7 +234,7 @@ export function Composer({ init, accounts, mobile }: ComposerProps) {
         refUid: ref?.uid,
       });
       if (closed.current) return;
-      applyText(result.text, fields.subject.trim() ? null : result.subject);
+      applyDraft({ ...result, subject: fields.subject.trim() ? null : result.subject });
       setPrompt("");
     } catch (e) {
       toast(errorText(e));
@@ -396,6 +402,15 @@ export function Composer({ init, accounts, mobile }: ComposerProps) {
           )}
           {!framed && <IconButton icon={X} size={17} label="Als Entwurf schließen" onClick={close} />}
         </Field>
+        {found && (
+          <RecipientHint
+            found={found}
+            to={fields.to}
+            accounts={accounts}
+            accountId={fields.accountId}
+            onChange={(to) => patch({ to })}
+          />
+        )}
         {copies && (
           <>
             <Field label="Cc">
@@ -620,6 +635,70 @@ function Field({ label, children }: { label: string; children: React.ReactNode }
   return (
     <div className="relative flex min-h-[42px] shrink-0 items-center gap-2.5 border-b border-nau-line px-4 text-sm">
       <span className="w-12 shrink-0 text-nau-fg-dim">{label}</span>
+      {children}
+    </div>
+  );
+}
+
+const splitAddresses = (value: string) => value.split(/[,;]/).map((s) => s.trim()).filter(Boolean);
+const addressOf = (entry: string) => (/<([^>]+)>/.exec(entry)?.[1] ?? entry).trim().toLowerCase();
+
+/** Sagt, woher die Adresse im An-Feld kommt, und lässt bei mehreren Treffern wählen. */
+function RecipientHint({ found, to, accounts, accountId, onChange }: {
+  found: FoundRecipient;
+  to: string;
+  accounts: MailAccount[];
+  accountId: number;
+  onChange: (to: string) => void;
+}) {
+  const entries = splitAddresses(to);
+  const inTo = new Set(entries.map(addressOf));
+  const matches = found.matches;
+  const chosen = matches.find((m) => inTo.has(m.address.toLowerCase()));
+  const others = matches.filter((m) => m !== chosen);
+
+  const pick = (address: string) => {
+    // Eine andere Adresse derselben Suche tauschen, alles selbst Eingetragene stehen lassen.
+    const known = new Set(matches.map((m) => m.address.toLowerCase()));
+    onChange([...entries.filter((e) => !known.has(addressOf(e))), address].join(", "));
+  };
+
+  if (matches.length === 0) {
+    if (found.address !== null || entries.length > 0) return null;
+    return (
+      <HintRow>
+        {found.incomplete
+          ? `Keine Adresse für „${found.name}“ gefunden. Nicht alle Mails ließen sich durchsuchen.`
+          : `In deinen Mails steht keine Adresse für „${found.name}“.`}
+      </HintRow>
+    );
+  }
+  const elsewhere = chosen && chosen.accountId !== accountId ? accounts.find((a) => a.id === chosen.accountId)?.name : undefined;
+  return (
+    <HintRow>
+      <span className="block">
+        {chosen
+          ? `${chosen.name || found.name}: Adresse aus deinen Mails${elsewhere ? ` im Postfach „${elsewhere}“` : ""}${others.length > 0 ? ". Auch bekannt:" : ""}`
+          : matches.length === 1
+            ? `Meinst du diese Adresse für „${found.name}“?`
+            : `Welche Adresse für „${found.name}“?`}
+      </span>
+      {others.length > 0 && (
+        <span className="mt-1.5 flex flex-wrap gap-1.5">
+          {others.map((m) => (
+            <Chip key={m.address} title={m.address} className="max-w-full" onClick={() => pick(m.address)}>
+              <span className="truncate">{m.name ? `${m.name} · ${m.address}` : m.address}</span>
+            </Chip>
+          ))}
+        </span>
+      )}
+    </HintRow>
+  );
+}
+
+function HintRow({ children }: { children: React.ReactNode }) {
+  return (
+    <div role="status" className="shrink-0 border-b border-nau-line bg-nau-accent/[0.05] px-4 py-2 text-[13px] text-nau-fg-dim">
       {children}
     </div>
   );

@@ -21,7 +21,8 @@ Ein .NET-Container liefert API und Frontend, die Daten liegen in einer SQLite-Da
   oder CalDAV (z. B. Mailcow/SOGo). Eigene Planungsregeln wie „keine Termine vor 9 Uhr“.
 - **Mail:** Voller Mail-Client für beliebig viele IMAP-Postfächer, getrennt oder gemeinsam: Ordner,
   Suche, Schreiben, Weiterleiten, geplantes Senden, Rückgängig. Beim Antworten liegt sofort ein
-  Vorschlag im Entwurf, und der Schnellchat kennt die offene Mail. Gesendet wird nur auf Klick.
+  Vorschlag im Entwurf, und der Schnellchat kennt die offene Mail. Bei „Schreibe eine Mail an …“ sucht Nau
+  die Adresse in den bisherigen Mails. Gesendet wird nur auf Klick.
 - **Terminvorschläge:** Liest E-Mail (IMAP) und WhatsApp auf Terminanfragen, schlägt freie Zeiten vor
   und schreibt einen Antwortentwurf. Bestätigte Termine trägst du mit einem Klick ein.
   Vorschläge stehen gestrichelt im Kalender und melden sich als Hinweis in der App.

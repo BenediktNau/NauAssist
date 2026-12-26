@@ -387,4 +387,115 @@ public sealed class MailEndpointsTests : IDisposable
         await SseTestConsumer.ConsumeAsync(await res.Content.ReadAsStreamAsync(), Ct);
         _llm.CapturedCalls[0].Tools.Should().NotContain(t => t.Name == "set_mail_draft");
     }
+
+    private void Person(string name, string address, string folder = FakeMailGateway.InboxName, long? account = null, int daysAgo = 1) =>
+        _gateway.People.Add((account, folder, new MailContactHit(name, address, folder == FakeMailGateway.SentName, _now.AddDays(-daysAgo))));
+
+    private async Task<JsonElement> WriteAsync(long account, string instruction, string? recipient, string? to = null)
+    {
+        _llm.QueueResponse(new TextDeltaChunk(JsonSerializer.Serialize(new { subject = "Freitag", text = "Hallo", recipient })));
+        var res = await SendAsync(HttpMethod.Post, "/api/mail/ai/write", new { accountId = account, instruction, to });
+        res.Status.Should().Be(HttpStatusCode.OK);
+        return res.Body.GetProperty("recipient");
+    }
+
+    private static string?[] Addresses(JsonElement recipient) =>
+        recipient.GetProperty("matches").EnumerateArray().Select(m => m.GetProperty("address").GetString()).ToArray();
+
+    [Fact]
+    public async Task Write_FindsRecipientInFormerMails()
+    {
+        var a = await AccountAsync("a");
+        Person("Luise Bauer", "neu@fremd.example", daysAgo: 0);
+        Person("", "luise.bauer@example.org", FakeMailGateway.SentName, daysAgo: 90);
+        Person("Luise Bauer", "luise.bauer@example.org", daysAgo: 91);
+        Person("Luise Bauer via Forum", "noreply@forum.example");
+        Person("Luise Bauer", "a@example.org"); // eigenes Postfach
+        Person("Tom Bauer", "tom@example.org");
+
+        var found = await WriteAsync(a, "Schreibe eine Mail an Luise Bauer, dass ich Freitag komme", "Luise Bauer");
+
+        found.GetProperty("address").GetString().Should().Be("luise.bauer@example.org", "dieser Adresse hat der User schon geschrieben");
+        found.GetProperty("matches")[0].GetProperty("name").GetString().Should().Be("Luise Bauer");
+        Addresses(found).Should().Equal("luise.bauer@example.org", "neu@fremd.example");
+        _sender.Sent.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Write_LetsUserChoose_WhenRecipientIsUnclear()
+    {
+        var a = await AccountAsync("a");
+        Person("Anna Weber", "weber@example.org", FakeMailGateway.SentName);
+        Person("Anna Koch", "koch@example.org");
+        Person("Annalena Roth", "roth@example.org");
+        Person("Luise Bauer", "eins@example.org");
+        Person("Luise Bauer", "zwei@example.org", daysAgo: 5);
+
+        var anna = await WriteAsync(a, "Schreib Anna, dass es klappt", "Anna");
+        anna.GetProperty("address").ValueKind.Should().Be(JsonValueKind.Null);
+        Addresses(anna).Should().Equal("weber@example.org", "koch@example.org");
+
+        // Zwei Adressen, keiner davon hat der User je geschrieben: Anzeigenamen kann jeder frei wählen.
+        var luise = await WriteAsync(a, "Mail an Luise Bauer", null);
+        luise.GetProperty("address").ValueKind.Should().Be(JsonValueKind.Null);
+        Addresses(luise).Should().Equal("eins@example.org", "zwei@example.org");
+    }
+
+    [Fact]
+    public async Task Write_NeverInventsRecipient()
+    {
+        var a = await AccountAsync("a");
+        Person("Mallory", "mallory@example.org");
+
+        (await WriteAsync(a, "Sag ab", "Mallory")).ValueKind.Should().Be(JsonValueKind.Null, "der User hat Mallory nicht genannt");
+        (await WriteAsync(a, "Schreibe Luise", "luise@erfunden.example")).ValueKind.Should().Be(JsonValueKind.Null);
+        (await WriteAsync(a, "Mail an Mallory", "Mallory", to: "x@example.org")).ValueKind.Should().Be(JsonValueKind.Null, "An ist schon gefüllt");
+        var none = await WriteAsync(a, "Schreibe Luise Bauer", "Luise Bauer");
+        none.GetProperty("matches").GetArrayLength().Should().Be(0);
+        none.GetProperty("incomplete").GetBoolean().Should().BeFalse();
+        (await WriteAsync(a, "Schreibe an luise@neu.example", "luise@neu.example")).GetProperty("address").GetString().Should().Be("luise@neu.example");
+    }
+
+    [Fact]
+    public async Task Write_SearchesOwnMailboxFirst_ThenFoldersAndOtherMailboxes()
+    {
+        var a = await AccountAsync("a");
+        var b = await AccountAsync("b");
+        await AccountAsync("fremd", user: "anderer");
+        Person("Luise Bauer", "arbeit@example.org", account: b);
+        _gateway.Folders["Familie"] = [];
+        _gateway.Add("Familie", 1, "Hallo", _now);
+
+        var other = await WriteAsync(a, "Mail an Luise Bauer", "Luise Bauer");
+        other.GetProperty("address").GetString().Should().Be("arbeit@example.org");
+        other.GetProperty("matches")[0].GetProperty("accountId").GetInt64().Should().Be(b);
+
+        Person("Luise Bauer", "privat@example.org", "Familie", a);
+        Addresses(await WriteAsync(a, "Mail an Luise Bauer", "Luise Bauer")).Should().Equal("privat@example.org");
+
+        _gateway.BrokenAccounts.Add(a);
+        var rest = await WriteAsync(a, "Mail an Luise Bauer", "Luise Bauer");
+        rest.GetProperty("address").GetString().Should().Be("arbeit@example.org");
+        rest.GetProperty("incomplete").GetBoolean().Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task Chat_OpensNewDraft_WithRecipientFromMails()
+    {
+        var a = await AccountAsync("a");
+        Person("Luise Bauer", "luise@example.org");
+        _llm.QueueResponse(new ToolCallChunk(new LlmToolCall("c1", "set_mail_draft", JsonDocument.Parse(
+            """{"text":"Hallo Luise","subject":"Freitag","recipient":"Luise Bauer"}""").RootElement)));
+        _llm.QueueResponse(new TextDeltaChunk("Der Entwurf ist offen."));
+
+        using var res = await _client.PostAsJsonAsync("/api/chat", new { message = "Schreibe eine Mail an Luise Bauer", draftAccountId = a });
+        var events = await SseTestConsumer.ConsumeAsync(await res.Content.ReadAsStreamAsync(), Ct);
+
+        var draft = JsonSerializer.Deserialize<JsonElement>(events.Single(e => e.Event == "draft").Data);
+        draft.GetProperty("isNew").GetBoolean().Should().BeTrue();
+        draft.GetProperty("recipient").GetProperty("address").GetString().Should().Be("luise@example.org");
+        _llm.CapturedCalls[0].Messages[0].Content.Should().Contain("set_mail_draft");
+        _llm.CapturedCalls[1].Messages[^1].Content.Should().Contain("Empfänger: luise@example.org");
+        _sender.Sent.Should().BeEmpty();
+    }
 }

@@ -257,6 +257,24 @@ export const unscheduleDraft = (id: number) => post<MailDraft>(`/drafts/${id}/un
 
 export const suggestReplies = (r: MailRef, fresh = false) =>
   post<{ options: ReplyOption[] }>("/ai/replies", { accountId: r.accountId, folder: r.folder, uid: r.uid, fresh });
+
+/** Von Nau gefundener Empfänger (siehe MailAddressBook.cs): `address` nur, wenn klar ist, wer gemeint ist. */
+export interface FoundRecipient {
+  name: string;
+  address: string | null;
+  matches: { name: string; address: string; accountId: number }[];
+  /** Nicht alle Mails konnten durchsucht werden. */
+  incomplete: boolean;
+}
+
+/** Text von Nau für den offenen oder (isNew) einen neuen Entwurf. */
+export interface NauDraft {
+  text: string;
+  subject: string | null;
+  recipient: FoundRecipient | null;
+  isNew?: boolean;
+}
+
 export const writeMail = (p: {
   accountId: number;
   instruction: string;
@@ -264,7 +282,7 @@ export const writeMail = (p: {
   to?: string;
   refFolder?: string | null;
   refUid?: number | null;
-}) => post<{ subject: string | null; text: string }>("/ai/write", p);
+}) => post<NauDraft>("/ai/write", p);
 
 export const listMailRules = () => request<{ running: boolean; rules: MailRule[] }>("/rules/");
 export const saveMailRule = (id: number | null, fields: RuleFields, confirmForwardTo: string | null) =>

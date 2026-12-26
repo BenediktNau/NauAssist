@@ -23,8 +23,11 @@ export class RunActiveError extends Error {
 class NoRunSignal extends Error {}
 
 export type RunSource =
-  /** runId: vom Client vergeben, damit ein Wiederverbinden genau diesen Lauf trifft. */
-  | { kind: "send"; message: string; runId: string; view: ChatView | null }
+  /**
+   * runId: vom Client vergeben, damit ein Wiederverbinden genau diesen Lauf trifft.
+   * draftAccountId: Postfach, in dem Nau eine Mail entwerfen kann.
+   */
+  | { kind: "send"; message: string; runId: string; view: ChatView | null; draftAccountId: number | null }
   /**
    * activeOnly: nur einen noch laufenden Lauf (beim Öffnen der App), sonst auch einen gerade beendeten.
    * runId: nur genau diesen Lauf (nach einem Abbruch) — kam die Nachricht nie an, gibt es keinen.
@@ -79,7 +82,7 @@ export async function openRun({
     await fetchEventSource(url, {
       method: source.kind === "send" ? "POST" : "GET",
       headers: source.kind === "send" ? { "Content-Type": "application/json" } : undefined,
-      body: source.kind === "send" ? JSON.stringify({ message: source.message, runId: source.runId, view: source.view ?? undefined }) : undefined,
+      body: source.kind === "send" ? JSON.stringify({ message: source.message, runId: source.runId, view: source.view ?? undefined, draftAccountId: source.draftAccountId }) : undefined,
       signal,
       openWhenHidden: true, // kein Auto-Pause im Hintergrund-Tab
       async onopen(response) {

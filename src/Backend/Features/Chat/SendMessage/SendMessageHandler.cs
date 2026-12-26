@@ -71,7 +71,7 @@ public sealed class SendMessageHandler : IStreamCommandHandler<SendMessageReques
 
         try
         {
-            await foreach (var ev in _runner.HandleAsync(history, ct, view).WithCancellation(ct))
+            await foreach (var ev in _runner.HandleAsync(history, ct, view, request.DraftAccountId).WithCancellation(ct))
             {
                 switch (ev)
                 {
@@ -90,7 +90,7 @@ public sealed class SendMessageHandler : IStreamCommandHandler<SendMessageReques
                         yield return new SseProposals(p.Slots);
                         break;
                     case DraftEvent d:
-                        yield return new SseDraft(d.Text, d.Subject);
+                        yield return new SseDraft(d.Text, d.Subject, d.Recipient, d.IsNew);
                         break;
                     case DoneEvent:
                     {

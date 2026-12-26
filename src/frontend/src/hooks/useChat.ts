@@ -3,7 +3,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { clearSession, getHistory } from "@/api/client";
 import { RateLimitedError, RunActiveError, cancelRun, openRun, type RunSource } from "@/api/chatStream";
 import { LlmNotConfiguredError } from "@/api/setup";
-import type { ChatView } from "@/api/mail";
+import type { ChatView, NauDraft } from "@/api/mail";
 import type { ClearMarkerDto, MessageDto, SlotInfo } from "@/api/types";
 import { queryKeys, useInvalidateCalendar } from "@/hooks/queries";
 
@@ -49,7 +49,12 @@ export interface ClearMarkerBubble {
 
 export type ChatBubble = MessageBubble | ClearMarkerBubble;
 
-export type DraftHandler = (draft: { text: string; subject: string | null }) => void;
+/** Verbindung zum Mail-Editor. */
+export interface DraftTarget {
+  /** Postfach für einen Entwurf von Nau; null = kein Postfach eingerichtet. */
+  accountId: () => number | null;
+  apply: (draft: NauDraft) => void;
+}
 
 export function isMessageBubble(b: ChatBubble): b is MessageBubble {
   return b.kind === "message";
@@ -184,7 +189,7 @@ export function useChat(): ChatState & {
   /** view: was der Nutzer gerade vor sich hat (Schnellchat). */
   send: (text: string, view?: ChatView | null) => void;
   /** Empfänger für neuen Entwurfstext von Nau; null = kein Entwurf offen. */
-  setDraftHandler: (handler: DraftHandler | null) => void;
+  setDraftTarget: (target: DraftTarget | null) => void;
   stop: () => void;
   retry: () => void;
   closeRulesModal: () => void;
@@ -217,7 +222,7 @@ export function useChat(): ChatState & {
   const agentIdRef = useRef<number | null>(null);
   const retryTextRef = useRef<string | null>(null);
   const viewRef = useRef<ChatView | null>(null);
-  const draftHandlerRef = useRef<DraftHandler | null>(null);
+  const draftTargetRef = useRef<DraftTarget | null>(null);
   /**
    * Entwurfs-Ereignisse des Laufs: angewendet bzw. in dieser Verbindung gesehen. Beim Wiederverbinden
    * wiederholt der Server alles — ein Entwurf darf dann nicht erneut überschrieben werden.
@@ -404,7 +409,7 @@ export function useChat(): ChatState & {
               draftsSeenRef.current += 1;
               if (draftsSeenRef.current > draftsAppliedRef.current) {
                 draftsAppliedRef.current = draftsSeenRef.current;
-                draftHandlerRef.current?.(ev.data);
+                draftTargetRef.current?.apply(ev.data);
               }
               break;
             case "done":
@@ -628,7 +633,7 @@ export function useChat(): ChatState & {
       setSending(true);
       setActivity({ startedAt: Date.now(), phase: "thinking", tool: null, lastEventAt: Date.now() });
 
-      startRun({ kind: "send", message: text, runId, view });
+      startRun({ kind: "send", message: text, runId, view, draftAccountId: draftTargetRef.current?.accountId() ?? null });
     },
     [reloadHistory, setSending, startRun, clearReconnectTimer],
   );
@@ -660,8 +665,8 @@ export function useChat(): ChatState & {
     if (failure?.retryText) send(failure.retryText, viewRef.current);
   }, [failure, send]);
 
-  const setDraftHandler = useCallback((handler: DraftHandler | null) => {
-    draftHandlerRef.current = handler;
+  const setDraftTarget = useCallback((target: DraftTarget | null) => {
+    draftTargetRef.current = target;
   }, []);
 
   const activeProposals = useMemo<ActiveProposals | null>(() => {
@@ -692,7 +697,7 @@ export function useChat(): ChatState & {
     sending,
     historyPending: historyQuery.isPending,
     send,
-    setDraftHandler,
+    setDraftTarget,
     stop,
     retry,
     activeProposals,
