@@ -1,5 +1,6 @@
 import { createContext, useContext, useEffect, useRef } from "react";
 import type { ChatView } from "@/api/mail";
+import { usePageActive } from "@/lib/pageActive";
 
 /** Was der Schnellchat gerade „sieht“. */
 export interface NauView {
@@ -35,8 +36,13 @@ export function useNauView(view: NauView, getView: () => ChatView) {
   });
   const { label, placeholder } = view;
   const chips = view.chips.join("\n");
+  // Nur die Seite im Bild meldet sich — die hinausgleitende darf die neue nicht abmelden.
+  const active = usePageActive();
   useEffect(() => {
+    if (!active) return;
     register({ label, placeholder, chips: chips.split("\n") }, () => latest.current());
-  }, [register, label, placeholder, chips]);
-  useEffect(() => () => register(null, () => null), [register]);
+  }, [active, register, label, placeholder, chips]);
+  useEffect(() => {
+    if (active) return () => register(null, () => null);
+  }, [active, register]);
 }

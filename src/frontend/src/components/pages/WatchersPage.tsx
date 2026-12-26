@@ -1,7 +1,8 @@
 import { useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { queryKeys } from "@/hooks/queries";
-import { PageLoader } from "@/components/nau/PageLoader";
+import { CardsSkeleton } from "@/components/nau/Skeleton";
+import { useReveal } from "@/hooks/useReveal";
 import {
   cancelWatchJob,
   listWatchJobs,
@@ -85,6 +86,8 @@ export function WatchersPage() {
     refetchInterval: 60_000,
   });
 
+  const reveal = useReveal(jobsQuery.isPending);
+
   const jobs = useMemo(() => jobsQuery.data ?? [], [jobsQuery.data]);
   const visible = useMemo(
     () =>
@@ -117,9 +120,6 @@ export function WatchersPage() {
   return (
     <div className="nau-page-scroll h-full overflow-y-auto">
       <div className="mx-auto w-full max-w-[1100px] px-4 py-6 lg:px-8 lg:py-10">
-        {jobsQuery.isPending ? (
-          <PageLoader label="LADE WATCHER" />
-        ) : (
           <>
             <div className="mb-4">
               <h1 className="m-0 font-sans text-lg font-semibold leading-tight text-nau-fg">
@@ -163,14 +163,16 @@ export function WatchersPage() {
               </div>
             )}
 
-            {visible.length === 0 ? (
+            {jobsQuery.isPending ? (
+              <CardsSkeleton />
+            ) : visible.length === 0 ? (
               <div className="rounded-2xl border border-nau-line bg-nau-bg-alt px-6 py-10 text-center font-sans text-sm text-nau-fg-dim">
                 {filter === "running"
                   ? "Keine laufenden Watcher. Leg einen im Chat an."
                   : "Nichts gefunden."}
               </div>
             ) : (
-              <ul className="m-0 flex list-none flex-col gap-3 p-0">
+              <ul className={"m-0 flex list-none flex-col gap-3 p-0" + (reveal ? " nau-reveal" : "")}>
                 {visible.map((job) => (
                   <WatcherCard
                     key={job.id}
@@ -184,7 +186,6 @@ export function WatchersPage() {
               </ul>
             )}
           </>
-        )}
       </div>
     </div>
   );

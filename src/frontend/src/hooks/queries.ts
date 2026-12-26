@@ -1,6 +1,6 @@
 import { useCallback } from "react";
 import { endOfDay, format, parseISO, startOfDay } from "date-fns";
-import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, queryOptions, useQuery, useQueryClient } from "@tanstack/react-query";
 import { getCalendarRange, getCategories, NotConnectedError } from "@/api/calendar";
 import { getCalendarSettings } from "@/api/calendar-settings";
 import { getSetupStatus } from "@/api/setup";
@@ -43,31 +43,33 @@ function retryUnlessNotConnected(failureCount: number, error: Error): boolean {
   return !(error instanceof NotConnectedError) && failureCount < 1;
 }
 
-export function useCalendarSettingsQuery() {
-  return useQuery({
-    queryKey: queryKeys.calendarSettings,
-    queryFn: getCalendarSettings,
-  });
-}
+export const calendarSettingsOptions = queryOptions({
+  queryKey: queryKeys.calendarSettings,
+  queryFn: getCalendarSettings,
+});
 
-export function useCalendarRangeQuery(from: Date, to: Date, enabled: boolean) {
+export const useCalendarSettingsQuery = () => useQuery(calendarSettingsOptions);
+
+export function calendarRangeOptions(from: Date, to: Date) {
   const fromIso = from.toISOString();
   const toIso = to.toISOString();
-  return useQuery({
+  return queryOptions({
     queryKey: queryKeys.calendarRange(fromIso, toIso),
     // Bounds aus den Key-Strings ableiten — Key und Fetch bleiben garantiert synchron.
     queryFn: () => getCalendarRange(new Date(fromIso), new Date(toIso)),
-    enabled,
-    placeholderData: keepPreviousData,
     retry: retryUnlessNotConnected,
   });
 }
 
-export function useTodayEventsQuery() {
+export function useCalendarRangeQuery(from: Date, to: Date, enabled: boolean) {
+  return useQuery({ ...calendarRangeOptions(from, to), enabled, placeholderData: keepPreviousData });
+}
+
+export function todayEventsOptions() {
   // Tagesgrenze rollt erst beim nächsten Render über Mitternacht — bewusst in
   // Kauf genommen; Key und Fetch-Bereich bleiben dafür immer konsistent.
   const day = format(new Date(), "yyyy-MM-dd");
-  return useQuery({
+  return queryOptions({
     queryKey: queryKeys.calendarToday(day),
     queryFn: () => {
       const anchor = parseISO(day);
@@ -76,6 +78,8 @@ export function useTodayEventsQuery() {
     retry: retryUnlessNotConnected,
   });
 }
+
+export const useTodayEventsQuery = () => useQuery(todayEventsOptions());
 
 /** Invalidiert Kalender-Raster + Heute-Sidebar — Ersatz für den alten reloadKey. */
 export function useInvalidateCalendar() {
@@ -87,11 +91,11 @@ export function useInvalidateCalendar() {
 }
 
 /** Kategorienliste des Nutzers (Farben im Kalender). */
-export function useCategoriesQuery() {
-  return useQuery({
-    queryKey: queryKeys.calendarCategories,
-    queryFn: getCategories,
-    staleTime: 5 * 60_000,
-    retry: retryUnlessNotConnected,
-  });
-}
+export const categoriesOptions = queryOptions({
+  queryKey: queryKeys.calendarCategories,
+  queryFn: getCategories,
+  staleTime: 5 * 60_000,
+  retry: retryUnlessNotConnected,
+});
+
+export const useCategoriesQuery = () => useQuery(categoriesOptions);

@@ -456,7 +456,7 @@ export function SettingsPage({ onNavigate }: SettingsPageProps) {
 
       {initialPending ? (
         <main className="flex min-h-screen flex-col">
-          <PageLoader label="LADE EINSTELLUNGEN" />
+          <PageLoader label="Lade Einstellungen" />
         </main>
       ) : (
         <>

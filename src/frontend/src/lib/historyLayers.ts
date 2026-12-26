@@ -1,4 +1,5 @@
 import { useEffect, useRef } from "react";
+import { usePageActive } from "@/lib/pageActive";
 
 /**
  * Zurück-Geste für Ebenen über einer Seite (offene Mail, Editor, Schnellchat): Zurück schließt erst
@@ -33,8 +34,9 @@ window.addEventListener("popstate", () => {
   if (stack.length < have) schedule();
 });
 
-/** Solange `active`, schließt die Zurück-Geste des Geräts über `onClose`. */
-export function useBackLayer(active: boolean, onClose: () => void) {
+/** Solange `open` und die Seite im Bild ist, schließt die Zurück-Geste des Geräts über `onClose`. */
+export function useBackLayer(open: boolean, onClose: () => void) {
+  const active = usePageActive() && open;
   const handler = useRef(onClose);
   useEffect(() => {
     handler.current = onClose;

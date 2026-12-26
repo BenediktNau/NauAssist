@@ -4,7 +4,9 @@ import {
   Archive, Check, ChevronDown, Clock, FilePen, FolderInput, Inbox, Mail, MailOpen, Paperclip, Reply, Search, Sparkles, Star, Trash2, TriangleAlert, X,
 } from "lucide-react";
 import type { MailAccount, MailDraft, MailItem } from "@/api/mail";
+import { MailListSkeleton } from "@/components/nau/Skeleton";
 import { Btn, Chip, ChipRow, IconButton } from "@/components/nau/ui";
+import { useReveal } from "@/hooks/useReveal";
 import type { FolderSelection } from "@/lib/mailContext";
 import { initials, mailKey, senderName, shortDate } from "@/lib/mailText";
 import { cn } from "@/lib/utils";
@@ -52,6 +54,7 @@ export function MailList({ searchRef, ...p }: MailListProps) {
   const selected = p.items.filter((m) => p.selected.has(mailKey(m)));
   const waiting = p.folder.kind === "waiting";
   const empty = p.items.length === 0 && p.drafts.length === 0;
+  const reveal = useReveal(p.loading);
 
   // Weitere Mails laden, sobald das Listenende in Sicht kommt.
   const endRef = useRef<HTMLDivElement | null>(null);
@@ -123,7 +126,13 @@ export function MailList({ searchRef, ...p }: MailListProps) {
         </div>
       )}
 
-      <div data-no-swipe className="min-h-0 flex-1 overflow-y-auto overscroll-contain pb-[calc(var(--nau-tabbar-space)+5rem)] lg:pb-0">
+      <div
+        data-no-swipe
+        className={cn(
+          "min-h-0 flex-1 overflow-y-auto overscroll-contain pb-[calc(var(--nau-tabbar-space)+5rem)] lg:pb-0",
+          reveal && "nau-reveal",
+        )}
+      >
         {p.errors.map((e) => (
           <div key={e} className="flex items-start gap-2.5 border-b border-nau-line px-4 py-3 text-[13px] text-nau-danger">
             <TriangleAlert size={16} className="mt-0.5 shrink-0" />
@@ -151,7 +160,7 @@ export function MailList({ searchRef, ...p }: MailListProps) {
             onTrash={() => p.onTrash([m])}
           />
         ))}
-        {p.loading && empty && <ListSkeleton />}
+        {p.loading && empty && <MailListSkeleton />}
         {!p.loading && empty && p.errors.length === 0 && (
           <div className="px-6 py-14 text-center text-sm text-nau-fg-dim">
             {waiting ? <Sparkles size={30} className="mx-auto mb-3" /> : <Inbox size={30} className="mx-auto mb-3" />}
@@ -172,22 +181,6 @@ export function MailList({ searchRef, ...p }: MailListProps) {
           </div>
         )}
       </div>
-    </div>
-  );
-}
-
-function ListSkeleton() {
-  return (
-    <div role="status" aria-label="Lade Mails" className="motion-safe:animate-nau-pulse">
-      {Array.from({ length: 7 }, (_, i) => (
-        <div key={i} className="grid grid-cols-[36px_1fr] gap-3 border-b border-white/[0.06] px-4 py-3.5">
-          <div className="h-9 w-9 rounded-[11px] bg-white/[0.06]" />
-          <div className="grid content-center gap-2">
-            <div className="h-3 w-2/5 rounded bg-white/[0.07]" />
-            <div className="h-3 w-4/5 rounded bg-white/[0.05]" />
-          </div>
-        </div>
-      ))}
     </div>
   );
 }

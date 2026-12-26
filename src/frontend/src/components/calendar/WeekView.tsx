@@ -1,4 +1,5 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useNow } from "@/hooks/useNow";
 import {
   addDays,
   differenceInCalendarDays,
@@ -157,9 +158,11 @@ export function WeekView({
   // Beim Wochenwechsel: heute nach vorn holen, sonst am Montag beginnen — bzw.
   // am Wochenende, wenn man rückwärts aus der Folgewoche hereinwischt.
   const weekStartMs = weekStart.getTime();
+  const placedWeek = useRef<number | null>(null);
   useLayoutEffect(() => {
     const el = scrollerRef.current;
-    if (!el || !paged) return;
+    if (!el || !paged || placedWeek.current === weekStartMs) return;
+    placedWeek.current = weekStartMs; // Beim Zurückkehren auf die Seite bleibt der Stand.
     const todayIdx = Array.from({ length: 7 }, (_, i) => addDays(new Date(weekStartMs), i)).findIndex(
       (d) => isToday(d),
     );
@@ -576,11 +579,7 @@ function useNowY(
   minuteToY: (m: number) => number,
   range: { startHour: number; endHour: number },
 ): number | null {
-  const [now, setNow] = useState(() => new Date());
-  useEffect(() => {
-    const id = window.setInterval(() => setNow(new Date()), 60_000);
-    return () => window.clearInterval(id);
-  }, []);
+  const now = useNow();
 
   if (!active) return null;
   const minutes = now.getHours() * 60 + now.getMinutes();

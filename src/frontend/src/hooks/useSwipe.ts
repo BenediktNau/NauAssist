@@ -1,4 +1,5 @@
 import { useEffect, useRef, type RefObject } from "react";
+import { dialogVisible } from "@/lib/pageActive";
 
 /** `next` = Finger wandert nach links (weiter), `prev` = nach rechts (zurück). */
 export type SwipeDir = "next" | "prev";
@@ -77,7 +78,7 @@ export function useSwipeNavigation(
       if (t.clientX < EDGE_GUARD || t.clientX > window.innerWidth - EDGE_GUARD) return;
       if (target.closest(IGNORED_TARGETS)) return;
       // Offene Dialoge (Editor, Modals) sollen nicht die Seite darunter blättern.
-      if (document.querySelector('[role="dialog"]')) return;
+      if (dialogVisible()) return;
       start = {
         x: t.clientX,
         y: t.clientY,

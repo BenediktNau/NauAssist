@@ -126,7 +126,11 @@ export function Composer({ init, accounts, mobile }: ComposerProps) {
 
   // Startinhalt einmal setzen; danach gehört das Feld dem Nutzer.
   const start = useRef(init.content.body);
+  const started = useRef(false);
   useLayoutEffect(() => {
+    // Kommt die Seite aus dem Verborgenen zurück, steht der Text noch da.
+    if (started.current) return;
+    started.current = true;
     if (editor.current) editor.current.innerHTML = start.current;
     lastSaved.current = JSON.stringify(contentRef.current());
   }, []);
@@ -135,7 +139,10 @@ export function Composer({ init, accounts, mobile }: ComposerProps) {
   });
   const focusBody = isReply || init.content.to !== "";
   const { inline } = init;
+  const focused = useRef(false);
   useEffect(() => {
+    if (focused.current) return;
+    focused.current = true;
     if (focusBody && editor.current) focusEnd(editor.current);
     else root.current?.querySelector<HTMLInputElement>("input[name=to]")?.focus();
     if (inline) root.current?.scrollIntoView({ block: "nearest", behavior: "smooth" });

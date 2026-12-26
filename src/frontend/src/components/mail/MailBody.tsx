@@ -76,6 +76,7 @@ function HtmlBody({ html, subject }: { html: string; subject: string }) {
     const d = frame.current?.contentDocument;
     if (!d?.body) return;
     const measure = () => {
+      if (d.documentElement.clientWidth === 0) return; // Seite gerade verborgen
       d.body.style.zoom = "1";
       // Newsletter mit fester Breite auf dem Handy verkleinern, statt seitlich zu scrollen.
       const scale = Math.max(0.5, Math.min(1, d.documentElement.clientWidth / Math.max(1, d.documentElement.scrollWidth)));

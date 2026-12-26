@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useMemo } from "react";
 import { addDays, format, isSameDay, startOfDay } from "date-fns";
 import { de } from "date-fns/locale";
 import { AgendaRow } from "./AgendaRow";
@@ -6,6 +6,8 @@ import type { PopoverState } from "./EventPopover";
 import type { ParsedProposal } from "./WeekView";
 import { formatTime, type ParsedEvent } from "./utils";
 import type { SlotInfo } from "@/api/types";
+import { useNow } from "@/hooks/useNow";
+import { cn } from "@/lib/utils";
 
 interface AgendaViewProps {
   /** Termine im geladenen Zeitraum (ab heute). */
@@ -19,6 +21,8 @@ interface AgendaViewProps {
   onPickProposal: (slot: SlotInfo) => void;
   onLoadMore: () => void;
   loadingMore: boolean;
+  /** Gerade geladen: Tage nacheinander einblenden. */
+  reveal: boolean;
 }
 
 interface DayGroup {
@@ -31,7 +35,7 @@ interface DayGroup {
  * „Demnächst“: kommende Termine nach Tagen gruppiert, ohne leere Tage und Stunden.
  * Mehrtägige Ganztags-Termine erscheinen an jedem ihrer Tage.
  */
-export function AgendaView({ events, until, onHoverEvent, onClickEvent, proposals, onPickProposal, onLoadMore, loadingMore }: AgendaViewProps) {
+export function AgendaView({ events, until, onHoverEvent, onClickEvent, proposals, onPickProposal, onLoadMore, loadingMore, reveal }: AgendaViewProps) {
   const now = useNow();
   const today = startOfDay(now);
 
@@ -75,7 +79,7 @@ export function AgendaView({ events, until, onHoverEvent, onClickEvent, proposal
   const hasToday = groups.length > 0 && isSameDay(groups[0].day, today);
 
   return (
-    <div className="flex flex-col gap-5">
+    <div className={cn("flex flex-col gap-5", reveal && "nau-reveal")}>
       {!hasToday && (
         <section>
           <DayHeading day={today} today={today} />
@@ -139,13 +143,4 @@ function DayHeading({ day, today }: { day: Date; today: Date }) {
       <span className="text-[13px] text-nau-fg-dim">{format(day, "d. MMMM", { locale: de })}</span>
     </h3>
   );
-}
-
-function useNow(): Date {
-  const [now, setNow] = useState(() => new Date());
-  useEffect(() => {
-    const id = window.setInterval(() => setNow(new Date()), 60_000);
-    return () => window.clearInterval(id);
-  }, []);
-  return now;
 }

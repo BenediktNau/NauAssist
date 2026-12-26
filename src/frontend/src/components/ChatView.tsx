@@ -14,7 +14,8 @@ import { NewEventModal } from "./NewEventModal";
 import { RulesModal } from "./RulesModal";
 import { WeekViewModal } from "./WeekViewModal";
 import { WorkingStatus } from "./nau/WorkingStatus";
-import { PageLoader } from "./nau/PageLoader";
+import { ChatSkeleton } from "./nau/Skeleton";
+import { useReveal } from "@/hooks/useReveal";
 import type { AppPage } from "@/App";
 
 const CAL_PCT_KEY = "nauassist.calendarWidthPct";
@@ -61,6 +62,7 @@ export function ChatView({ onNavigate }: ChatViewProps) {
     closeMoveEventsModal,
     bumpCalendarReload,
   } = useChatContext();
+  const reveal = useReveal(historyPending);
   const setupStatus = useSetupStatusQuery();
   const llmMissing = setupStatus.data?.llmConfigured === false;
   const scrollRef = useRef<HTMLDivElement | null>(null);
@@ -138,14 +140,6 @@ export function ChatView({ onNavigate }: ChatViewProps) {
     send(`Ich nehme den Slot ${formatSlot(slot)}.`);
   };
 
-  if (historyPending) {
-    return (
-      <main className="nau-page-scroll flex h-full min-h-0 flex-col">
-        <PageLoader />
-      </main>
-    );
-  }
-
   const lastIndex = bubbles.length - 1;
 
   return (
@@ -163,8 +157,9 @@ export function ChatView({ onNavigate }: ChatViewProps) {
               className="flex-1 overflow-y-auto overflow-x-hidden px-[18px] pt-[calc(var(--nau-header-h)+1.5rem)] lg:px-9 lg:pt-8"
               style={{ paddingBottom: composerSpace }}
             >
-              <div ref={contentRef}>
-                {bubbles.length === 0 && (
+              <div ref={contentRef} className={reveal ? "motion-safe:animate-nau-mech-fade" : undefined}>
+                {historyPending && <ChatSkeleton />}
+                {bubbles.length === 0 && !historyPending && (
                   <WelcomeBlock onPickPrompt={(text) => send(text)} />
                 )}
                 {bubbles.map((b, i) =>
@@ -204,7 +199,7 @@ export function ChatView({ onNavigate }: ChatViewProps) {
                   onSend={send}
                   running={sending && activity !== null}
                   // z. B. /clear läuft: Senden gesperrt, damit der Entwurf nicht verloren geht.
-                  blocked={sending && activity === null}
+                  blocked={historyPending || (sending && activity === null)}
                   onStop={stop}
                 />
               )}

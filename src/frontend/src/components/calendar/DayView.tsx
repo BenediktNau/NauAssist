@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState } from "react";
+import { useMemo } from "react";
+import { useNow } from "@/hooks/useNow";
 import {
   differenceInMinutes,
   isToday,
@@ -281,11 +282,7 @@ function useNowY(
   minuteToY: (m: number) => number,
   range: { startHour: number; endHour: number },
 ): number | null {
-  const [now, setNow] = useState(() => new Date());
-  useEffect(() => {
-    const id = window.setInterval(() => setNow(new Date()), 60_000);
-    return () => window.clearInterval(id);
-  }, []);
+  const now = useNow();
 
   if (!isToday(day)) return null;
   const minutes = now.getHours() * 60 + now.getMinutes();

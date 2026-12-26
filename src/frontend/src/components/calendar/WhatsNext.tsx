@@ -6,6 +6,7 @@ import { useTodayEventsQuery } from "@/hooks/queries";
 import { parseEvents, type ParsedEvent } from "./utils";
 import type { PopoverState } from "./EventPopover";
 import { AgendaRow } from "./AgendaRow";
+import { Bone } from "@/components/nau/Skeleton";
 
 interface WhatsNextProps {
   onHoverEvent: (state: PopoverState | null) => void;
@@ -40,8 +41,9 @@ export function WhatsNext({ onHoverEvent, onClickEvent }: WhatsNextProps) {
       </div>
 
       {query.isPending ? (
-        <div className="font-mono text-[10px] tracking-mono text-nau-fg-dim">
-          // LADE …
+        <div role="status" aria-label="Lade Termine" className="nau-skeleton flex flex-col gap-1.5">
+          <Bone className="h-12 rounded-xl" />
+          <Bone className="h-12 rounded-xl" />
         </div>
       ) : errorMessage ? (
         <div className="font-mono text-[10px] tracking-mono text-nau-danger">
