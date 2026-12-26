@@ -1,5 +1,5 @@
 import { useCallback, useMemo } from "react";
-import { useInfiniteQuery, useQuery, useQueryClient, type InfiniteData } from "@tanstack/react-query";
+import { infiniteQueryOptions, queryOptions, useInfiniteQuery, useQuery, useQueryClient, type InfiniteData } from "@tanstack/react-query";
 import {
   getMail,
   listDrafts,
@@ -40,24 +40,40 @@ export const mailKeys = {
   replies: (r: MailRef | null) => ["mail-replies", r ? mailKey(r) : ""] as const,
 };
 
+export const mailAccountsOptions = queryOptions({ queryKey: mailKeys.accounts, queryFn: listMailAccounts, staleTime: 5 * 60_000 });
+export const mailFoldersOptions = queryOptions({ queryKey: mailKeys.folders, queryFn: listMailFolders });
+export const mailDraftsOptions = queryOptions({ queryKey: mailKeys.drafts, queryFn: listDrafts });
+
+interface MessageList {
+  accountId: number | null;
+  folder: string;
+  q: string;
+  filter: string;
+}
+
+export const messagesOptions = (p: MessageList) =>
+  infiniteQueryOptions({
+    queryKey: [...mailKeys.messages, p.accountId, p.folder, p.q, p.filter],
+    queryFn: ({ pageParam }) => listMessages({ ...p, cursor: pageParam }),
+    initialPageParam: null as string | null,
+    getNextPageParam: (last) => last.nextCursor,
+  });
+
 export function useMailAccounts() {
-  const query = useQuery({ queryKey: mailKeys.accounts, queryFn: listMailAccounts, staleTime: 5 * 60_000 });
+  const query = useQuery(mailAccountsOptions);
   const all = query.data ?? NO_ACCOUNTS;
   const accounts = useMemo(() => all.filter((a) => a.enabled), [all]);
   return { accounts, all, isPending: query.isPending, error: query.error };
 }
 
 export function useMailFolders(enabled: boolean) {
-  return useQuery({ queryKey: mailKeys.folders, queryFn: listMailFolders, enabled, refetchInterval: REFRESH_MS });
+  return useQuery({ ...mailFoldersOptions, enabled, refetchInterval: REFRESH_MS });
 }
 
-export function useMessages(p: { accountId: number | null; folder: string; q: string; filter: string; enabled: boolean }) {
+export function useMessages({ enabled, ...p }: MessageList & { enabled: boolean }) {
   return useInfiniteQuery({
-    queryKey: [...mailKeys.messages, p.accountId, p.folder, p.q, p.filter],
-    queryFn: ({ pageParam }) => listMessages({ ...p, cursor: pageParam }),
-    initialPageParam: null as string | null,
-    getNextPageParam: (last) => last.nextCursor,
-    enabled: p.enabled,
+    ...messagesOptions(p),
+    enabled,
     refetchInterval: p.q ? false : REFRESH_MS,
   });
 }
@@ -78,11 +94,12 @@ export function useFullMail(ref: MailRef | null) {
     queryFn: () => getMail(ref!),
     enabled: ref !== null,
     staleTime: 5 * 60_000,
+    gcTime: 30 * 60_000, // Mailinhalte sind groß; nicht den ganzen Tag im Speicher halten.
   });
 }
 
 export function useDrafts(enabled = true) {
-  return useQuery({ queryKey: mailKeys.drafts, queryFn: listDrafts, enabled });
+  return useQuery({ ...mailDraftsOptions, enabled });
 }
 
 export function useMailRules(enabled = true) {

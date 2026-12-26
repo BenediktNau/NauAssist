@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { ArrowLeft, Check } from "lucide-react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -37,6 +37,7 @@ interface SetupWizardPageProps {
  * kommt aus `/api/setup/status` (bei jedem Schrittwechsel neu geladen).
  */
 export function SetupWizardPage({ onNavigate }: SetupWizardPageProps) {
+  const rootRef = useRef<HTMLDivElement | null>(null);
   const queryClient = useQueryClient();
   const status = useSetupStatusQuery();
   const llmQuery = useQuery({ queryKey: queryKeys.llmSettings, queryFn: getLlmSettings });
@@ -64,7 +65,7 @@ export function SetupWizardPage({ onNavigate }: SetupWizardPageProps) {
   const index = STEPS.findIndex((x) => x.key === step);
   const go = (next: StepKey) => {
     setStep(next);
-    window.scrollTo({ top: 0 });
+    rootRef.current?.closest("[data-page-scroll]")?.scrollTo({ top: 0 });
   };
   const next = () => {
     const target = STEPS[Math.min(index + 1, STEPS.length - 1)].key;
@@ -178,7 +179,7 @@ export function SetupWizardPage({ onNavigate }: SetupWizardPageProps) {
   }
 
   return (
-    <div className="min-h-screen bg-nau-bg text-nau-fg">
+    <div ref={rootRef} className="min-h-screen bg-nau-bg text-nau-fg">
       <header className="sticky top-0 z-10 border-b border-nau-line bg-nau-bg/90 backdrop-blur">
         <div className="mx-auto flex max-w-[860px] items-center gap-3 px-4 py-3 lg:px-14">
           <button
@@ -233,7 +234,7 @@ export function SetupWizardPage({ onNavigate }: SetupWizardPageProps) {
       </header>
 
       {pending ? (
-        <PageLoader label="LADE EINRICHTUNG" />
+        <PageLoader label="Lade Einrichtung" />
       ) : (
         <main className="mx-auto max-w-[860px] px-4 pb-16 pt-6 lg:px-14 lg:pb-20 lg:pt-10">
           {loadError && (

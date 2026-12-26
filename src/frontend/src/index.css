@@ -71,6 +71,43 @@
   padding-top: var(--nau-header-h);
   padding-bottom: var(--nau-tabbar-space);
 }
+/* `clip` statt `hidden`: Auch Fokus oder scrollIntoView dürfen den Stapel nicht seitlich verschieben. */
+.nau-page-stack {
+  overflow: hidden;
+  overflow: clip;
+}
+/* Platzhalter: erscheint erst, wenn das Laden spürbar dauert, und atmet dann ruhig. */
+.nau-skeleton {
+  animation: nau-mech-fade 200ms ease-out 120ms both;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .nau-skeleton {
+    animation:
+      nau-mech-fade 200ms ease-out 120ms both,
+      nau-breathe 1.4s ease-in-out 320ms infinite;
+  }
+  /* Nachgeladener Inhalt: Zeilen erscheinen kurz nacheinander. */
+  .nau-reveal > * {
+    animation: nau-rise 260ms ease-out both;
+    animation-delay: 170ms;
+  }
+  .nau-reveal > :nth-child(1) { animation-delay: 0ms; }
+  .nau-reveal > :nth-child(2) { animation-delay: 28ms; }
+  .nau-reveal > :nth-child(3) { animation-delay: 56ms; }
+  .nau-reveal > :nth-child(4) { animation-delay: 84ms; }
+  .nau-reveal > :nth-child(5) { animation-delay: 112ms; }
+  .nau-reveal > :nth-child(6) { animation-delay: 140ms; }
+}
+@keyframes nau-breathe {
+  50% { opacity: 0.45; }
+}
+@keyframes nau-rise {
+  from { opacity: 0; transform: translateY(6px); }
+}
+@keyframes nau-mech-fade {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
 .nau-no-scrollbar {
   scrollbar-width: none;
 }

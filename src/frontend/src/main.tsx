@@ -10,6 +10,8 @@ const queryClient = new QueryClient({
     queries: {
       staleTime: 30_000,
       retry: 1,
+      // Schon Geladenes steht beim nächsten Öffnen sofort da und wird still aufgefrischt.
+      gcTime: 24 * 60 * 60_000,
     },
   },
 });

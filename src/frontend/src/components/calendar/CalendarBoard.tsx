@@ -4,15 +4,10 @@ import {
   addMonths,
   addWeeks,
   addYears,
-  endOfMonth,
   endOfWeek,
-  endOfYear,
   format,
   parseISO,
-  startOfDay,
-  startOfMonth,
   startOfWeek,
-  startOfYear,
 } from "date-fns";
 import { de } from "date-fns/locale";
 import { ChevronLeft, ChevronRight, Plus, Sparkles } from "lucide-react";
@@ -28,12 +23,15 @@ import { EventPopover, type PopoverState } from "./EventPopover";
 import { EventEditor, type EditorState } from "./EventEditor";
 import { CategoryColors, type CategoryColorContext } from "./eventColors";
 import { parseEvents, type ParsedEvent } from "./utils";
+import { AGENDA_STEP_DAYS, computeRange, defaultView, type Range, type ViewMode } from "./range";
 import { useQuery } from "@tanstack/react-query";
 import { listSuggestions } from "@/api/suggestions";
 import { suggestionKey, useNotifications } from "@/lib/notificationContext";
 import { categorizeEvents, NotConnectedError } from "@/api/calendar";
 import { useIsMobile, isMobileViewport } from "@/hooks/useIsMobile";
-import { PageLoader } from "@/components/nau/PageLoader";
+import { AgendaSkeleton, GridSkeleton } from "@/components/nau/Skeleton";
+import { useNow } from "@/hooks/useNow";
+import { useReveal } from "@/hooks/useReveal";
 import { SwipeZone } from "@/components/nau/SwipeZone";
 import type { SwipeDir } from "@/hooks/useSwipe";
 import {
@@ -49,7 +47,6 @@ import type { ActiveProposals } from "@/hooks/useChat";
 import type { SlotInfo } from "@/api/types";
 
 export type CalendarBoardVariant = "full" | "compact";
-type ViewMode = "agenda" | "day" | "week" | "month" | "year";
 
 interface CalendarBoardProps {
   variant: CalendarBoardVariant;
@@ -63,7 +60,6 @@ interface CalendarBoardProps {
 }
 
 const HOVER_HIDE_DELAY_MS = 180;
-const AGENDA_STEP_DAYS = 30;
 
 export function CalendarBoard({
   variant,
@@ -74,11 +70,15 @@ export function CalendarBoard({
 }: CalendarBoardProps) {
   const isMobile = useIsMobile();
   const compact = variant === "compact";
-  // Handy: Liste „Demnächst“ als Einstieg; Desktop: Woche.
-  const [view, setView] = useState<ViewMode>(() =>
-    isMobileViewport() && !compact ? "agenda" : "week",
-  );
+  const [view, setView] = useState<ViewMode>(() => defaultView(compact));
   const [anchor, setAnchor] = useState<Date>(() => new Date());
+  // Die Seite bleibt über Tage bestehen: Stand sie auf „heute“, geht sie um Mitternacht mit.
+  const today = format(useNow(), "yyyy-MM-dd");
+  const [lastToday, setLastToday] = useState(today);
+  if (today !== lastToday) {
+    setLastToday(today);
+    if (format(anchor, "yyyy-MM-dd") === lastToday) setAnchor(new Date());
+  }
   /** Handy-Layout der Kalenderseite (nicht die schmale Spalte neben dem Chat). */
   const mobileFull = isMobile && !compact;
   const [agendaDays, setAgendaDays] = useState(AGENDA_STEP_DAYS);
@@ -140,6 +140,15 @@ export function CalendarBoard({
     setPopover(null);
   };
 
+  // Beim Verlassen der Seite: kein stehen gebliebenes Popover, keine wiederholte Wischbewegung.
+  useEffect(
+    () => () => {
+      setPopover(null);
+      setSwipe((s) => s && { ...s, anchor: null });
+    },
+    [],
+  );
+
   const openCreate = useCallback((start: Date, end: Date, isAllDay = false) => {
     setPopover(null);
     setEditor({ mode: "create", start, end, isAllDay });
@@ -165,7 +174,7 @@ export function CalendarBoard({
     }
   };
 
-  const range = useMemo(() => computeRange(view, anchor, agendaDays), [view, anchor, agendaDays]);
+  const range = useMemo(() => computeRange(view, anchor, agendaDays, today), [view, anchor, agendaDays, today]);
 
   const settingsQuery = useCalendarSettingsQuery();
   const settings = settingsQuery.data ?? null;
@@ -192,6 +201,7 @@ export function CalendarBoard({
   const initialPending =
     settingsQuery.isPending ||
     (connected && (eventsQuery.isPending || todayQuery.isPending));
+  const reveal = useReveal(initialPending);
   const errorMessage = settingsQuery.error
     ? settingsQuery.error.message
     : eventsQuery.error && !(eventsQuery.error instanceof NotConnectedError)
@@ -319,17 +329,6 @@ export function CalendarBoard({
         ? " motion-safe:animate-page-switch-right"
         : " motion-safe:animate-page-switch-left";
 
-  if (initialPending) {
-    if (compact) {
-      return (
-        <div className="rounded-2xl border border-nau-line bg-nau-bg-alt p-10 text-center font-sans text-sm text-nau-fg-dim">
-          Lade Kalender …
-        </div>
-      );
-    }
-    return <PageLoader label="LADE KALENDER" />;
-  }
-
   if (notConnected) {
     return <NotConnected onNavigate={onNavigate} />;
   }
@@ -420,7 +419,15 @@ export function CalendarBoard({
   const workingStart = settings?.workingHoursStart ?? "09:00";
   const workingEnd = settings?.workingHoursEnd ?? "18:00";
 
-  const grid = errorMessage ? (
+  const grid = initialPending ? (
+    view === "agenda" ? (
+      <AgendaSkeleton />
+    ) : (
+      <div className={compact ? "min-h-0 flex-1" : undefined}>
+        <GridSkeleton columns={mobileFull && view === "week" ? 3 : view === "day" ? 1 : 7} fill={compact} />
+      </div>
+    )
+  ) : errorMessage ? (
     <div className="rounded-xl border border-nau-danger bg-white/[0.015] px-4 py-3 font-sans text-sm text-nau-danger">
       {errorMessage}
     </div>
@@ -434,6 +441,7 @@ export function CalendarBoard({
       onPickProposal={pickProposal}
       onLoadMore={() => setAgendaDays((d) => d + AGENDA_STEP_DAYS)}
       loadingMore={eventsQuery.isFetching}
+      reveal={reveal}
     />
   ) : view === "day" ? (
     <div className={compact ? "flex min-h-0 flex-1 flex-col gap-2" : "flex flex-col gap-2"}>
@@ -498,13 +506,14 @@ export function CalendarBoard({
     />
   );
 
+  const revealGrid = reveal && view !== "agenda" ? " nau-reveal" : "";
   const body = compact ? (
     <div className="flex h-full min-h-0 flex-col gap-3">
       {header}
       <SwipeZone
         key={swipeSeq}
         onSwipe={view === "agenda" ? undefined : handleSwipe}
-        className={`flex min-h-0 flex-1 flex-col ${view === "week" || view === "day" ? "" : "overflow-y-auto"}${swipeAnim}`}
+        className={`flex min-h-0 flex-1 flex-col ${view === "week" || view === "day" ? "" : "overflow-y-auto"}${swipeAnim}${revealGrid}`}
       >
         {grid}
       </SwipeZone>
@@ -516,7 +525,7 @@ export function CalendarBoard({
         <div className="mx-auto w-full max-w-[760px]">{grid}</div>
       ) : (
         <div className="grid gap-5 lg:grid-cols-[1fr_320px]">
-          <SwipeZone key={swipeSeq} onSwipe={handleSwipe} className={`min-w-0${swipeAnim}`}>
+          <SwipeZone key={swipeSeq} onSwipe={handleSwipe} className={`min-w-0${swipeAnim}${revealGrid}`}>
             {grid}
           </SwipeZone>
           <aside className="hidden min-w-0 lg:block">
@@ -635,31 +644,6 @@ function Nav({
       </button>
     </div>
   );
-}
-
-interface Range { from: Date; to: Date }
-
-function computeRange(view: ViewMode, anchor: Date, agendaDays: number): Range {
-  if (view === "agenda") {
-    // Ab heute – „Demnächst“ hängt nicht am Anker.
-    const from = startOfDay(new Date());
-    return { from, to: addDays(from, agendaDays) };
-  }
-  // Tagesansicht lädt die ganze Woche, damit die Wochenleiste Marker zeigen
-  // und der Tageswechsel ohne Nachladen funktioniert.
-  if (view === "day" || view === "week") {
-    return {
-      from: startOfWeek(anchor, { weekStartsOn: 1 }),
-      to: endOfWeek(anchor, { weekStartsOn: 1 }),
-    };
-  }
-  if (view === "month") {
-    return {
-      from: startOfWeek(startOfMonth(anchor), { weekStartsOn: 1 }),
-      to: endOfWeek(endOfMonth(anchor), { weekStartsOn: 1 }),
-    };
-  }
-  return { from: startOfYear(anchor), to: endOfYear(anchor) };
 }
 
 function formatTitle(view: ViewMode, anchor: Date): string {

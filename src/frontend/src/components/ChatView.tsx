@@ -14,7 +14,8 @@ import { NewEventModal } from "./NewEventModal";
 import { RulesModal } from "./RulesModal";
 import { WeekViewModal } from "./WeekViewModal";
 import { WorkingStatus } from "./nau/WorkingStatus";
-import { PageLoader } from "./nau/PageLoader";
+import { ChatSkeleton } from "./nau/Skeleton";
+import { useReveal } from "@/hooks/useReveal";
 import type { AppPage } from "@/App";
 
 const CAL_PCT_KEY = "nauassist.calendarWidthPct";
@@ -61,10 +62,13 @@ export function ChatView({ onNavigate }: ChatViewProps) {
     closeMoveEventsModal,
     bumpCalendarReload,
   } = useChatContext();
+  const reveal = useReveal(historyPending);
   const setupStatus = useSetupStatusQuery();
   const llmMissing = setupStatus.data?.llmConfigured === false;
   const scrollRef = useRef<HTMLDivElement | null>(null);
-  const bottomRef = useRef<HTMLDivElement | null>(null);
+  const contentRef = useRef<HTMLDivElement | null>(null);
+  /** Steht der Nutzer unten? Nur dann folgt der Verlauf neuem Text. */
+  const pinned = useRef(true);
   const composerRef = useRef<HTMLDivElement | null>(null);
   // Die Eingabe schwebt als Glas-Fläche über dem Verlauf. Der Scroller polstert
   // unten um ihre gemessene Höhe (inkl. Abstand zur Tab-Leiste), damit die
@@ -83,11 +87,28 @@ export function ChatView({ onNavigate }: ChatViewProps) {
     return () => ro.disconnect();
   }, [historyPending]);
 
-  useEffect(() => {
+  // Der Chat steht einfach unten: vor dem ersten Bild gesetzt, ohne sichtbares Scrollen.
+  // Danach hält der Beobachter ihn dort (neuer Text, Bilder, Tastatur) — außer der
+  // Nutzer liest gerade weiter oben.
+  const empty = bubbles.length === 0;
+  const ownMessages = bubbles.filter((b) => b.kind === "message" && b.role === "user").length;
+  useLayoutEffect(() => {
+    pinned.current = true; // Eigene Nachricht gesendet: wieder ans Ende.
+  }, [ownMessages]);
+  useLayoutEffect(() => {
+    const scroller = scrollRef.current;
+    const content = contentRef.current;
     // Leerer Verlauf: Begrüßung von oben zeigen statt ans Ende zu springen.
-    if (bubbles.length === 0) return;
-    bottomRef.current?.scrollIntoView({ behavior: "smooth" });
-  }, [bubbles, activity?.phase, failure, composerSpace]);
+    if (!scroller || !content || empty) return;
+    const stick = () => {
+      if (pinned.current) scroller.scrollTop = scroller.scrollHeight;
+    };
+    stick();
+    const ro = new ResizeObserver(stick);
+    ro.observe(content);
+    ro.observe(scroller);
+    return () => ro.disconnect();
+  }, [historyPending, empty, composerSpace, ownMessages]);
 
   const splitRef = useRef<HTMLDivElement | null>(null);
   const [calendarPct, setCalendarPct] = useState(loadCalendarPct);
@@ -119,14 +140,6 @@ export function ChatView({ onNavigate }: ChatViewProps) {
     send(`Ich nehme den Slot ${formatSlot(slot)}.`);
   };
 
-  if (historyPending) {
-    return (
-      <main className="nau-page-scroll flex h-full min-h-0 flex-col">
-        <PageLoader />
-      </main>
-    );
-  }
-
   const lastIndex = bubbles.length - 1;
 
   return (
@@ -137,36 +150,42 @@ export function ChatView({ onNavigate }: ChatViewProps) {
           <section className="relative flex min-w-0 flex-1 flex-col overflow-hidden bg-nau-bg-alt lg:rounded-[20px] lg:border lg:border-white/[0.07]">
             <div
               ref={scrollRef}
+              onScroll={(e) => {
+                const el = e.currentTarget;
+                pinned.current = el.scrollHeight - el.scrollTop - el.clientHeight < 60;
+              }}
               className="flex-1 overflow-y-auto overflow-x-hidden px-[18px] pt-[calc(var(--nau-header-h)+1.5rem)] lg:px-9 lg:pt-8"
               style={{ paddingBottom: composerSpace }}
             >
-              {bubbles.length === 0 && (
-                <WelcomeBlock onPickPrompt={(text) => send(text)} />
-              )}
-              {bubbles.map((b, i) =>
-                b.kind === "clear-marker" ? (
-                  <ClearDivider key={b.id} createdAt={b.createdAt} />
-                ) : (
-                  <ChatBubble
-                    key={b.id}
-                    bubble={b}
-                    onPickSlot={onPickSlot}
-                    pickDisabled={sending}
-                    // Die Fehlerzeile darunter sagt schon, was passiert ist.
-                    showIncomplete={!(failure && i === lastIndex)}
-                  />
-                ),
-              )}
-              {sending && activity && <WorkingStatus activity={activity} />}
-              {failure && !sending && (
-                <RunFailureNotice message={failure.message} onRetry={failure.retryText ? retry : null} />
-              )}
-              {error && (
-                <div className="mt-4 rounded-xl border border-nau-danger bg-white/[0.02] p-4 font-mono text-sm leading-relaxed text-nau-danger">
-                  [ ! ] {error}
-                </div>
-              )}
-              <div ref={bottomRef} />
+              <div ref={contentRef} className={reveal ? "motion-safe:animate-nau-mech-fade" : undefined}>
+                {historyPending && <ChatSkeleton />}
+                {bubbles.length === 0 && !historyPending && (
+                  <WelcomeBlock onPickPrompt={(text) => send(text)} />
+                )}
+                {bubbles.map((b, i) =>
+                  b.kind === "clear-marker" ? (
+                    <ClearDivider key={b.id} createdAt={b.createdAt} />
+                  ) : (
+                    <ChatBubble
+                      key={b.id}
+                      bubble={b}
+                      onPickSlot={onPickSlot}
+                      pickDisabled={sending}
+                      // Die Fehlerzeile darunter sagt schon, was passiert ist.
+                      showIncomplete={!(failure && i === lastIndex)}
+                    />
+                  ),
+                )}
+                {sending && activity && <WorkingStatus activity={activity} />}
+                {failure && !sending && (
+                  <RunFailureNotice message={failure.message} onRetry={failure.retryText ? retry : null} />
+                )}
+                {error && (
+                  <div className="mt-4 rounded-xl border border-nau-danger bg-white/[0.02] p-4 font-mono text-sm leading-relaxed text-nau-danger">
+                    [ ! ] {error}
+                  </div>
+                )}
+              </div>
             </div>
 
             <div
@@ -180,7 +199,7 @@ export function ChatView({ onNavigate }: ChatViewProps) {
                   onSend={send}
                   running={sending && activity !== null}
                   // z. B. /clear läuft: Senden gesperrt, damit der Entwurf nicht verloren geht.
-                  blocked={sending && activity === null}
+                  blocked={historyPending || (sending && activity === null)}
                   onStop={stop}
                 />
               )}

@@ -1,13 +1,13 @@
-/**
- * Zentraler Ladezustand für ganze Seiten-Inhalte. Header/Tab-Leiste bleiben
- * außerhalb sichtbar; der Loader füllt den Content-Bereich (flex-1).
- */
-export function PageLoader({ label = "LADE" }: { label?: string }) {
+import { Bone } from "./Skeleton";
+
+/** Platzhalter für ganze Seiten ohne eigene Form (Einstellungen, Einrichtung). */
+export function PageLoader({ label }: { label: string }) {
   return (
-    <div className="flex flex-1 items-center justify-center py-24">
-      <span className="animate-pulse font-mono text-[11px] tracking-mono-wide text-nau-fg-dim">
-        {`// ${label} …`}
-      </span>
+    <div role="status" aria-label={label} className="nau-skeleton mx-auto flex w-full max-w-[860px] flex-1 flex-col gap-4 px-4 py-10 lg:px-14">
+      <Bone className="mb-3 h-6 w-2/5" />
+      <Bone className="h-24 rounded-2xl" />
+      <Bone className="h-24 rounded-2xl" />
+      <Bone className="h-24 rounded-2xl" />
     </div>
   );
 }

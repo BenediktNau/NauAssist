@@ -9,6 +9,7 @@ import { FolderPane } from "@/components/mail/FolderPane";
 import { MailList, type MailFilter } from "@/components/mail/MailList";
 import { MailReader } from "@/components/mail/MailReader";
 import { RulesView } from "@/components/mail/RulesView";
+import { MailSkeleton } from "@/components/nau/Skeleton";
 import { Btn, Menu } from "@/components/nau/ui";
 import { queryKeys } from "@/hooks/queries";
 import {
@@ -19,6 +20,7 @@ import { useBackLayer } from "@/lib/historyLayers";
 import { useMailState } from "@/lib/mailContext";
 import { emptyContent, itemRef, mailKey, sameMail, senderName, splitQuote, textToHtml } from "@/lib/mailText";
 import { useNau, useNauView } from "@/lib/nauContext";
+import { dialogVisible, usePageActive } from "@/lib/pageActive";
 import { errorText, useToast } from "@/lib/toastContext";
 import { cn } from "@/lib/utils";
 
@@ -28,14 +30,9 @@ interface MailPageProps {
 }
 
 export function MailPage({ onOpenSettings, onShowInCalendar }: MailPageProps) {
+  const mobile = useIsMobile();
   const { accounts, isPending, error } = useMailAccounts();
-  if (isPending) {
-    return (
-      <div role="status" className="grid h-full place-content-center font-sans text-sm text-nau-fg-dim">
-        Lade Postfächer …
-      </div>
-    );
-  }
+  if (isPending) return <MailSkeleton mobile={mobile} />;
   if (error || accounts.length === 0) {
     return (
       <div className="grid h-full place-content-center justify-items-center gap-4 px-8 text-center font-sans">
@@ -61,6 +58,7 @@ function MailClient({ onOpenSettings, onShowInCalendar }: MailPageProps) {
   const mobile = useIsMobile();
   const toast = useToast();
   const nau = useNau();
+  const active = usePageActive();
   const state = useMailState();
   const { folder, openMail, setOpenMail, composer, openComposer } = state;
   const { accounts } = useMailAccounts();
@@ -128,6 +126,7 @@ function MailClient({ onOpenSettings, onShowInCalendar }: MailPageProps) {
   const openLayer = mobile && openMail !== null;
   useBackLayer(openLayer, () => setOpenMail(null));
   useBackLayer(mobile && foldersOpen, () => setFoldersOpen(false));
+  useBackLayer(mobile && selected.size > 0, () => setSelected(new Set()));
 
   // Geöffnete Mails gelten als gelesen, egal wie sie geöffnet wurden.
   const { setFlags } = actions;
@@ -245,9 +244,9 @@ function MailClient({ onOpenSettings, onShowInCalendar }: MailPageProps) {
   const keys = useRef<(e: KeyboardEvent) => void>(() => {});
   useEffect(() => {
     keys.current = (e) => {
-      if (mobile || rulesView || e.ctrlKey || e.metaKey || e.altKey) return;
+      if (!active || mobile || rulesView || e.ctrlKey || e.metaKey || e.altKey) return;
       const t = e.target as HTMLElement;
-      if (t.closest("input, textarea, select, [contenteditable=true]") || document.querySelector('[aria-modal="true"]')) return;
+      if (t.closest("input, textarea, select, [contenteditable=true]") || dialogVisible('[aria-modal="true"]')) return;
       const go = (delta: 1 | -1) => {
         const next = openMail ? neighbour(list, openMail, delta) : list[0] ? itemRef(list[0]) : null;
         if (next) setOpenMail(next);
@@ -385,7 +384,17 @@ function MailClient({ onOpenSettings, onShowInCalendar }: MailPageProps) {
           )}
           {openMail &&
             createPortal(
-              <div role="dialog" aria-label="Mail" className="fixed inset-0 z-[45] bg-nau-bg pt-[env(safe-area-inset-top)] text-nau-fg motion-safe:animate-page-switch-right">
+              <div
+                role="dialog"
+                aria-label="Mail"
+                className={cn(
+                  "fixed inset-0 z-[45] bg-nau-bg pt-[env(safe-area-inset-top)] text-nau-fg",
+                  // Geht es von hier in einen anderen Bereich, gleitet die Mail mit hinaus.
+                  active
+                    ? "motion-safe:animate-page-switch-right"
+                    : "pointer-events-none opacity-0 transition duration-[380ms] ease-[cubic-bezier(0.22,1,0.36,1)] motion-safe:-translate-x-[28%]",
+                )}
+              >
                 {reader}
               </div>,
               document.body,
