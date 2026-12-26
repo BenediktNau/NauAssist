@@ -14,6 +14,7 @@ import { NauProvider } from "@/components/nau/NauProvider";
 import { ToastProvider } from "@/components/nau/ToastProvider";
 import { NotificationProvider } from "@/components/notifications/NotificationProvider";
 import { useChat } from "@/hooks/useChat";
+import { useNauDrafts } from "@/hooks/useNauDrafts";
 import { usePreload } from "@/hooks/usePreload";
 import { ChatContext, useChatContext } from "@/lib/chatContext";
 import { useMailState } from "@/lib/mailContext";
@@ -126,6 +127,7 @@ function Pages() {
     [navigate],
   );
 
+  useNauDrafts(navigate);
   const preload = usePreload(!useChatContext().historyPending, useMailState().scope, watchersEnabled);
 
   // Gleiche Elemente über den Wechsel hinweg: Dabei muss keine Seite neu gerechnet werden.

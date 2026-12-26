@@ -147,6 +147,17 @@ public sealed class FakeMailGateway : IMailGateway, IMailClientGateway
         return Task.FromResult(new MailPage(hits.Take(limit).Select(Entry).ToList(), hits.Count > limit));
     }
 
+    /// <summary>Personen je Postfach und Ordner für <see cref="PeopleAsync"/> (Postfach null = alle).</summary>
+    public List<(long? AccountId, string Folder, MailContactHit Hit)> People { get; } = [];
+
+    public Task<IReadOnlyList<MailContactHit>> PeopleAsync(
+        SourceAccount account, string folder, IReadOnlyList<string> nameParts, CancellationToken ct)
+    {
+        Check(account);
+        return Task.FromResult<IReadOnlyList<MailContactHit>>(People
+            .Where(p => (p.AccountId is null || p.AccountId == account.Id) && p.Folder == Resolve(folder)).Select(p => p.Hit).ToList());
+    }
+
     public Task<MailFull?> OpenAsync(SourceAccount account, string folder, uint uid, CancellationToken ct)
     {
         Check(account);

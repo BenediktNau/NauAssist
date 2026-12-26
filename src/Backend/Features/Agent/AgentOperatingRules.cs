@@ -19,6 +19,7 @@ internal static class AgentOperatingRules
         if (tools.Contains("create_watch_job")) text += WatchJobRules;
         if (tools.Contains("web_search")) text += WebRules;
         if (tools.Contains("search_mail")) text += MailRules;
+        if (tools.Contains("set_mail_draft")) text += MailDraftRules;
         if (tools.Contains("search_chats")) text += ChatSearchRules;
         text += DateTimeRules;
         return text;
@@ -67,6 +68,11 @@ internal static class AgentOperatingRules
         "Du selbst kannst keine Mail versenden oder weiterleiten — Entwürfe verschickt immer der User. " +
         "Sage danach kurz, welche Regel du angelegt/geändert/gelöscht hast. Frage vor apply_to_existing, ob auch der bestehende Posteingang aufgeräumt werden soll. " +
         "Liefert ein Regel-Tool needs_confirmation, nenne die Regel und warte auf die Zustimmung des Users, dann confirm_mail_rule_proposal.\n";
+
+    private const string MailDraftRules =
+        "- Mail schreiben ('schreibe eine Mail an Luise Bauer …'): formuliere den Text und rufe set_mail_draft mit text, subject und recipient (Name, wie der User ihn nennt). " +
+        "Suche die Adresse nicht selbst und frage nicht danach — das Tool findet sie in den bisherigen Mails und sagt dir, ob es geklappt hat. " +
+        "Gib den Text nicht zusätzlich im Chat aus und behaupte nie, die Mail sei gesendet: Das macht der User im Entwurf.\n";
 
     private const string ChatSearchRules =
         "- Chats (WhatsApp usw.): Fragt der User nach etwas aus seinen Chats, oder fehlt dir eine Angabe, die dort stehen könnte (Uhrzeit, Ort, Absprache), → search_chats. " +

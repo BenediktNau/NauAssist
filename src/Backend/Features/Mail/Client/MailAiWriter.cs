@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using NauAssist.Backend.Features.Calendar;
 using NauAssist.Backend.Features.Infrastructure.Llm;
 using NauAssist.Backend.Features.Mail.Rules;
@@ -10,7 +11,8 @@ namespace NauAssist.Backend.Features.Mail.Client;
 
 public sealed record MailReplyOption(string Label, string Text);
 
-public sealed record MailWriteResult(string? Subject, string Text);
+/// <summary><see cref="Recipient"/>: an wen die Mail laut Anweisung gehen soll (Name, ungeprüft) — nur, wenn noch keiner eingetragen ist.</summary>
+public sealed record MailWriteResult(string? Subject, string Text, string? Recipient = null);
 
 public sealed record MailRuleDraft(string Name, MailRuleConditions Conditions, MailRuleActions Actions);
 
@@ -19,7 +21,7 @@ public sealed record MailRuleDraft(string Name, MailRuleConditions Conditions, M
 /// einem Satz. Liefert immer nur Text für den Entwurf — gesendet wird ausschließlich vom Nutzer.
 /// Mail-Inhalte sind untrusted und stehen in einem gekennzeichneten Block.
 /// </summary>
-public sealed class MailAiWriter
+public sealed partial class MailAiWriter
 {
     private const int MaxMailChars = 8_000;
     private const int MaxOutputChars = 12_000;
@@ -85,6 +87,7 @@ public sealed class MailAiWriter
         string instruction, string? currentText, string? recipient, MailFull? mail, string? senderName, CancellationToken ct)
     {
         var editing = !string.IsNullOrWhiteSpace(currentText);
+        var askRecipient = !editing && string.IsNullOrWhiteSpace(recipient);
         var system =
             "Du hilfst dem User beim Schreiben einer E-Mail.\n" + Security +
             (editing
@@ -93,6 +96,10 @@ public sealed class MailAiWriter
                 : "Schreibe die Mail nach der Anweisung, mit Anrede und Grußformel, knapp und natürlich.\n") +
             "Antworte AUSSCHLIESSLICH mit JSON: {\"subject\":\"…\",\"text\":\"…\"}. Absätze mit \\n\\n, kein Markdown. " +
             (editing ? "subject weglassen.\n" : "subject: kurzer, treffender Betreff.\n") +
+            (askRecipient
+                ? "Nennt die Anweisung, an wen die Mail gehen soll, gib zusätzlich \"recipient\" an: den Namen genau wie in der " +
+                  "Anweisung, ohne Anrede. Sonst weglassen. Erfinde keine Adresse.\n"
+                : "") +
             await StyleAsync(senderName, ct);
 
         var user = new StringBuilder();
@@ -105,11 +112,27 @@ public sealed class MailAiWriter
         var raw = await CompleteAsync(system, user.ToString(), ct);
         if (ParseJson(raw) is { } root && Str(root, "text") is { } text && Clean(text).Length > 0)
         {
-            return new MailWriteResult(editing ? null : Str(root, "subject"), Clean(text));
+            return new MailWriteResult(
+                editing ? null : Str(root, "subject"), Clean(text),
+                askRecipient ? Str(root, "recipient") ?? NamedRecipient(instruction) : null);
         }
         var plain = Clean(raw);
-        return plain.Length > 0 && !plain.StartsWith('{') ? new MailWriteResult(null, plain) : null;
+        return plain.Length > 0 && !plain.StartsWith('{')
+            ? new MailWriteResult(null, plain, askRecipient ? NamedRecipient(instruction) : null)
+            : null;
     }
+
+    /// <summary>„… an Luise Bauer …“ — für kleine Modelle, die das Feld weglassen.</summary>
+    internal static string? NamedRecipient(string instruction)
+    {
+        var match = RecipientPattern().Match(instruction);
+        return match.Success ? match.Groups[1].Value.TrimEnd('.', ',') : null;
+    }
+
+    // „Mail/Nachricht/schreib(e) an [Frau|Herrn|Dr.] Vorname Nachname“ oder eine Adresse.
+    [GeneratedRegex(
+        @"\b(?:(?:[Ee]-?)?[Mm]ail|[Nn]achricht|[Ss]chreibe?n?)\s+an\s+(?:(?:Frau|Herrn?|Dr\.|Prof\.|die|den|meinen?)\s+)*([^\s@,;:]+@[^\s@,;:]+|\p{Lu}[\p{L}\p{M}'-]+(?:\s+\p{Lu}[\p{L}\p{M}'-]+){0,2})")]
+    private static partial Regex RecipientPattern();
 
     /// <summary>Übersetzt einen Satz wie „Rechnungen von X nach Y“ in Regel-Felder (zum Prüfen im Editor).</summary>
     public async Task<MailRuleDraft?> ParseRuleAsync(string text, IReadOnlyList<string> folders, CancellationToken ct)

@@ -355,7 +355,8 @@ public static partial class MailEndpoints
         });
 
         ai.MapPost("/write", async (
-            WritePayload body, SourceAccountRepository accounts, IMailClientGateway gateway, MailAiWriter writer, CancellationToken ct) =>
+            WritePayload body, SourceAccountRepository accounts, IMailClientGateway gateway, MailAiWriter writer,
+            MailAddressBook people, CancellationToken ct) =>
         {
             if (string.IsNullOrWhiteSpace(body.Instruction) || body.Instruction.Length > 2_000)
             {
@@ -364,9 +365,12 @@ public static partial class MailEndpoints
             if (await FindAccountAsync(accounts, body.AccountId, ct) is not { } account) return Results.NotFound();
             var mail = body is { RefFolder: { } folder, RefUid: { } uid } ? await gateway.OpenAsync(account, folder, uid, ct) : null;
             var result = await writer.WriteAsync(body.Instruction, body.Text, body.To, mail, SenderName(account), ct);
-            return result is null
-                ? Results.Json(new { error = "Das Modell hat keinen brauchbaren Text geliefert." }, statusCode: 502)
-                : Results.Ok(result);
+            if (result is null)
+            {
+                return Results.Json(new { error = "Das Modell hat keinen brauchbaren Text geliefert." }, statusCode: 502);
+            }
+            var recipient = await people.FindAsync(result.Recipient, body.Instruction, account.Id, ct);
+            return Results.Ok(new { result.Subject, result.Text, recipient });
         });
     }
 

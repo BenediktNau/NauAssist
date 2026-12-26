@@ -56,7 +56,7 @@ public static class ChatEndpoints
                 return;
             }
 
-            var run = runs.TryStart(user.UserId, payload.Message, payload.RunId, payload.View);
+            var run = runs.TryStart(user.UserId, payload.Message, payload.RunId, payload.View, payload.DraftAccountId);
             if (run is null)
             {
                 ctx.Response.StatusCode = StatusCodes.Status409Conflict;
@@ -182,7 +182,9 @@ public static class ChatEndpoints
         m.CreatedAt);
 
     /// <summary>RunId: vom Client vergeben, damit er nach einem Abbruch genau diesen Lauf wiederfindet.</summary>
-    public sealed record SendMessagePayload(string Message, string? RunId = null, ChatViewContext? View = null);
+    /// <remarks>DraftAccountId: Postfach für einen Mail-Entwurf; gesetzt, wenn der Client Entwürfe öffnen kann.</remarks>
+    public sealed record SendMessagePayload(
+        string Message, string? RunId = null, ChatViewContext? View = null, long? DraftAccountId = null);
 
     private const int MaxRunIdChars = 64;
 

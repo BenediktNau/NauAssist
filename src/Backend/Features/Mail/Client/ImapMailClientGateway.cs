@@ -14,6 +14,7 @@ public sealed class ImapMailClientGateway : IMailClientGateway
     private const int MaxHtmlChars = 2_000_000;
     private const int MaxInlineImageBytes = 4_000_000;
     private const int MaxSnippetChars = 200;
+    private const int MaxPeopleMails = 200;
 
     private const MessageSummaryItems ListItems =
         MessageSummaryItems.UniqueId | MessageSummaryItems.Envelope | MessageSummaryItems.Flags
@@ -60,6 +61,34 @@ public sealed class ImapMailClientGateway : IMailClientGateway
             var uids = (await target.SearchAsync(search, ct)).OrderByDescending(u => u.Id).ToList();
             var page = uids.Take(limit).ToList();
             return new MailPage(await FetchAsync(target, page, ct), uids.Count > page.Count);
+        }, ct);
+
+    public Task<IReadOnlyList<MailContactHit>> PeopleAsync(
+        SourceAccount account, string folder, IReadOnlyList<string> nameParts, CancellationToken ct) =>
+        _pool.UseAsync<IReadOnlyList<MailContactHit>>(account, async client =>
+        {
+            var target = await ImapMailGateway.ResolveAsync(client, folder, ct);
+            if (target is null || nameParts.Count == 0) return [];
+            await OpenAsync(client, target, FolderAccess.ReadOnly, ct);
+            if (target.Count == 0) return [];
+
+            var search = nameParts
+                .Select(part => MailAddressBook.Spellings(part)
+                    .Select(s => SearchQuery.FromContains(s).Or(SearchQuery.ToContains(s)).Or(SearchQuery.CcContains(s)))
+                    .Aggregate((a, b) => a.Or(b)))
+                .Aggregate<SearchQuery>((a, b) => a.And(b));
+            var uids = (await target.SearchAsync(search, ct)).OrderByDescending(u => u.Id).Take(MaxPeopleMails).ToList();
+            if (uids.Count == 0) return [];
+
+            var sent = ImapMailGateway.KindOf(target.Attributes, target.FullName, target.Name) == MailFolders.Sent;
+            var items = await target.FetchAsync(
+                uids, MessageSummaryItems.UniqueId | MessageSummaryItems.Envelope | MessageSummaryItems.InternalDate, ct);
+            return items
+                .Where(i => i.Envelope is not null)
+                .SelectMany(i => People(i.Envelope!.From).Concat(People(i.Envelope.To)).Concat(People(i.Envelope.Cc))
+                    .Select(p => new MailContactHit(
+                        p.Name, p.Address, sent, i.InternalDate ?? i.Envelope.Date ?? DateTimeOffset.MinValue)))
+                .ToList();
         }, ct);
 
     public Task<MailFull?> OpenAsync(SourceAccount account, string folder, uint uid, CancellationToken ct) =>

@@ -35,8 +35,8 @@ export function MailProvider({ children }: { children: ReactNode }) {
     else window.localStorage.setItem(SCOPE_KEY, String(id));
   }, []);
   const openComposer = useCallback<MailState["openComposer"]>((init) => {
-    const { id = null, files = [], storedFiles = [], content, inline } = init;
-    setComposer({ key: nextKey++, session: new DraftSession(id), files, storedFiles, content, inline });
+    const { id = null, files = [], storedFiles = [], content, inline, byNau } = init;
+    setComposer({ key: nextKey++, session: new DraftSession(id), files, storedFiles, content, inline, byNau });
   }, []);
   const stashComposer = useCallback<MailState["stashComposer"]>((key, change) => {
     setComposer((c) => (c?.key === key ? { ...c, ...change } : c));

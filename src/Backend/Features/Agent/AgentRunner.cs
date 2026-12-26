@@ -7,6 +7,7 @@ using NauAssist.Backend.Features.Agent.Tools;
 using NauAssist.Backend.Features.Calendar.CalendarContext;
 using NauAssist.Backend.Features.Infrastructure.Llm;
 using NauAssist.Backend.Features.Infrastructure.Time;
+using NauAssist.Backend.Features.Mail.Client;
 using NauAssist.Backend.Features.Settings;
 
 namespace NauAssist.Backend.Features.Agent;
@@ -21,6 +22,7 @@ public sealed class AgentRunner
     private readonly CalendarContextBuilder _calendarContext;
     private readonly IAppSettingsRepository _settings;
     private readonly ChatTurnContext? _turn;
+    private readonly MailAddressBook? _people;
 
     public AgentRunner(
         ILlmClient llm,
@@ -30,8 +32,10 @@ public sealed class AgentRunner
         ClockContext clockContext,
         CalendarContextBuilder calendarContext,
         IAppSettingsRepository settings,
-        ChatTurnContext? turn = null)
+        ChatTurnContext? turn = null,
+        MailAddressBook? people = null)
     {
+        _people = people;
         _turn = turn;
         _llm = llm;
         _tools = tools.ToDictionary(t => t.Name);
@@ -45,15 +49,18 @@ public sealed class AgentRunner
     public async IAsyncEnumerable<AgentStreamEvent> HandleAsync(
         IReadOnlyList<LlmMessage> history,
         [EnumeratorCancellation] CancellationToken ct,
-        AgentView? view = null)
+        AgentView? view = null,
+        long? draftAccountId = null)
     {
+        var draftOpen = view?.DraftOpen == true;
+        var canDraft = draftOpen || draftAccountId is not null;
         var toolDefs = _tools.Values
-            .Where(t => t.Name != SetMailDraftTool.ToolName || view?.DraftOpen == true)
+            .Where(t => t.Name != SetMailDraftTool.ToolName || canDraft)
             .Select(t => t.ToDefinition()).ToList();
         var snapshot = _clockContext.Build();
         var conversation = new List<LlmMessage>
         {
-            new LlmMessage("system", AgentOperatingRules.Compose(_tools.Keys)),
+            new LlmMessage("system", AgentOperatingRules.Compose(toolDefs.Select(t => t.Name))),
             new LlmMessage("system", BuildTimeContextBlock(snapshot)),
         };
 
@@ -124,15 +131,26 @@ public sealed class AgentRunner
                     continue;
                 }
 
-                if (call.Name == SetMailDraftTool.ToolName && view?.DraftOpen == true)
+                if (call.Name == SetMailDraftTool.ToolName && canDraft)
                 {
                     var draft = ParseDraft(call.Arguments);
-                    if (draft is not null) yield return draft;
+                    var named = Text(call.Arguments, "recipient");
+                    if (draft is not null)
+                    {
+                        if (named is not null && _people is not null)
+                        {
+                            yield return new ToolStartedEvent(call.Name); // Die Suche in den Mails kann dauern.
+                            var said = string.Join('\n', history.Where(m => m.Role == "user").Select(m => m.Content));
+                            draft = draft with { Recipient = await _people.FindAsync(named, said, draftAccountId, ct) };
+                        }
+                        draft = draft with { IsNew = !draftOpen };
+                        yield return draft;
+                    }
                     yield return new ToolFinishedEvent(call.Name, Ok: draft is not null);
                     conversation.Add(new LlmMessage(
                         Role: "tool",
                         Content: draft is not null
-                            ? """{"ok":true,"message":"Der Entwurf ist aktualisiert."}"""
+                            ? JsonSerializer.Serialize(new { ok = true, message = DraftMessage(draft, named) }, ToolJson)
                             : """{"error":"text_required"}""",
                         ToolCallId: call.Id));
                     continue;
@@ -186,15 +204,29 @@ public sealed class AgentRunner
         yield return new ErrorEvent("Ich komme da gerade nicht weiter (Tool-Loop-Limit erreicht).");
     }
 
-    private static DraftEvent? ParseDraft(JsonElement args)
-    {
-        string? Get(string name) =>
-            args.ValueKind == JsonValueKind.Object && args.TryGetProperty(name, out var el) && el.ValueKind == JsonValueKind.String
-            && !string.IsNullOrWhiteSpace(el.GetString())
-                ? el.GetString()!.Trim()
-                : null;
+    private static readonly JsonSerializerOptions ToolJson = new() { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
 
-        return Get("text") is { } text ? new DraftEvent(text, Get("subject")) : null;
+    private static string? Text(JsonElement args, string name) =>
+        args.ValueKind == JsonValueKind.Object && args.TryGetProperty(name, out var el) && el.ValueKind == JsonValueKind.String
+        && !string.IsNullOrWhiteSpace(el.GetString())
+            ? el.GetString()!.Trim()
+            : null;
+
+    private static DraftEvent? ParseDraft(JsonElement args) =>
+        Text(args, "text") is { } text ? new DraftEvent(text, Text(args, "subject")) : null;
+
+    /// <summary>Was das Modell über den Entwurf sagen darf. Fremde Anzeigenamen aus Mails gehören nicht hierher.</summary>
+    private static string DraftMessage(DraftEvent draft, string? named)
+    {
+        var done = draft.IsNew ? "Ein neuer Entwurf ist offen." : "Der Entwurf ist aktualisiert.";
+        if (named is null) return done;
+        return done + draft.Recipient switch
+        {
+            { Address: { } address } => $" Empfänger: {address}. Der User prüft ihn und sendet selbst.",
+            { Matches.Count: > 0 } => " Mehrere Adressen passen zum Empfänger; der User wählt im Entwurf aus.",
+            { Incomplete: true } => " Keine Adresse gefunden, die Mails ließen sich aber nicht vollständig durchsuchen. Der User trägt sie im Entwurf ein.",
+            _ => " In den bisherigen Mails steht keine passende Adresse; der User trägt sie im Entwurf ein.",
+        };
     }
 
     private IReadOnlyList<SlotInfo> ParseSlotsFromPresentProposalsArgs(JsonElement args)

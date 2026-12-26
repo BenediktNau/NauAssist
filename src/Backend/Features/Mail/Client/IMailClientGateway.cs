@@ -15,6 +15,13 @@ public interface IMailClientGateway
     Task<MailPage> ListAsync(
         SourceAccount account, string folder, MailListQuery query, uint? beforeUid, int limit, CancellationToken ct);
 
+    /// <summary>
+    /// Personen (Von, An, Cc) aus den neuesten Mails des Ordners, in deren Kopfzeilen alle
+    /// <paramref name="nameParts"/> vorkommen. Leer, wenn es den Ordner nicht gibt.
+    /// </summary>
+    Task<IReadOnlyList<MailContactHit>> PeopleAsync(
+        SourceAccount account, string folder, IReadOnlyList<string> nameParts, CancellationToken ct);
+
     Task<MailFull?> OpenAsync(SourceAccount account, string folder, uint uid, CancellationToken ct);
 
     Task<MailAttachmentContent?> AttachmentAsync(

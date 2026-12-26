@@ -1,3 +1,4 @@
+import type { NauDraft } from "./mail";
 // Spiegelt die Backend-DTOs aus ChatEndpoints.cs und RulesEndpoints.cs.
 
 export interface SlotInfo {
@@ -55,8 +56,7 @@ export type SseEventData =
   | { event: "tool_started"; data: { name: string } }
   | { event: "tool_finished"; data: { name: string; ok: boolean } }
   | { event: "proposals"; data: SlotInfo[] }
-  /** Neuer Text für den gerade offenen Mail-Entwurf. */
-  | { event: "draft"; data: { text: string; subject: string | null } }
+  | { event: "draft"; data: NauDraft }
   | { event: "done"; data: { messageId: number } }
   | {
       event: "error";

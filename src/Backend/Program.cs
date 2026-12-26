@@ -289,6 +289,7 @@ builder.Services.AddScoped<MailDraftRepository>();
 builder.Services.AddScoped<MailDispatcher>();
 builder.Services.AddScoped<MailAiWriter>();
 builder.Services.AddScoped<ChatViewBuilder>();
+builder.Services.AddScoped<MailAddressBook>();
 builder.Services.AddSingleton<MailOutbox>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<MailOutbox>());
 // Bild-Adressen stammen aus fremden Mails ⇒ SSRF-gehärteter Client.
