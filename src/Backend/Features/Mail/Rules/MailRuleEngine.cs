@@ -1,5 +1,6 @@
 using NauAssist.Backend.Features.AutonomousAgent.Sources;
 using NauAssist.Backend.Features.AutonomousAgent.Sources.Imap;
+using NauAssist.Backend.Features.Mail.Client;
 
 namespace NauAssist.Backend.Features.Mail.Rules;
 
@@ -12,16 +13,27 @@ public sealed record MailRuleRunResult(int Applied, int Errors, IReadOnlyList<st
 /// Führt Mail-Regeln aus: im Takt für neu gespiegelte Posteingangs-Mails (vor der Einstufung) und
 /// auf Wunsch einmalig für den ganzen gespiegelten Posteingang. Jede Regel bearbeitet eine Mail
 /// höchstens einmal (Protokoll über den Mail-Schlüssel) — zurückgeholte Mails bleiben, wo sie sind.
+///
+/// Weitergeleitet wird nur im Takt (nie rückwirkend) und nur bei Regeln, deren Weiterleitung der
+/// Nutzer selbst bestätigt hat.
 /// </summary>
 public sealed class MailRuleEngine
 {
     private const int MaxPerTick = 500;
     private const int MaxExamples = 5;
 
+    /// <summary>Notbremse: höchstens so viele Weiterleitungen je Durchlauf, der Rest folgt im nächsten.</summary>
+    internal const int MaxForwardsPerRun = 50;
+
+    /// <summary>Kennzeichnet im Protokoll bereits weitergeleitete Mails (auch wenn Folgeaktionen scheitern).</summary>
+    private const string ForwardKeyPrefix = "fwd:";
+
     private readonly SourceAccountRepository _accounts;
     private readonly IMailGateway _gateway;
     private readonly MailRepository _mails;
     private readonly MailRuleRepository _rules;
+    private readonly IMailClientGateway _client;
+    private readonly IMailSender _sender;
     private readonly ILogger<MailRuleEngine> _logger;
 
     public MailRuleEngine(
@@ -29,8 +41,12 @@ public sealed class MailRuleEngine
         IMailGateway gateway,
         MailRepository mails,
         MailRuleRepository rules,
+        IMailClientGateway client,
+        IMailSender sender,
         ILogger<MailRuleEngine> logger)
     {
+        _client = client;
+        _sender = sender;
         _accounts = accounts;
         _gateway = gateway;
         _mails = mails;
@@ -64,7 +80,9 @@ public sealed class MailRuleEngine
         CancellationToken ct)
     {
         var accounts = (await _accounts.ListEnabledAsync(ImapObserver.SourceKey, ct)).ToDictionary(a => a.Id);
-        var handled = await _rules.HandledKeysAsync(mails.Select(MailRuleMatcher.MailKey).ToList(), ct);
+        var keys = mails.Select(MailRuleMatcher.MailKey).ToList();
+        var handled = await _rules.HandledKeysAsync([.. keys, .. keys.Select(k => ForwardKeyPrefix + k)], ct);
+        var forwards = 0;
 
         var applied = 0;
         var errors = 0;
@@ -85,8 +103,20 @@ public sealed class MailRuleEngine
                 continue;
             }
 
+            var forwarding = tick
+                ? outcome.Matched
+                    .Where(r => r.ForwardActive && !handled.Contains((r.Id, mail.AccountId, ForwardKeyPrefix + key)))
+                    .ToList()
+                : [];
+            if (forwarding.Count > 0 && forwards + forwarding.Count > MaxForwardsPerRun) continue; // nächster Durchlauf
+
             try
             {
+                foreach (var rule in forwarding)
+                {
+                    forwards++;
+                    await ForwardAsync(account, mail, rule, key, now, ct);
+                }
                 var target = await ApplyAsync(account, mail, outcome, now, ct);
                 foreach (var rule in outcome.Matched)
                 {
@@ -111,6 +141,45 @@ public sealed class MailRuleEngine
         }
 
         return new MailRuleRunResult(applied, errors, examples);
+    }
+
+    /// <summary>
+    /// Leitet eine Mail weiter und protokolliert das sofort: scheitert danach eine andere Aktion, wird
+    /// beim nächsten Versuch nicht noch einmal weitergeleitet.
+    /// </summary>
+    private async Task ForwardAsync(
+        SourceAccount account, MailMessage mail, MailRule rule, string key,
+        DateTimeOffset now, CancellationToken ct)
+    {
+        var to = rule.Actions.ForwardTo!;
+        var original = await _client.LoadRawAsync(account, mail.Folder, mail.Uid, ct)
+            ?? throw new ArgumentException("Die Mail wurde zum Weiterleiten nicht gefunden.");
+        // Unter der UID muss noch dieselbe Mail liegen.
+        if (mail.MessageId is not null
+            && !string.Equals(ImapMailGateway.NormalizeId(original.MessageId), mail.MessageId, StringComparison.Ordinal))
+        {
+            throw new MailPolicyException("Unter der UID liegt inzwischen eine andere Mail.");
+        }
+
+        // Schleifen: schon von einer Regel weitergeleitet, zurück an den Absender oder ins selbe Postfach.
+        var self = ImapCredentials.Parse(account.CredentialsJson).EffectiveFromAddress;
+        var loop = original.Headers.Contains(MailComposer.ForwardedHeader)
+            || string.Equals(to, mail.FromAddress, StringComparison.OrdinalIgnoreCase)
+            || string.Equals(to, self, StringComparison.OrdinalIgnoreCase);
+        string note;
+        if (loop)
+        {
+            note = $"nicht weitergeleitet an {to} (würde eine Schleife ergeben)";
+        }
+        else
+        {
+            await _sender.SendAsync(account, MailComposer.BuildRuleForward(account, original, to, rule.Name), ct);
+            note = $"weitergeleitet an {to}";
+        }
+
+        await _rules.AddLogAsync(new MailRuleLogEntry(
+            rule.Id, rule.Name, account.Id, ForwardKeyPrefix + key, mail.MessageId, mail.Subject, mail.FromAddress,
+            note, mail.Folder, null, now), CancellationToken.None);
     }
 
     /// <summary>Führt die Aktionen aus; liefert den Zielordner, falls verschoben wurde.</summary>
@@ -156,6 +225,10 @@ public sealed class MailRuleEngine
         if (rule == outcome.MoveRule && target is not null) parts.Add($"verschoben nach {target}");
         if (rule.Actions.MarkSeen) parts.Add("gelesen");
         if (rule.Actions.SetImportance is { } i) parts.Add($"Wichtigkeit {i.ToWire()}");
+        if (parts.Count == 0 && !string.IsNullOrWhiteSpace(rule.Actions.ForwardTo))
+        {
+            return rule.ForwardActive ? "Weiterleitung geprüft" : "Weiterleitung noch nicht bestätigt";
+        }
         return parts.Count == 0 ? "keine Aktion (von früherer Regel überlagert)" : string.Join("; ", parts);
     }
 }

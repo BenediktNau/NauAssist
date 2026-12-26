@@ -47,11 +47,18 @@ const MARKDOWN_COMPONENTS: Components = {
       <table className="border-collapse text-sm">{children}</table>
     </div>
   ),
-  th: ({ children }) => (
-    <th className="border border-nau-line px-2 py-1 text-left font-semibold">{children}</th>
+  // `style` trägt die Spaltenausrichtung aus dem Markdown (`---:`).
+  th: ({ children, style }) => (
+    <th style={style} className="border border-nau-line px-2 py-1 text-left font-semibold">
+      {children}
+    </th>
   ),
-  td: ({ children }) => <td className="border border-nau-line px-2 py-1 align-top">{children}</td>,
-  img: ({ src, alt }) => <img src={src} alt={alt} className="max-w-full" />,
+  td: ({ children, style }) => (
+    <td style={style} className="border border-nau-line px-2 py-1 align-top">
+      {children}
+    </td>
+  ),
+  img: ({ src, alt, title }) => <img src={src} alt={alt} title={title} className="max-w-full" />,
 };
 
 function formatStamp(iso: string): string {

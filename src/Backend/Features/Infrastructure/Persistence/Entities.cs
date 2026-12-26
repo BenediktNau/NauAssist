@@ -107,6 +107,8 @@ public sealed class SourceAccountRow
     public string CredentialsJson { get; set; } = "";
     public string AllowlistJson { get; set; } = "[]";
     public bool Enabled { get; set; } = true;
+    /// <summary>Kennfarbe des Postfachs im Mail-Client (#rrggbb); null = automatisch.</summary>
+    public string? Color { get; set; }
     public DateTimeOffset CreatedAt { get; set; }
     public DateTimeOffset UpdatedAt { get; set; }
 }
@@ -210,7 +212,24 @@ public sealed class MailRuleRow
     public string? MoveToFolder { get; set; }
     public bool MarkSeen { get; set; }
     public string? SetImportance { get; set; }
+    public string? ForwardTo { get; set; }
+    /// <summary>Wann der Nutzer die Weiterleitung selbst bestätigt hat; null = es wird nichts weitergeleitet.</summary>
+    public DateTimeOffset? ForwardConfirmedAt { get; set; }
     public DateTimeOffset EffectiveFrom { get; set; }
+    public DateTimeOffset CreatedAt { get; set; }
+    public DateTimeOffset UpdatedAt { get; set; }
+}
+
+/// <summary>Entwurf bzw. Postausgang des Mail-Clients.</summary>
+public sealed class MailDraftRow
+{
+    public long Id { get; set; }
+    public string UserId { get; set; } = "";
+    public long AccountId { get; set; }
+    public string Status { get; set; } = "draft";
+    public string ContentJson { get; set; } = "{}";
+    public DateTimeOffset? SendAt { get; set; }
+    public string? Error { get; set; }
     public DateTimeOffset CreatedAt { get; set; }
     public DateTimeOffset UpdatedAt { get; set; }
 }

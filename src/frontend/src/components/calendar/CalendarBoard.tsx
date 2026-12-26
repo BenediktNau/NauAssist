@@ -28,12 +28,16 @@ import { EventPopover, type PopoverState } from "./EventPopover";
 import { EventEditor, type EditorState } from "./EventEditor";
 import { CategoryColors, type CategoryColorContext } from "./eventColors";
 import { parseEvents, type ParsedEvent } from "./utils";
+import { useQuery } from "@tanstack/react-query";
+import { listSuggestions } from "@/api/suggestions";
+import { suggestionKey, useNotifications } from "@/lib/notificationContext";
 import { categorizeEvents, NotConnectedError } from "@/api/calendar";
 import { useIsMobile, isMobileViewport } from "@/hooks/useIsMobile";
 import { PageLoader } from "@/components/nau/PageLoader";
 import { SwipeZone } from "@/components/nau/SwipeZone";
 import type { SwipeDir } from "@/hooks/useSwipe";
 import {
+  queryKeys,
   useCalendarRangeQuery,
   useCalendarSettingsQuery,
   useCategoriesQuery,
@@ -52,6 +56,8 @@ interface CalendarBoardProps {
   onNavigate: (page: AppPage) => void;
   /** Aktive Vorschläge aus dem Chat — werden im WeekView als Ghost-Events angezeigt. */
   proposals?: ActiveProposals | null;
+  /** Springt zu diesem Tag (aus einer Benachrichtigung); `seq` zählt je Sprung hoch. */
+  focus?: { date: Date; seq: number } | null;
   /** Klick auf einen Vorschlags-Ghost akzeptiert den Slot. */
   onPickProposal?: (slot: SlotInfo) => void;
 }
@@ -64,6 +70,7 @@ export function CalendarBoard({
   onNavigate,
   proposals,
   onPickProposal,
+  focus,
 }: CalendarBoardProps) {
   const isMobile = useIsMobile();
   const compact = variant === "compact";
@@ -195,19 +202,41 @@ export function CalendarBoard({
   const titleLabel = useMemo(() => formatTitle(view, anchor), [view, anchor]);
   const subtitle = useMemo(() => formatSubtitle(view, range), [view, range]);
 
-  const parsedProposals = useMemo<ParsedProposal[]>(() => {
+  // Offene Terminvorschläge aus Nachrichten stehen gestrichelt im Kalender; ein Klick fragt nach.
+  const notifications = useNotifications();
+  const suggestionsQuery = useQuery({
+    queryKey: queryKeys.suggestions("pending"),
+    queryFn: () => listSuggestions("pending"),
+  });
+  const suggested = useMemo(() => {
+    const now = new Date();
+    return (suggestionsQuery.data ?? []).flatMap((s) =>
+      s.slots.flatMap((slot) => {
+        const parsed = toProposal({ start: slot.start, end: slot.end, note: s.topic ?? "Vorschlag von Nau" });
+        return parsed && parsed.endDate > now ? [{ ...parsed, suggestionId: s.id }] : [];
+      }),
+    );
+  }, [suggestionsQuery.data]);
+  const suggestionCount = new Set(suggested.map((s) => s.suggestionId)).size;
+
+  const chatProposals = useMemo<ParsedProposal[]>(() => {
     if (!proposals) return [];
-    return proposals.slots
-      .map((s) => {
-        const start = parseISO(s.start);
-        const end = parseISO(s.end);
-        if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime())) {
-          return null;
-        }
-        return { slot: s, startDate: start, endDate: end };
-      })
-      .filter((p): p is ParsedProposal => p !== null);
+    return proposals.slots.map(toProposal).filter((p): p is ParsedProposal => p !== null);
   }, [proposals]);
+  const parsedProposals = useMemo(() => [...chatProposals, ...suggested], [chatProposals, suggested]);
+
+  const pickProposal = (slot: SlotInfo) => {
+    const hit = suggested.find((s) => s.slot === slot);
+    if (hit) notifications.show(suggestionKey(hit.suggestionId));
+    else onPickProposal?.(slot);
+  };
+
+  const [focusSeq, setFocusSeq] = useState(0);
+  if (focus && focus.seq !== focusSeq) {
+    setFocusSeq(focus.seq);
+    setAnchor(focus.date);
+    setView(isMobile ? "day" : "week");
+  }
 
   // Auto-Jump: bei neuen Proposals (messageId-Wechsel) Anchor auf ersten Slot setzen
   // und in die Woche-Ansicht wechseln, damit der Nutzer sie sofort einschätzen kann.
@@ -220,11 +249,11 @@ export function CalendarBoard({
     }
     if (id === lastProposalsIdRef.current) return;
     lastProposalsIdRef.current = id;
-    if (parsedProposals.length === 0) return;
-    setAnchor(parsedProposals[0].startDate);
+    if (chatProposals.length === 0) return;
+    setAnchor(chatProposals[0].startDate);
     // Auf dem Handy in die Tagesansicht des Vorschlags springen, sonst Woche.
     setView(isMobileViewport() ? "day" : "week");
-  }, [proposals?.messageId, parsedProposals]);
+  }, [proposals?.messageId, chatProposals]);
 
   const swipeSeq = swipe?.seq ?? 0;
 
@@ -356,6 +385,16 @@ export function CalendarBoard({
           />
         )}
       </div>
+      {suggestionCount > 0 && (
+        <button
+          type="button"
+          onClick={() => notifications.show(suggestionKey(suggested[0].suggestionId))}
+          className="inline-flex min-h-10 cursor-pointer items-center gap-2 self-start rounded-xl border border-dashed border-nau-accent/60 bg-nau-accent/[0.08] px-3 font-sans text-[13px] text-nau-accent"
+        >
+          <Sparkles size={14} strokeWidth={1.8} />
+          {suggestionCount === 1 ? "1 Vorschlag von Nau" : `${suggestionCount} Vorschläge von Nau`}
+        </button>
+      )}
       {colorizeState && !colorizeState.busy && (
         <div className="flex flex-wrap items-center gap-3 font-sans text-[13px] text-nau-fg-dim">
           <span>{colorizeState.message}</span>
@@ -391,6 +430,8 @@ export function CalendarBoard({
       until={range.to}
       onHoverEvent={handleHoverEvent}
       onClickEvent={handleClickEvent}
+      proposals={suggested}
+      onPickProposal={pickProposal}
       onLoadMore={() => setAgendaDays((d) => d + AGENDA_STEP_DAYS)}
       loadingMore={eventsQuery.isFetching}
     />
@@ -413,7 +454,7 @@ export function CalendarBoard({
           onHoverEvent={handleHoverEvent}
           onClickEvent={handleClickEvent}
           proposals={parsedProposals}
-          onPickProposal={onPickProposal}
+          onPickProposal={pickProposal}
           onCreateAt={openCreate}
         />
       </FitBox>
@@ -432,7 +473,7 @@ export function CalendarBoard({
         onHoverEvent={handleHoverEvent}
         onClickEvent={handleClickEvent}
         proposals={parsedProposals}
-        onPickProposal={onPickProposal}
+        onPickProposal={pickProposal}
         onCreateAt={openCreate}
       />
     </FitBox>
@@ -502,6 +543,13 @@ export function CalendarBoard({
       <EventEditor state={editor} onClose={() => setEditor(null)} onSaved={handleSaved} />
     </CategoryColors.Provider>
   );
+}
+
+function toProposal(slot: SlotInfo): ParsedProposal | null {
+  const startDate = parseISO(slot.start);
+  const endDate = parseISO(slot.end);
+  if (Number.isNaN(startDate.getTime()) || Number.isNaN(endDate.getTime())) return null;
+  return { slot, startDate, endDate };
 }
 
 /** Neben dem Chat: misst die freie Höhe, damit das Raster sie ausfüllt. */

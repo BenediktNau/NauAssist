@@ -22,6 +22,8 @@ public sealed partial class ImapMailGateway : IMailGateway
     private static readonly string[] SentNames = ["Sent", "Gesendet", "Sent Items", "Sent Messages", "Gesendete Elemente"];
     private static readonly string[] TrashNames = ["Trash", "Papierkorb", "Deleted Items", "Deleted Messages", "Gelöschte Elemente"];
     private static readonly string[] ArchiveNames = ["Archive", "Archiv", "Archives"];
+    private static readonly string[] DraftNames = ["Drafts", "Entwürfe", "Draft"];
+    private static readonly string[] JunkNames = ["Junk", "Spam", "Junk E-Mail", "Junk Email", "Bulk Mail"];
 
     private static readonly HashSet<string> AutomationHeaders = new(StringComparer.OrdinalIgnoreCase)
     {
@@ -207,7 +209,7 @@ public sealed partial class ImapMailGateway : IMailGateway
         }
     }
 
-    private static async Task<IReadOnlyList<IMailFolder>> AllFoldersAsync(
+    internal static async Task<IReadOnlyList<IMailFolder>> AllFoldersAsync(
         MailKit.Net.Imap.ImapClient client, CancellationToken ct)
     {
         var folders = await client.GetFoldersAsync(client.PersonalNamespaces[0], cancellationToken: ct);
@@ -217,7 +219,7 @@ public sealed partial class ImapMailGateway : IMailGateway
     }
 
     /// <summary>Legt einen (ggf. verschachtelten) Ordner an — Ebene für Ebene, mit dem Trennzeichen des Servers.</summary>
-    private static async Task<IMailFolder> CreateFolderPathAsync(
+    internal static async Task<IMailFolder> CreateFolderPathAsync(
         MailKit.Net.Imap.ImapClient client, string path, CancellationToken ct)
     {
         var current = client.GetFolder(client.PersonalNamespaces[0]);
@@ -233,22 +235,46 @@ public sealed partial class ImapMailGateway : IMailGateway
         return current;
     }
 
-    private static bool IsLogicalName(string name) =>
-        name is MailFolders.Inbox or MailFolders.Sent or MailFolders.Trash or MailFolders.Archive;
+    internal static bool IsLogicalName(string name) =>
+        name is MailFolders.Inbox or MailFolders.Sent or MailFolders.Trash or MailFolders.Archive
+            or MailFolders.Drafts or MailFolders.Junk;
 
-    private static async Task<IMailFolder?> ResolveAsync(
+    /// <summary>Logische Rolle eines Server-Ordners (SPECIAL-USE, sonst nach Namen) oder null.</summary>
+    internal static string? KindOf(FolderAttributes attributes, string fullName, string name)
+    {
+        if (fullName.Equals("INBOX", StringComparison.OrdinalIgnoreCase)) return MailFolders.Inbox;
+        if ((attributes & FolderAttributes.Drafts) != 0) return MailFolders.Drafts;
+        if ((attributes & FolderAttributes.Sent) != 0) return MailFolders.Sent;
+        if ((attributes & FolderAttributes.Archive) != 0) return MailFolders.Archive;
+        if ((attributes & FolderAttributes.Junk) != 0) return MailFolders.Junk;
+        if ((attributes & FolderAttributes.Trash) != 0) return MailFolders.Trash;
+        if ((attributes & FolderAttributes.All) != 0) return "all";
+        if ((attributes & FolderAttributes.Flagged) != 0) return "flagged";
+
+        bool Is(string[] names) => names.Contains(name, StringComparer.OrdinalIgnoreCase);
+        if (Is(DraftNames)) return MailFolders.Drafts;
+        if (Is(SentNames)) return MailFolders.Sent;
+        if (Is(ArchiveNames)) return MailFolders.Archive;
+        if (Is(JunkNames)) return MailFolders.Junk;
+        if (Is(TrashNames)) return MailFolders.Trash;
+        return null;
+    }
+
+    internal static async Task<IMailFolder?> ResolveAsync(
         MailKit.Net.Imap.ImapClient client, string name, CancellationToken ct)
     {
         var key = name.Trim();
         if (key.Equals(MailFolders.Inbox, StringComparison.OrdinalIgnoreCase)) return client.Inbox;
 
         var lower = key.ToLowerInvariant();
-        if (lower is MailFolders.Sent or MailFolders.Trash or MailFolders.Archive)
+        if (IsLogicalName(lower))
         {
             var (special, attribute, fallbackNames) = lower switch
             {
                 MailFolders.Sent => (SpecialFolder.Sent, FolderAttributes.Sent, SentNames),
                 MailFolders.Trash => (SpecialFolder.Trash, FolderAttributes.Trash, TrashNames),
+                MailFolders.Drafts => (SpecialFolder.Drafts, FolderAttributes.Drafts, DraftNames),
+                MailFolders.Junk => (SpecialFolder.Junk, FolderAttributes.Junk, JunkNames),
                 _ => (SpecialFolder.Archive, FolderAttributes.Archive, ArchiveNames),
             };
 
@@ -260,7 +286,11 @@ public sealed partial class ImapMailGateway : IMailGateway
 
             var all = await AllFoldersAsync(client, ct);
             return all.FirstOrDefault(f => (f.Attributes & attribute) != 0)
-                ?? all.FirstOrDefault(f => fallbackNames.Contains(f.Name, StringComparer.OrdinalIgnoreCase));
+                ?? all.FirstOrDefault(f => fallbackNames.Contains(f.Name, StringComparer.OrdinalIgnoreCase))
+                // Gmail hat keinen Archiv-Ordner: Archivieren heißt dort "Alle Nachrichten".
+                ?? (lower == MailFolders.Archive
+                    ? all.FirstOrDefault(f => (f.Attributes & FolderAttributes.All) != 0)
+                    : null);
         }
 
         var folders = await AllFoldersAsync(client, ct);
@@ -363,15 +393,15 @@ public sealed partial class ImapMailGateway : IMailGateway
         return id.Trim().Trim('<', '>').Trim();
     }
 
-    private static string StripHtml(string html)
+    internal static string StripHtml(string html)
     {
         var noTags = Regex.Replace(html, "<[^>]+>", " ");
         return CollapseWhitespace(noTags);
     }
 
-    private static string CollapseWhitespace(string s) => Regex.Replace(s, "\\s+", " ").Trim();
+    internal static string CollapseWhitespace(string s) => Regex.Replace(s, "\\s+", " ").Trim();
 
-    private static string Truncate(string s, int max) => s.Length <= max ? s : s[..max] + "…";
+    internal static string Truncate(string s, int max) => s.Length <= max ? s : s[..max] + "…";
 
     [GeneratedRegex(@"^(no[-_.]?reply|do[-_.]?not[-_.]?reply|noreply|mailer-daemon|notifications?|newsletter)@",
         RegexOptions.IgnoreCase)]

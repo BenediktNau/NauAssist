@@ -25,7 +25,18 @@ public sealed record MailRuleLogEntry(
     string Actions,
     string SourceFolder,
     string? TargetFolder,
-    DateTimeOffset AppliedAt);
+    DateTimeOffset AppliedAt,
+    long Id = 0);
+
+/// <summary>Wer eine Regel ändert. Nur der Nutzer selbst kann Weiterleitungen bestätigen.</summary>
+public enum MailRuleEditor
+{
+    /// <summary>Über ein Agent-Tool: jede Änderung an einer Weiterleitung hebt die Bestätigung auf.</summary>
+    Agent,
+
+    /// <summary>Über die Oberfläche des Mail-Clients.</summary>
+    User,
+}
 
 public sealed record MailRuleProposal(long Id, string Kind, long? RuleId, string PayloadJson, DateTimeOffset CreatedAt);
 
@@ -94,12 +105,22 @@ public sealed class MailRuleRepository
         return Map(row);
     }
 
-    public async Task<MailRule?> UpdateAsync(long id, MailRulePatch patch, DateTimeOffset now, CancellationToken ct)
+    /// <summary>
+    /// Ändert eine Regel. Die Bestätigung einer Weiterleitung gilt für genau das, was der Nutzer
+    /// gesehen hat: ändern sich Adresse, Bedingungen oder Postfach, muss er neu bestätigen. Schaltet
+    /// der Agent eine pausierte Weiterleitung wieder ein, ebenfalls.
+    /// </summary>
+    public async Task<MailRule?> UpdateAsync(
+        long id, MailRulePatch patch, DateTimeOffset now, CancellationToken ct,
+        MailRuleEditor editor = MailRuleEditor.Agent)
     {
         await using var db = _db.CreateContext();
         var userId = _user.UserId;
         var row = await db.MailRules.FirstOrDefaultAsync(r => r.Id == id && r.UserId == userId, ct);
         if (row is null) return null;
+
+        var before = Scope(row);
+        var wasEnabled = row.Enabled;
 
         if (!string.IsNullOrWhiteSpace(patch.Name)) row.Name = patch.Name.Trim();
         if (patch.ClearAccount) row.AccountId = null;
@@ -108,12 +129,42 @@ public sealed class MailRuleRepository
         if (patch.Enabled is not null) row.Enabled = patch.Enabled.Value;
         if (patch.Conditions is not null)
         {
+            var old = Scope(row);
             Apply(row, patch.Conditions);
-            row.EffectiveFrom = now;
+            // Unverändert gespeicherte Bedingungen sollen keine wartenden Mails aussperren.
+            if (editor == MailRuleEditor.Agent || Scope(row) != old) row.EffectiveFrom = now;
         }
         if (patch.Actions is not null) Apply(row, patch.Actions);
+        if (Scope(row) != before || (editor == MailRuleEditor.Agent && row.Enabled && !wasEnabled))
+        {
+            row.ForwardConfirmedAt = null;
+        }
         row.UpdatedAt = now;
 
+        await db.SaveChangesAsync(ct);
+        return Map(row);
+    }
+
+    /// <summary>
+    /// Bestätigung der Weiterleitung durch den Nutzer. Gilt nur, wenn die Regel noch genau so ist, wie
+    /// er sie gesehen hat (<paramref name="address"/>, <paramref name="seenVersion"/>). Darf
+    /// ausschließlich vom Endpoint der Oberfläche gerufen werden, nie von einem Agent-Tool.
+    /// </summary>
+    public async Task<MailRule?> ConfirmForwardAsync(
+        long id, string address, DateTimeOffset seenVersion, DateTimeOffset now, CancellationToken ct)
+    {
+        await using var db = _db.CreateContext();
+        var userId = _user.UserId;
+        var row = await db.MailRules.FirstOrDefaultAsync(r => r.Id == id && r.UserId == userId, ct);
+        if (row?.ForwardTo is null
+            || !string.Equals(row.ForwardTo, address.Trim(), StringComparison.OrdinalIgnoreCase)
+            || row.UpdatedAt.ToUnixTimeMilliseconds() != seenVersion.ToUnixTimeMilliseconds())
+        {
+            return null;
+        }
+        row.ForwardConfirmedAt = now;
+        // Mails, die vor der Bestätigung eingingen, werden nicht nachträglich weitergeleitet.
+        row.EffectiveFrom = now;
         await db.SaveChangesAsync(ct);
         return Map(row);
     }
@@ -226,7 +277,17 @@ public sealed class MailRuleRepository
             .ToListAsync(ct);
         return rows.Select(l => new MailRuleLogEntry(
             l.RuleId, l.RuleName, l.AccountId, l.MailKey, l.MessageId, l.Subject, l.FromAddress,
-            l.Actions, l.SourceFolder, l.TargetFolder, l.AppliedAt)).ToList();
+            l.Actions, l.SourceFolder, l.TargetFolder, l.AppliedAt, l.Id)).ToList();
+    }
+
+    public async Task<MailRuleLogEntry?> GetLogAsync(long id, CancellationToken ct)
+    {
+        await using var db = _db.CreateContext();
+        var userId = _user.UserId;
+        var l = await db.MailRuleLog.AsNoTracking().FirstOrDefaultAsync(x => x.Id == id && x.UserId == userId, ct);
+        return l is null ? null : new MailRuleLogEntry(
+            l.RuleId, l.RuleName, l.AccountId, l.MailKey, l.MessageId, l.Subject, l.FromAddress,
+            l.Actions, l.SourceFolder, l.TargetFolder, l.AppliedAt, l.Id);
     }
 
     public async Task<MailRuleProposal> AddProposalAsync(
@@ -267,6 +328,16 @@ public sealed class MailRuleRepository
         return rows.Where(p => p.CreatedAt >= notBefore).Select(Map).ToList();
     }
 
+    public async Task DismissProposalAsync(long id, DateTimeOffset now, CancellationToken ct)
+    {
+        await using var db = _db.CreateContext();
+        var userId = _user.UserId;
+        await db.MailRuleProposals.Where(p => p.Id == id && p.UserId == userId && p.Status == "pending")
+            .ExecuteUpdateAsync(s => s
+                .SetProperty(p => p.Status, "dismissed")
+                .SetProperty(p => p.ExecutedAt, (DateTimeOffset?)now), ct);
+    }
+
     public async Task MarkProposalExecutedAsync(long id, DateTimeOffset now, CancellationToken ct)
     {
         await using var db = _db.CreateContext();
@@ -290,7 +361,12 @@ public sealed class MailRuleRepository
         row.MoveToFolder = Clean(a.MoveToFolder);
         row.MarkSeen = a.MarkSeen;
         row.SetImportance = a.SetImportance?.ToWire();
+        row.ForwardTo = Clean(a.ForwardTo)?.ToLowerInvariant();
     }
+
+    /// <summary>Alles, worauf sich eine Weiterleitungs-Bestätigung bezieht.</summary>
+    private static (long?, string?, string?, string?, string?, string?) Scope(MailRuleRow r) =>
+        (r.AccountId, r.FromAddress, r.FromDomain, r.ToContains, r.SubjectContains, r.ForwardTo);
 
     private static string? Clean(string? s) => string.IsNullOrWhiteSpace(s) ? null : s.Trim();
 
@@ -304,10 +380,12 @@ public sealed class MailRuleRepository
         new MailRuleActions(
             r.MoveToFolder,
             r.MarkSeen,
-            r.SetImportance is null ? null : MailImportanceExtensions.ParseWire(r.SetImportance)),
+            r.SetImportance is null ? null : MailImportanceExtensions.ParseWire(r.SetImportance),
+            r.ForwardTo),
         r.EffectiveFrom,
         r.CreatedAt,
-        r.UpdatedAt);
+        r.UpdatedAt,
+        r.ForwardConfirmedAt);
 
     private static MailRuleProposal Map(MailRuleProposalRow p) => new(p.Id, p.Kind, p.RuleId, p.PayloadJson, p.CreatedAt);
 }

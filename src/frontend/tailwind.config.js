@@ -97,6 +97,10 @@ export default {
           from: { opacity: "0" },
           to: { opacity: "1" },
         },
+        "nau-drop": {
+          from: { transform: "translateY(-120%)" },
+          to: { transform: "translateY(0)" },
+        },
         "page-switch-right": {
           from: { opacity: "0", transform: "translateX(14px)" },
           to: { opacity: "1", transform: "translateX(0)" },
@@ -113,6 +117,7 @@ export default {
         "nau-blink": "nau-blink 0.8s steps(1) infinite",
         "nau-mech-open": "nau-mech-open 240ms cubic-bezier(0.22, 1, 0.36, 1) both",
         "nau-mech-fade": "nau-mech-fade 200ms ease-out both",
+        "nau-drop": "nau-drop 380ms cubic-bezier(0.22, 1, 0.36, 1)",
         "page-switch-right": "page-switch-right 320ms cubic-bezier(0.22, 1, 0.36, 1)",
         "page-switch-left": "page-switch-left 320ms cubic-bezier(0.22, 1, 0.36, 1)",
       },

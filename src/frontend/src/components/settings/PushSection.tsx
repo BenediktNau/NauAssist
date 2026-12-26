@@ -110,8 +110,8 @@ export function PushSection({ anchor }: PushSectionProps) {
         title="Aufs Handy."
         kicker={
           <>
-            Web Push für PWAs &mdash; tippe auf die Benachrichtigung und springst direkt in die
-            Empfehlungen. Auf iOS musst du die App vorher per &quot;Zum Home-Bildschirm
+            Web Push für PWAs &mdash; ein Tipp auf die Benachrichtigung öffnet den Vorschlag direkt
+            in der App. Auf iOS musst du die App vorher per &quot;Zum Home-Bildschirm
             hinzufügen&quot; installieren (iOS 16.4+).
           </>
         }

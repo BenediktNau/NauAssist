@@ -184,6 +184,16 @@ public sealed class MailRepository
             .ExecuteUpdateAsync(s => s.SetProperty(m => m.NudgedAt, (DateTimeOffset?)now), ct);
     }
 
+    /// <summary>In der App beantwortet: gilt sofort, nicht erst nach dem nächsten Abgleich.</summary>
+    public async Task MarkRepliedAsync(long accountId, string messageId, DateTimeOffset now, CancellationToken ct)
+    {
+        await using var db = _db.CreateContext();
+        var userId = _user.UserId;
+        await db.MailMessages
+            .Where(m => m.UserId == userId && m.AccountId == accountId && m.MessageId == messageId && m.RepliedAt == null)
+            .ExecuteUpdateAsync(s => s.SetProperty(m => m.RepliedAt, (DateTimeOffset?)now), ct);
+    }
+
     /// <summary>User will an diese Mail nicht mehr erinnert werden.</summary>
     public async Task<bool> DismissAsync(long accountId, string folder, uint uid, DateTimeOffset now, CancellationToken ct)
     {
@@ -215,6 +225,32 @@ public sealed class MailRepository
             .OrderBy(m => m.ReceivedAt)
             .ToListAsync(ct);
         return rows.Select(Map).ToList();
+    }
+
+    /// <summary>Einstufung eingehender Mails nach Postfach und Message-ID (für die Liste im Mail-Client).</summary>
+    public async Task<IReadOnlyDictionary<(long AccountId, string MessageId), MailTriageInfo>> ListTriageAsync(CancellationToken ct)
+    {
+        await using var db = _db.CreateContext();
+        var userId = _user.UserId;
+        var rows = await db.MailMessages.AsNoTracking()
+            .Where(m => m.UserId == userId && m.Direction == "in" && m.MessageId != null && m.TriagedAt != null)
+            .Select(m => new { m.AccountId, m.MessageId, m.Importance, m.NeedsReply, m.RepliedAt, m.DismissedAt, m.TriageReason })
+            .ToListAsync(ct);
+        return rows.GroupBy(r => (r.AccountId, r.MessageId!)).ToDictionary(
+            g => g.Key,
+            g => g.Select(r => new MailTriageInfo(
+                r.Importance, r.NeedsReply && r.RepliedAt == null && r.DismissedAt == null, r.TriageReason)).First());
+    }
+
+    /// <summary>Zieht den Gelesen-Status im Spiegel sofort nach (sonst erst beim nächsten Abgleich).</summary>
+    public async Task SetSeenAsync(long accountId, string folder, IReadOnlyList<uint> uids, bool seen, CancellationToken ct)
+    {
+        await using var db = _db.CreateContext();
+        var userId = _user.UserId;
+        var ids = uids.Select(u => (long)u).ToList();
+        await db.MailMessages
+            .Where(m => m.UserId == userId && m.AccountId == accountId && m.Folder == folder && ids.Contains(m.Uid))
+            .ExecuteUpdateAsync(s => s.SetProperty(m => m.Seen, seen), ct);
     }
 
     private static string Wire(MailDirection d) => d == MailDirection.In ? "in" : "out";

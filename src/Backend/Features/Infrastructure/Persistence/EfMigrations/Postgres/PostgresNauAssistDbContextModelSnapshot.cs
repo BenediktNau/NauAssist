@@ -16,7 +16,7 @@ partial class PostgresNauAssistDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261219131822_MailRules";
+    public override string LastMigrationId => "20261225233023_MailClient";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -268,6 +268,61 @@ partial class PostgresNauAssistDbContextModelSnapshot : ModelSnapshot
                 b.HasKey("Id");
 
                 b.ToTable("mail_deletion_requests");
+            });
+
+        modelBuilder.Entity("NauAssist.Backend.Features.Infrastructure.Persistence.MailDraftRow", b =>
+            {
+                var id = b.Property<long>("Id")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("bigint")
+                    .HasColumnName("id");
+
+                NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(id);
+
+                b.Property<long>("AccountId")
+                    .HasColumnType("bigint")
+                    .HasColumnName("account_id");
+
+                b.Property<string>("ContentJson")
+                    .IsRequired()
+                    .HasColumnType("text")
+                    .HasColumnName("content_json");
+
+                b.Property<DateTimeOffset>("CreatedAt")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("created_at");
+
+                b.Property<string>("Error")
+                    .HasColumnType("text")
+                    .HasColumnName("error");
+
+                b.Property<DateTimeOffset?>("SendAt")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("send_at");
+
+                b.Property<string>("Status")
+                    .IsRequired()
+                    .HasColumnType("text")
+                    .HasColumnName("status");
+
+                b.Property<DateTimeOffset>("UpdatedAt")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("updated_at");
+
+                b.Property<string>("UserId")
+                    .IsRequired()
+                    .HasColumnType("text")
+                    .HasColumnName("user_id");
+
+                b.HasKey("Id");
+
+                b.HasIndex("Status")
+                    .HasDatabaseName("ix_mail_drafts_status");
+
+                b.HasIndex("UserId")
+                    .HasDatabaseName("ix_mail_drafts_user");
+
+                b.ToTable("mail_drafts");
             });
 
         modelBuilder.Entity("NauAssist.Backend.Features.Infrastructure.Persistence.MailMessageRow", b =>
@@ -565,6 +620,14 @@ partial class PostgresNauAssistDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("boolean")
                     .HasColumnName("enabled");
 
+                b.Property<DateTimeOffset?>("ForwardConfirmedAt")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("forward_confirmed_at");
+
+                b.Property<string>("ForwardTo")
+                    .HasColumnType("text")
+                    .HasColumnName("forward_to");
+
                 b.Property<string>("FromAddress")
                     .HasColumnType("text")
                     .HasColumnName("from_address");
@@ -840,6 +903,10 @@ partial class PostgresNauAssistDbContextModelSnapshot : ModelSnapshot
                     .IsRequired()
                     .HasColumnType("text")
                     .HasColumnName("allowlist_json");
+
+                b.Property<string>("Color")
+                    .HasColumnType("text")
+                    .HasColumnName("color");
 
                 b.Property<DateTimeOffset>("CreatedAt")
                     .HasColumnType("timestamp with time zone")

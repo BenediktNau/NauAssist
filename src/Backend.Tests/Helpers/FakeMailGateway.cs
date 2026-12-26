@@ -1,10 +1,12 @@
 using NauAssist.Backend.Features.AutonomousAgent.Sources;
+using MimeKit;
 using NauAssist.Backend.Features.Mail;
+using NauAssist.Backend.Features.Mail.Client;
 
 namespace NauAssist.Backend.Tests.Helpers;
 
 /// <summary>In-Memory-Postfach mit denselben Regeln wie der echte Gateway (Papierkorb-Sperre).</summary>
-public sealed class FakeMailGateway : IMailGateway
+public sealed class FakeMailGateway : IMailGateway, IMailClientGateway
 {
     public const string InboxName = "INBOX";
     public const string SentName = "Sent";
@@ -114,6 +116,111 @@ public sealed class FakeMailGateway : IMailGateway
         return Task.CompletedTask;
     }
 
+    // --- Mail-Client ---
+
+    /// <summary>Ganze Nachrichten für <see cref="LoadRawAsync"/>; ohne Eintrag wird eine einfache erzeugt.</summary>
+    public Dictionary<uint, MimeMessage> Raw { get; } = [];
+    public List<MimeMessage> SentCopies { get; } = [];
+    public List<(string Folder, uint Uid)> AnsweredCalls { get; } = [];
+    public HashSet<long> BrokenAccounts { get; } = [];
+
+    /// <summary>Beschränkt einen Ordnerinhalt auf Postfächer (sonst sieht jedes Konto alles).</summary>
+    public Func<SourceAccount, MailSummary, bool> Visible { get; set; } = (_, _) => true;
+
+    public Task<IReadOnlyList<MailFolderInfo>> FoldersAsync(SourceAccount account, CancellationToken ct)
+    {
+        Check(account);
+        return Task.FromResult<IReadOnlyList<MailFolderInfo>>(Folders.Select(f => new MailFolderInfo(
+            f.Key, f.Key, ImapMailGateway.KindOf(MailKit.FolderAttributes.None, f.Key, f.Key),
+            f.Value.Count(m => !m.Seen), f.Value.Count)).ToList());
+    }
+
+    public Task<MailPage> ListAsync(
+        SourceAccount account, string folder, MailListQuery query, uint? beforeUid, int limit, CancellationToken ct)
+    {
+        Check(account);
+        var hits = Folders[Resolve(folder)!]
+            .Where(m => Visible(account, m) && (beforeUid is null || m.Uid < beforeUid))
+            .Where(m => query.Text is null || m.Subject.Contains(query.Text, StringComparison.OrdinalIgnoreCase))
+            .OrderByDescending(m => m.Uid)
+            .ToList();
+        return Task.FromResult(new MailPage(hits.Take(limit).Select(Entry).ToList(), hits.Count > limit));
+    }
+
+    public Task<MailFull?> OpenAsync(SourceAccount account, string folder, uint uid, CancellationToken ct)
+    {
+        Check(account);
+        var mail = Folders[Resolve(folder)!].FirstOrDefault(m => m.Uid == uid);
+        return Task.FromResult(mail is null
+            ? null
+            : new MailFull(Entry(mail), [new("", "me@example.org")], [], [], mail.References, $"Body {mail.Subject}", null, []));
+    }
+
+    public Task<MailAttachmentContent?> AttachmentAsync(
+        SourceAccount account, string folder, uint uid, string partId, CancellationToken ct) =>
+        Task.FromResult<MailAttachmentContent?>(new("seite.html", "text/html", "<script>1</script>"u8.ToArray()));
+
+    public Task SetFlagsAsync(
+        SourceAccount account, string folder, IReadOnlyList<uint> uids, uint? uidValidity,
+        bool? seen, bool? flagged, bool? answered, CancellationToken ct)
+    {
+        Check(account);
+        foreach (var uid in uids)
+        {
+            if (seen is not null) SeenCalls.Add((folder, uid, seen.Value));
+            if (answered == true) AnsweredCalls.Add((folder, uid));
+        }
+        return Task.CompletedTask;
+    }
+
+    public async Task<MailClientMove> MoveAsync(
+        SourceAccount account, string folder, IReadOnlyList<uint> uids, uint? uidValidity, string target, CancellationToken ct)
+    {
+        Check(account);
+        var result = new List<uint>();
+        var name = target;
+        foreach (var uid in uids)
+        {
+            name = (await MoveAsync(account, folder, uid, target, false, allowTrashTarget: true, ct)).TargetFolder;
+            result.Add(_nextUid - 1);
+        }
+        return new MailClientMove(name, result);
+    }
+
+    public Task<uint?> FindAsync(SourceAccount account, string folder, string messageId, CancellationToken ct) =>
+        Task.FromResult(Folders[Resolve(folder)!].FirstOrDefault(m => m.MessageId == messageId)?.Uid);
+
+    public Task<MailFolderInfo> CreateFolderAsync(SourceAccount account, string name, CancellationToken ct)
+    {
+        Folders[name] = [];
+        return Task.FromResult(new MailFolderInfo(name, name, null, 0, 0));
+    }
+
+    public Task<MimeMessage?> LoadRawAsync(SourceAccount account, string folder, uint uid, CancellationToken ct)
+    {
+        if (Raw.TryGetValue(uid, out var raw)) return Task.FromResult<MimeMessage?>(raw);
+        var mail = Folders[Resolve(folder)!].FirstOrDefault(m => m.Uid == uid);
+        if (mail is null) return Task.FromResult<MimeMessage?>(null);
+        var message = new MimeMessage { Subject = mail.Subject, MessageId = mail.MessageId!, Body = new TextPart("plain") { Text = "Inhalt" } };
+        message.From.Add(MailboxAddress.Parse(mail.FromAddress));
+        return Task.FromResult<MimeMessage?>(message);
+    }
+
+    public Task AppendSentAsync(SourceAccount account, MimeMessage message, CancellationToken ct)
+    {
+        SentCopies.Add(message);
+        return Task.CompletedTask;
+    }
+
+    private void Check(SourceAccount account)
+    {
+        if (BrokenAccounts.Contains(account.Id)) throw new IOException("Postfach nicht erreichbar");
+    }
+
+    private static MailListEntry Entry(MailSummary m) => new(
+        m.Folder, m.UidValidity, m.Uid, m.MessageId, m.FromAddress, m.FromName, m.ToAddresses, m.Subject, m.Snippet,
+        m.ReceivedAt, m.Seen, false, m.Answered, false);
+
     private string? Resolve(string name) => name.ToLowerInvariant() switch
     {
         MailFolders.Inbox => InboxName,
@@ -122,4 +229,18 @@ public sealed class FakeMailGateway : IMailGateway
         MailFolders.Archive => ArchiveName,
         _ => Folders.Keys.FirstOrDefault(k => k.Equals(name, StringComparison.OrdinalIgnoreCase)),
     };
+}
+
+/// <summary>Merkt sich verschickte Mails, statt sie zu versenden.</summary>
+public sealed class FakeMailSender : IMailSender
+{
+    public List<(SourceAccount Account, MimeMessage Message)> Sent { get; } = [];
+    public Exception? Fail { get; set; }
+
+    public Task SendAsync(SourceAccount account, MimeMessage message, CancellationToken ct)
+    {
+        if (Fail is not null) throw Fail;
+        lock (Sent) Sent.Add((account, message));
+        return Task.CompletedTask;
+    }
 }

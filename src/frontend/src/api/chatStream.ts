@@ -1,5 +1,6 @@
 import { fetchEventSource } from "@microsoft/fetch-event-source";
 import type { SseEventData, SseEventName } from "./types";
+import type { ChatView } from "./mail";
 import { LlmNotConfiguredError } from "./setup";
 
 export type ChatStreamEvent = SseEventData;
@@ -23,7 +24,7 @@ class NoRunSignal extends Error {}
 
 export type RunSource =
   /** runId: vom Client vergeben, damit ein Wiederverbinden genau diesen Lauf trifft. */
-  | { kind: "send"; message: string; runId: string }
+  | { kind: "send"; message: string; runId: string; view: ChatView | null }
   /**
    * activeOnly: nur einen noch laufenden Lauf (beim Öffnen der App), sonst auch einen gerade beendeten.
    * runId: nur genau diesen Lauf (nach einem Abbruch) — kam die Nachricht nie an, gibt es keinen.
@@ -45,6 +46,7 @@ const KNOWN_EVENTS: ReadonlySet<SseEventName> = new Set([
   "tool_started",
   "tool_finished",
   "proposals",
+  "draft",
   "done",
   "error",
   "ping",
@@ -77,7 +79,7 @@ export async function openRun({
     await fetchEventSource(url, {
       method: source.kind === "send" ? "POST" : "GET",
       headers: source.kind === "send" ? { "Content-Type": "application/json" } : undefined,
-      body: source.kind === "send" ? JSON.stringify({ message: source.message, runId: source.runId }) : undefined,
+      body: source.kind === "send" ? JSON.stringify({ message: source.message, runId: source.runId, view: source.view ?? undefined }) : undefined,
       signal,
       openWhenHidden: true, // kein Auto-Pause im Hintergrund-Tab
       async onopen(response) {

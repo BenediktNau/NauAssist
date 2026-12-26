@@ -27,6 +27,7 @@ using NauAssist.Backend.Features.Infrastructure.Persistence;
 using NauAssist.Backend.Features.Infrastructure.Security;
 using NauAssist.Backend.Features.Infrastructure.Time;
 using NauAssist.Backend.Features.Mail;
+using NauAssist.Backend.Features.Mail.Client;
 using NauAssist.Backend.Features.Mail.Rules;
 using NauAssist.Backend.Features.Mail.Rules.Tools;
 using NauAssist.Backend.Features.Mail.Tools;
@@ -148,6 +149,7 @@ builder.Services.AddScoped<ITool, AddRuleTool>();
 builder.Services.AddScoped<ITool, DeleteRuleTool>();
 builder.Services.AddScoped<ITool, PresentProposalsTool>();
 builder.Services.AddScoped<ITool, GetCurrentTimeTool>();
+builder.Services.AddScoped<ITool, SetMailDraftTool>();
 builder.Services.AddScoped<AgentRunner>();
 
 // Chat & Audit
@@ -279,6 +281,19 @@ builder.Services.AddScoped<MailRuleEngine>();
 builder.Services.AddScoped<MailTriageClassifier>();
 builder.Services.AddScoped<UnansweredMailNudger>();
 builder.Services.AddScoped<MailAssistant>();
+// Mail-Client (Oberfläche): braucht nur ein eingerichtetes Postfach, nicht den Assistenten-Schalter.
+builder.Services.AddSingleton<ImapConnectionPool>();
+builder.Services.AddScoped<IMailClientGateway, ImapMailClientGateway>();
+builder.Services.AddScoped<IMailSender, SmtpMailSender>();
+builder.Services.AddScoped<MailDraftRepository>();
+builder.Services.AddScoped<MailDispatcher>();
+builder.Services.AddScoped<MailAiWriter>();
+builder.Services.AddScoped<ChatViewBuilder>();
+builder.Services.AddSingleton<MailOutbox>();
+builder.Services.AddHostedService(sp => sp.GetRequiredService<MailOutbox>());
+// Bild-Adressen stammen aus fremden Mails ⇒ SSRF-gehärteter Client.
+builder.Services.AddHttpClient(MailEndpoints.ImageClientName, c => c.Timeout = TimeSpan.FromSeconds(15))
+    .ConfigurePrimaryHttpMessageHandler(SsrfGuard.CreateGuardedHandler);
 if (mailOptions.Enabled)
 {
     builder.Services.AddScoped<ITool, ListUnansweredMailsTool>();
@@ -355,6 +370,8 @@ app.MapCalendarAuthEndpoints();
 app.MapCalendarEndpoints();
 app.MapSuggestionsEndpoints();
 app.MapSourceAccountsEndpoints();
+app.MapMailEndpoints();
+app.MapMailRulesEndpoints();
 app.MapPushEndpoints();
 app.MapCapabilitiesEndpoints();
 app.MapEventsEndpoints();

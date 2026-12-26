@@ -22,6 +22,7 @@ export const queryKeys = {
   capabilities: ["capabilities"] as const,
   chatHistory: ["chat-history"] as const,
   watchJobs: ["watch-jobs"] as const,
+  mailPrefix: ["mail"] as const,
   setupStatus: ["setup-status"] as const,
 };
 

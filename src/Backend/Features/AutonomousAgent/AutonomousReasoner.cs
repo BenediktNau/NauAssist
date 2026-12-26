@@ -1,3 +1,6 @@
+using NauAssist.Backend.Features.Infrastructure.Auth;
+using NauAssist.Backend.Features.Events;
+using System.Text.Json;
 using System.Globalization;
 using Mediator;
 using Microsoft.Extensions.Logging;
@@ -33,6 +36,9 @@ public sealed class AutonomousReasoner
     private readonly Func<DateTimeOffset> _clock;
     private readonly ILogger<AutonomousReasoner> _logger;
 
+    private readonly ProactiveEventBroker? _broker;
+    private readonly IUserContext? _user;
+
     public AutonomousReasoner(
         IntentClassifier classifier,
         IMediator mediator,
@@ -42,8 +48,12 @@ public sealed class AutonomousReasoner
         ClockContext clockContext,
         TimeZoneInfo zone,
         Func<DateTimeOffset> clock,
-        ILogger<AutonomousReasoner> logger)
+        ILogger<AutonomousReasoner> logger,
+        ProactiveEventBroker? broker = null,
+        IUserContext? user = null)
     {
+        _broker = broker;
+        _user = user;
         _classifier = classifier;
         _mediator = mediator;
         _suggestions = suggestions;
@@ -328,6 +338,9 @@ public sealed class AutonomousReasoner
 
     private async Task TryPushAsync(Suggestion s, CancellationToken ct)
     {
+        // Offene App: Vorschlag sofort als Benachrichtigung zeigen (Web-Push ist für die geschlossene).
+        if (_user is not null) _broker?.Publish(_user.UserId, new ProactiveEvent("suggestion_created", JsonSerializer.Serialize(new { id = s.Id })));
+
         try
         {
             var isEvent = s.Intent == Intents.EventConfirmation && s.Slots.Count > 0;

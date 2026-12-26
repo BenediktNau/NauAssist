@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef, useState } from "react";
-import { Settings } from "lucide-react";
+import { MessageSquareText, Settings } from "lucide-react";
+import { useNotifications } from "@/lib/notificationContext";
 import type { AppPage } from "@/App";
 import { navTabs, type TabKey } from "@/components/nau/tabs";
 
@@ -8,6 +9,9 @@ interface HeaderProps {
   onSelect: (page: AppPage) => void;
   onOpenSettings: () => void;
   watchersEnabled?: boolean;
+  /** Schnellchat auf dieser Seite; fehlt er, gibt es keinen Knopf. */
+  onToggleNau?: () => void;
+  nauOpen: boolean;
 }
 
 /**
@@ -22,8 +26,11 @@ export function Header({
   onSelect,
   onOpenSettings,
   watchersEnabled = false,
+  onToggleNau,
+  nauOpen,
 }: HeaderProps) {
   const tabs = navTabs(watchersEnabled);
+  const notifications = useNotifications();
 
   // Gleitende Pille wie in der MobileTabBar. Die Desktop-Tabs sind unterschiedlich breit,
   // daher werden Position und Breite des aktiven Knopfs gemessen.
@@ -47,9 +54,25 @@ export function Header({
   return (
     <header className="absolute inset-x-0 top-0 z-30 flex h-[var(--nau-header-h)] items-center justify-between border-b border-white/[0.07] bg-nau-bg/60 pl-4 pr-1.5 backdrop-blur-xl backdrop-saturate-150 lg:px-10">
       <div className="flex items-center gap-3">
-        <span className="inline-flex h-8 w-8 items-center justify-center rounded-[9px] bg-nau-accent font-mono text-[14px] font-bold text-nau-bg">
-          N
-        </span>
+        <button
+          type="button"
+          onClick={() => (notifications.visible ? notifications.hide() : notifications.show())}
+          aria-label={notifications.count === 1 ? "1 offene Empfehlung zeigen" : `${notifications.count} offene Empfehlungen zeigen`}
+          title="Offene Empfehlungen"
+          className="relative -m-1.5 inline-flex h-11 w-11 cursor-pointer items-center justify-center"
+        >
+          <span className="inline-flex h-8 w-8 items-center justify-center rounded-[9px] bg-nau-accent font-mono text-[14px] font-bold text-nau-bg">
+            N
+          </span>
+          {notifications.count > 0 && (
+            <span
+              aria-hidden="true"
+              className="absolute right-0 top-0 grid h-5 min-w-5 place-items-center rounded-full border-2 border-nau-bg bg-nau-danger px-1 font-sans text-[11px] font-bold leading-none text-nau-bg"
+            >
+              {notifications.count > 99 ? "99" : notifications.count}
+            </span>
+          )}
+        </button>
         <span className="font-sans text-lg font-semibold text-nau-fg">NauAssist</span>
       </div>
 
@@ -91,6 +114,22 @@ export function Header({
         })}
       </nav>
 
+      <div className="flex items-center gap-1 lg:gap-2">
+        {onToggleNau && (
+          <button
+            type="button"
+            onClick={onToggleNau}
+            aria-pressed={nauOpen}
+            aria-label="Nau fragen"
+            className={
+              "inline-flex h-11 min-w-11 cursor-pointer items-center justify-center gap-2 rounded-full font-sans text-sm transition-colors hover:text-nau-accent lg:h-10 lg:border lg:px-4 " +
+              (nauOpen ? "text-nau-accent lg:border-nau-accent/50 lg:bg-nau-accent/[0.13]" : "text-nau-fg-dim lg:border-white/[0.08] lg:bg-white/[0.04]")
+            }
+          >
+            <MessageSquareText size={20} strokeWidth={1.6} />
+            <span className="hidden xl:inline">Nau fragen</span>
+          </button>
+        )}
       <button
         type="button"
         onClick={onOpenSettings}
@@ -99,6 +138,7 @@ export function Header({
       >
         <Settings size={20} strokeWidth={1.5} />
       </button>
+      </div>
     </header>
   );
 }

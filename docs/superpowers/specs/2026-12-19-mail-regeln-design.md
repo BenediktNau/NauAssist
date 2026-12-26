@@ -30,11 +30,14 @@ führt sie bei jedem Mail-Abgleich selbst aus — unabhängig vom Mailserver.
 - Keine Aktionen über Mail hinaus (Termin anlegen, Erinnerung, Push).
 - Kein IMAP IDLE / schnellerer Takt — Regeln laufen im bestehenden 20-Minuten-Takt
   (`AutonomousAgent:PollIntervalMinutes`).
-- Keine Regel-Oberfläche im Frontend; Verwaltung nur über den Chat.
+- ~~Keine Regel-Oberfläche im Frontend; Verwaltung nur über den Chat.~~ Überholt: Regeln stehen im Mail-Tab.
 
 ## Anti-Goals
 
-- Eine Regel darf **nie** Mails löschen, in den Papierkorb legen oder weiterleiten.
+- Eine Regel darf **nie** Mails löschen oder in den Papierkorb legen.
+- Weiterleiten (nachträglich erlaubt) darf eine Regel nur, wenn der Nutzer genau diese Fassung in der
+  Oberfläche bestätigt hat. Das LLM kann sie vorschlagen, aber nicht aktivieren; jede Änderung an
+  Bedingung oder Adresse setzt die Bestätigung zurück. Vorhandene Mails werden nie weitergeleitet.
 - Das LLM schreibt keinen Regel-Code/Ausdrücke — nur feste Felder, die NauAssist validiert.
 - Eine neu angelegte Regel räumt nicht ungefragt den Bestand um.
 

@@ -1,3 +1,5 @@
+using NauAssist.Backend.Features.Mail.Client;
+
 namespace NauAssist.Backend.Features.Mail.Rules;
 
 /// <summary>Reine Auswertung von Mail-Regeln — ohne DB und IMAP.</summary>
@@ -98,7 +100,11 @@ public static class MailRuleMatcher
             return MailRuleValidation.Fail("from_domain ist leer — z.B. 'linkedin.com' angeben.");
         }
         if (c.IsEmpty) return MailRuleValidation.Fail("Mindestens eine Bedingung angeben (Absender, Domain, Empfänger oder Betreff).");
-        if (a.IsEmpty) return MailRuleValidation.Fail("Mindestens eine Aktion angeben (move_to_folder, mark_seen oder set_importance).");
+        if (a.IsEmpty) return MailRuleValidation.Fail("Mindestens eine Aktion angeben (move_to_folder, mark_seen, set_importance oder forward_to).");
+        if (!string.IsNullOrWhiteSpace(a.ForwardTo) && !MailComposer.IsAddress(a.ForwardTo.Trim()))
+        {
+            return MailRuleValidation.Fail("Die Weiterleitungs-Adresse ist keine gültige E-Mail-Adresse.");
+        }
         if (!string.IsNullOrWhiteSpace(a.MoveToFolder) && TrashNames.Contains(a.MoveToFolder.Trim()))
         {
             return MailRuleValidation.Fail("Regeln dürfen nicht in den Papierkorb verschieben — Löschen läuft über propose_mail_deletion.");

@@ -1,17 +1,26 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { ChatView } from "@/components/ChatView";
 import { SettingsPage } from "@/components/pages/SettingsPage";
 import { SetupWizardPage } from "@/components/pages/SetupWizardPage";
 import { CalendarPage } from "@/components/pages/CalendarPage";
-import { RecommendationsPage } from "@/components/pages/RecommendationsPage";
+import { MailPage } from "@/components/pages/MailPage";
 import { WatchersPage } from "@/components/pages/WatchersPage";
 import { Layout } from "@/components/nau/Layout";
+import { MailProvider } from "@/components/mail/MailProvider";
+import { RuleDialogHost } from "@/components/mail/RuleDialog";
+import { NauProvider } from "@/components/nau/NauProvider";
+import { ToastProvider } from "@/components/nau/ToastProvider";
+import { NotificationProvider } from "@/components/notifications/NotificationProvider";
+import { useChat } from "@/hooks/useChat";
+import { ChatContext } from "@/lib/chatContext";
+import { NavigationContext, type Navigation } from "@/lib/navigation";
+import { useToast } from "@/lib/toastContext";
 import { useProactiveEvents } from "@/hooks/useProactiveEvents";
 import { queryKeys } from "@/hooks/queries";
 import { getCapabilities } from "@/api/capabilities";
 
-export type AppPage = "chat" | "calendar" | "recommendations" | "watchers" | "settings" | "setup";
+export type AppPage = "chat" | "calendar" | "mail" | "watchers" | "settings" | "setup";
 
 // Chat ist die Heimat-Seite: Der Zurück-Knopf führt aus jeder anderen Seite zuerst
 // hierhin zurück; erst von Chat aus verlässt man die App (bzw. schließt die PWA).
@@ -22,7 +31,7 @@ const HOME_PAGE: AppPage = "chat";
 const PAGE_ORDER: Record<AppPage, number> = {
   chat: 0,
   calendar: 1,
-  recommendations: 2,
+  mail: 2,
   watchers: 3,
   settings: 4,
   setup: 5,
@@ -32,25 +41,31 @@ interface NavState {
   nauPage?: AppPage;
 }
 
-/** Deep-Link nach Push-Tap auswerten: ?suggestion=42 → direkt in die Empfehlungen. */
-function readDeepLink(): { page: AppPage; focusId: number | null } {
-  const raw = new URLSearchParams(window.location.search).get("suggestion");
-  if (raw !== null) {
-    const id = Number.parseInt(raw, 10);
-    if (Number.isFinite(id) && id > 0) {
-      return { page: "recommendations", focusId: id };
-    }
-  }
-  return { page: HOME_PAGE, focusId: null };
+/** Zustand, der über allen Seiten liegt: Chat, Mail-Bereich, Schnellchat und Meldungen. */
+export default function App() {
+  return (
+    <ToastProvider>
+      <ChatProvider>
+        <MailProvider>
+          <NauProvider>
+            <Pages />
+          </NauProvider>
+        </MailProvider>
+      </ChatProvider>
+    </ToastProvider>
+  );
 }
 
-export default function App() {
-  const [page, setPage] = useState<AppPage>(() => readDeepLink().page);
-  const [focusSuggestionId, setFocusSuggestionId] = useState<number | null>(
-    () => readDeepLink().focusId,
-  );
+function ChatProvider({ children }: { children: ReactNode }) {
+  const chat = useChat();
+  return <ChatContext.Provider value={chat}>{children}</ChatContext.Provider>;
+}
 
-  useProactiveEvents();
+function Pages() {
+  const [page, setPage] = useState<AppPage>(HOME_PAGE);
+  const [calendarFocus, setCalendarFocus] = useState<{ date: Date; seq: number } | null>(null);
+  const toast = useToast();
+  useProactiveEvents((subject, error) => toast(`„${subject || "Mail"}“ wurde nicht gesendet: ${error}`));
 
   const capsQuery = useQuery({ queryKey: queryKeys.capabilities, queryFn: getCapabilities });
   const watchersEnabled = capsQuery.data?.watchJobs ?? false;
@@ -99,48 +114,53 @@ export default function App() {
     setPage(next);
   }, []);
 
+  const navigation = useMemo<Navigation>(
+    () => ({
+      navigate,
+      showDay: (date) => {
+        setCalendarFocus((f) => ({ date, seq: (f?.seq ?? 0) + 1 }));
+        navigate("calendar");
+      },
+    }),
+    [navigate],
+  );
+
   const animClass =
     dir === "l"
       ? "motion-safe:animate-page-switch-left"
       : "motion-safe:animate-page-switch-right";
 
-  // Einstellungen sind eine eigenständige Vollbildseite (eigene Sidebar/Zurück)
-  // — ohne die geteilte Kopf-/Fußleiste.
-  if (page === "settings") {
-    return (
-      <div key="settings" className={"h-full " + animClass}>
-        <SettingsPage onNavigate={navigate} />
-      </div>
-    );
-  }
-
-  // Einrichtungs-Assistent: ebenfalls Vollbild, ohne Tab-Leiste.
-  if (page === "setup") {
-    return (
-      <div key="setup" className={"h-full " + animClass}>
-        <SetupWizardPage onNavigate={navigate} />
-      </div>
-    );
-  }
-
-  // Tab-Seiten teilen sich die persistente Layout-Hülle (Header + MobileTabBar).
-  // Nur der innere, per `key` neu gemountete Content animiert beim Wechsel.
   return (
-    <Layout current={page} onNavigate={navigate} watchersEnabled={watchersEnabled}>
-      <div key={page} className={"h-full min-h-0 " + animClass}>
-        {page === "calendar" ? (
-          <CalendarPage onNavigate={navigate} />
-        ) : page === "recommendations" ? (
-          <RecommendationsPage
-            focusSuggestionId={focusSuggestionId}
-            onFocusHandled={() => setFocusSuggestionId(null)}
-          />
-        ) : page === "watchers" ? (
-          <WatchersPage />
+    <NavigationContext.Provider value={navigation}>
+      <NotificationProvider page={page}>
+        {page === "settings" ? (
+          // Einstellungen und Einrichtung: Vollbild mit eigener Navigation, ohne Kopf- und Tab-Leiste.
+          <div key="settings" className={"h-full " + animClass}>
+            <SettingsPage onNavigate={navigate} />
+          </div>
+        ) : page === "setup" ? (
+          <div key="setup" className={"h-full " + animClass}>
+            <SetupWizardPage onNavigate={navigate} />
+          </div>
         ) : (
-          <ChatView onNavigate={navigate} />
+          // Tab-Seiten teilen sich die persistente Layout-Hülle (Header + MobileTabBar).
+          // Nur der innere, per `key` neu gemountete Content animiert beim Wechsel.
+          <Layout current={page} onNavigate={navigate} watchersEnabled={watchersEnabled}>
+            <div key={page} className={"h-full min-h-0 " + animClass}>
+              {page === "calendar" ? (
+                <CalendarPage onNavigate={navigate} focus={calendarFocus} />
+              ) : page === "mail" ? (
+                <MailPage onOpenSettings={() => navigate("settings")} onShowInCalendar={(s) => navigation.showDay(new Date(s.slots[0].start))} />
+              ) : page === "watchers" ? (
+                <WatchersPage />
+              ) : (
+                <ChatView onNavigate={navigate} />
+              )}
+            </div>
+          </Layout>
         )}
-      </div>
-    </Layout>
+        <RuleDialogHost />
+      </NotificationProvider>
+    </NavigationContext.Provider>
   );
 }

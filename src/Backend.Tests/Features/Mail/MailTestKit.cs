@@ -23,6 +23,7 @@ internal sealed class MailTestKit : IDisposable
     public TempSqliteDb Db { get; } = new();
     public UserContextHolder User { get; } = new();
     public FakeMailGateway Gateway { get; } = new();
+    public FakeMailSender Sender { get; } = new();
     public FakeLlmClient Llm { get; } = new();
     public RecordingChannel Channel { get; } = new();
     public ProactiveEventBroker Broker { get; } = new();
@@ -50,7 +51,7 @@ internal sealed class MailTestKit : IDisposable
         Nudger = new UnansweredMailNudger(
             Mails, Messages, Broker, [Channel], User, options, Berlin, NullLogger<UnansweredMailNudger>.Instance);
         Rules = new MailRuleRepository(Db.AppDb, User);
-        RuleEngine = new MailRuleEngine(Accounts, Gateway, Mails, Rules, NullLogger<MailRuleEngine>.Instance);
+        RuleEngine = new MailRuleEngine(Accounts, Gateway, Mails, Rules, Gateway, Sender, NullLogger<MailRuleEngine>.Instance);
         Assistant = new MailAssistant(
             Accounts, Gateway, Mails, RuleEngine,
             new MailTriageClassifier(Llm, NullLogger<MailTriageClassifier>.Instance),

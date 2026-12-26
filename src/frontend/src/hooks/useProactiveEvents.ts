@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { fetchEventSource } from "@microsoft/fetch-event-source";
 import { queryKeys } from "@/hooks/queries";
@@ -8,11 +8,23 @@ import { queryKeys } from "@/hooks/queries";
  * betroffenen Queries frisch: proaktive Chat-Nachrichten und feuernde Watch-Jobs
  * erscheinen live in der offenen PWA, ohne Polling.
  */
-export function useProactiveEvents() {
+export function useProactiveEvents(onMailFailedHandler: (subject: string, error: string) => void) {
   const queryClient = useQueryClient();
+  const failedRef = useRef(onMailFailedHandler);
+  useEffect(() => {
+    failedRef.current = onMailFailedHandler;
+  });
 
   useEffect(() => {
     const ctrl = new AbortController();
+    const onMailFailed = (raw: string) => {
+      try {
+        const data = JSON.parse(raw) as { subject?: string; error?: string };
+        failedRef.current(data.subject ?? "", data.error ?? "");
+      } catch {
+        // Unlesbares Ereignis: der Entwurf steht trotzdem in den Benachrichtigungen.
+      }
+    };
 
     void fetchEventSource("/api/events", {
       signal: ctrl.signal,
@@ -24,6 +36,11 @@ export function useProactiveEvents() {
         } else if (ev.event === "watch_job_fired") {
           void queryClient.invalidateQueries({ queryKey: queryKeys.watchJobs });
           void queryClient.invalidateQueries({ queryKey: queryKeys.chatHistory });
+        } else if (ev.event === "suggestion_created") {
+          void queryClient.invalidateQueries({ queryKey: queryKeys.suggestionsPrefix });
+        } else if (ev.event === "mail_sent" || ev.event === "mail_failed") {
+          void queryClient.invalidateQueries({ queryKey: queryKeys.mailPrefix });
+          if (ev.event === "mail_failed") onMailFailed(ev.data);
         }
       },
       onerror() {

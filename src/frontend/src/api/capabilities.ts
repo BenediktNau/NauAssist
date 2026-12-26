@@ -7,6 +7,8 @@ export interface Capabilities {
   whatsApp: boolean;
   auth: AuthCapabilities;
   watchJobs: boolean;
+  /** Mail-Assistent am Backend an: Spiegel, Einstufung und Regeln laufen. */
+  mail: boolean;
 }
 
 export async function getCapabilities(): Promise<Capabilities> {

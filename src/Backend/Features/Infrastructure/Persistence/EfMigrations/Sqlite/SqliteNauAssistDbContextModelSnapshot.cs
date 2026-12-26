@@ -14,7 +14,7 @@ partial class SqliteNauAssistDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261219131806_MailRules";
+    public override string LastMigrationId => "20261225233020_MailClient";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -260,6 +260,61 @@ partial class SqliteNauAssistDbContextModelSnapshot : ModelSnapshot
                 b.HasKey("Id");
 
                 b.ToTable("mail_deletion_requests");
+            });
+
+        modelBuilder.Entity("NauAssist.Backend.Features.Infrastructure.Persistence.MailDraftRow", b =>
+            {
+                b.Property<long>("Id")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("INTEGER")
+                    .HasColumnName("id");
+
+                b.Property<long>("AccountId")
+                    .HasColumnType("INTEGER")
+                    .HasColumnName("account_id");
+
+                b.Property<string>("ContentJson")
+                    .IsRequired()
+                    .HasColumnType("TEXT")
+                    .HasColumnName("content_json");
+
+                b.Property<string>("CreatedAt")
+                    .IsRequired()
+                    .HasColumnType("TEXT")
+                    .HasColumnName("created_at");
+
+                b.Property<string>("Error")
+                    .HasColumnType("TEXT")
+                    .HasColumnName("error");
+
+                b.Property<string>("SendAt")
+                    .HasColumnType("TEXT")
+                    .HasColumnName("send_at");
+
+                b.Property<string>("Status")
+                    .IsRequired()
+                    .HasColumnType("TEXT")
+                    .HasColumnName("status");
+
+                b.Property<string>("UpdatedAt")
+                    .IsRequired()
+                    .HasColumnType("TEXT")
+                    .HasColumnName("updated_at");
+
+                b.Property<string>("UserId")
+                    .IsRequired()
+                    .HasColumnType("TEXT")
+                    .HasColumnName("user_id");
+
+                b.HasKey("Id");
+
+                b.HasIndex("Status")
+                    .HasDatabaseName("ix_mail_drafts_status");
+
+                b.HasIndex("UserId")
+                    .HasDatabaseName("ix_mail_drafts_user");
+
+                b.ToTable("mail_drafts");
             });
 
         modelBuilder.Entity("NauAssist.Backend.Features.Infrastructure.Persistence.MailMessageRow", b =>
@@ -555,6 +610,14 @@ partial class SqliteNauAssistDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("INTEGER")
                     .HasColumnName("enabled");
 
+                b.Property<string>("ForwardConfirmedAt")
+                    .HasColumnType("TEXT")
+                    .HasColumnName("forward_confirmed_at");
+
+                b.Property<string>("ForwardTo")
+                    .HasColumnType("TEXT")
+                    .HasColumnName("forward_to");
+
                 b.Property<string>("FromAddress")
                     .HasColumnType("TEXT")
                     .HasColumnName("from_address");
@@ -825,6 +888,10 @@ partial class SqliteNauAssistDbContextModelSnapshot : ModelSnapshot
                     .IsRequired()
                     .HasColumnType("TEXT")
                     .HasColumnName("allowlist_json");
+
+                b.Property<string>("Color")
+                    .HasColumnType("TEXT")
+                    .HasColumnName("color");
 
                 b.Property<string>("CreatedAt")
                     .IsRequired()

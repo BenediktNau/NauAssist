@@ -3,6 +3,7 @@ using Microsoft.Extensions.Logging;
 using NauAssist.Backend.Features.AutonomousAgent;
 using NauAssist.Backend.Features.AutonomousAgent.Classification;
 using NauAssist.Backend.Features.AutonomousAgent.Sources;
+using NauAssist.Backend.Features.AutonomousAgent.Sources.Imap;
 using NauAssist.Backend.Features.Calendar.CreateEvent;
 using NauAssist.Backend.Features.Calendar.Google;
 using NauAssist.Backend.Features.Infrastructure.Security;
@@ -253,7 +254,8 @@ public static class SuggestionsEndpoints
         s.CreatedAt,
         s.UpdatedAt,
         s.RespondedAt,
-        EventLocation(s));
+        EventLocation(s),
+        s.Source == ImapObserver.SourceKey ? s.ReplyMetadata?.GetValueOrDefault("messageId") : null);
 
     private static string? EventLocation(Suggestion s) =>
         s.ReplyMetadata is not null
@@ -284,7 +286,8 @@ public static class SuggestionsEndpoints
         DateTimeOffset CreatedAt,
         DateTimeOffset UpdatedAt,
         DateTimeOffset? RespondedAt,
-        string? EventLocation);
+        string? EventLocation,
+        string? MailMessageId);
 
     private sealed record SlotDto(DateTimeOffset Start, DateTimeOffset End, string? Note);
 }

@@ -29,12 +29,13 @@ public abstract class MailRuleToolBase : MailToolBase
         "move_to_folder": { "type": "string", "description": "Aktion: in diesen Ordner verschieben ('archive' oder echter Name; wird angelegt). Papierkorb verboten." },
         "mark_seen": { "type": "boolean", "description": "Aktion: als gelesen markieren." },
         "set_importance": { "type": "string", "enum": ["high", "normal", "low"], "description": "Aktion: Wichtigkeit setzen. 'low' = keine Antwort nötig." },
+        "forward_to": { "type": "string", "description": "Aktion: an diese E-Mail-Adresse weiterleiten. Bleibt AUS, bis der User es selbst im Mail-Bereich unter Regeln bestätigt — du kannst das nicht bestätigen." },
         "priority": { "type": "integer", "description": "Reihenfolge, kleiner = früher. Weglassen = ans Ende." },
         "apply_to_existing": { "type": "boolean", "description": "Regel sofort auch auf die Mails im Posteingang der letzten Tage anwenden (vorher den User fragen)." }
         """;
 
     private static readonly string[] ConditionKeys = ["from_address", "from_domain", "to_contains", "subject_contains"];
-    private static readonly string[] ActionKeys = ["move_to_folder", "mark_seen", "set_importance"];
+    private static readonly string[] ActionKeys = ["move_to_folder", "mark_seen", "set_importance", "forward_to"];
 
     protected MailRuleToolBase(
         SourceAccountRepository accounts,
@@ -113,6 +114,8 @@ public abstract class MailRuleToolBase : MailToolBase
         }
 
         var existing = await Rules.GetAsync(ruleId!.Value, ct) ?? throw new ArgumentException($"Keine Regel mit rule_id {ruleId}.");
+        // Andere Aktionen zu ersetzen, entfernt eine eingetragene Weiterleitung nicht stillschweigend.
+        if (actions is not null && !HasAny(args, ["forward_to"])) actions = actions with { ForwardTo = existing.Actions.ForwardTo };
         Validate(conditions ?? existing.Conditions, actions ?? existing.Actions);
         return new PreparedChange(Update, existing.Id, name, accountId, clearAccount, priority, enabled, conditions, actions, apply);
     }
@@ -134,7 +137,7 @@ public abstract class MailRuleToolBase : MailToolBase
                 var rule = await Rules.CreateAsync(
                     change.Name!, change.AccountId, change.Priority, change.Conditions!, change.Actions!, now, ct);
                 var applied = change.ApplyToExisting ? await Engine.ApplyToExistingAsync(rule.Id, now, ct) : null;
-                return new { ok = true, rule = DescribeRule(rule), applied = DescribeRun(applied) };
+                return new { ok = true, rule = DescribeRule(rule), applied = DescribeRun(applied), note = ForwardNote(rule) };
             }
 
             default:
@@ -144,10 +147,15 @@ public abstract class MailRuleToolBase : MailToolBase
                         change.Conditions, change.Actions), now, ct)
                     ?? throw new ArgumentException($"Keine Regel mit rule_id {change.RuleId}.");
                 var applied = change.ApplyToExisting ? await Engine.ApplyToExistingAsync(rule.Id, now, ct) : null;
-                return new { ok = true, rule = DescribeRule(rule), applied = DescribeRun(applied) };
+                return new { ok = true, rule = DescribeRule(rule), applied = DescribeRun(applied), note = ForwardNote(rule) };
             }
         }
     }
+
+    private static string? ForwardNote(MailRule rule) => rule.ForwardPending
+        ? $"Die Weiterleitung an {rule.Actions.ForwardTo} ist noch AUS. Sage dem User, dass er sie selbst im " +
+          "Mail-Bereich unter Regeln (oder über das N oben) bestätigen muss."
+        : null;
 
     protected static long RequiredRuleId(JsonElement args, string name = "rule_id") =>
         args.ValueKind == JsonValueKind.Object && args.TryGetProperty(name, out var el) && el.TryGetInt64(out var id) && id > 0
@@ -173,6 +181,8 @@ public abstract class MailRuleToolBase : MailToolBase
             move_to_folder = r.Actions.MoveToFolder,
             mark_seen = r.Actions.MarkSeen,
             set_importance = r.Actions.SetImportance?.ToWire(),
+            forward_to = r.Actions.ForwardTo,
+            forward_confirmed_by_user = r.Actions.ForwardTo is null ? (bool?)null : r.ForwardConfirmedAt is not null,
         },
     };
 
@@ -190,6 +200,7 @@ public abstract class MailRuleToolBase : MailToolBase
             move_to_folder = c.Actions.MoveToFolder,
             mark_seen = c.Actions.MarkSeen,
             set_importance = c.Actions.SetImportance?.ToWire(),
+            forward_to = c.Actions.ForwardTo,
         },
         enabled = c.Enabled,
         apply_to_existing = c.ApplyToExisting,
@@ -229,7 +240,7 @@ public abstract class MailRuleToolBase : MailToolBase
             "low" => MailImportance.Low,
             var other => throw new ArgumentException($"set_importance '{other}' unbekannt — erlaubt: high, normal, low."),
         };
-        return new MailRuleActions(OptionalString(args, "move_to_folder"), Flag(args, "mark_seen"), importance);
+        return new MailRuleActions(OptionalString(args, "move_to_folder"), Flag(args, "mark_seen"), importance, OptionalString(args, "forward_to"));
     }
 
     private static int? OptionalInt(JsonElement args, string name) =>
@@ -306,7 +317,8 @@ public sealed class CreateMailRuleTool : MailRuleToolBase
 
     public override string Description =>
         "Legt eine dauerhafte Mail-Regel an: neue Mails, die alle angegebenen Bedingungen erfüllen, werden beim " +
-        "Abgleich verschoben/als gelesen markiert/eingestuft. Regeln können nie löschen oder weiterleiten. " +
+        "Abgleich verschoben/als gelesen markiert/eingestuft/weitergeleitet. Regeln können nie löschen. Eine Weiterleitung " +
+        "wird erst aktiv, wenn der User sie selbst in der Oberfläche bestätigt. " +
         "Sage dem User danach kurz, welche Regel du angelegt hast.";
 
     public override JsonElement ParameterSchema { get; } = Schema($$"""
@@ -332,7 +344,8 @@ public sealed class UpdateMailRuleTool : MailRuleToolBase
 
     public override string Description =>
         "Ändert eine Mail-Regel. Werden Bedingungen übergeben, ersetzen sie ALLE bisherigen Bedingungen; " +
-        "ebenso Aktionen. Nicht übergebene Gruppen bleiben. enabled=false pausiert die Regel.";
+        "ebenso Aktionen. Nicht übergebene Gruppen bleiben. enabled=false pausiert die Regel. " +
+        "Ändern sich bei einer Weiterleitung Adresse oder Bedingungen, muss der User sie neu bestätigen.";
 
     public override JsonElement ParameterSchema { get; } = Schema($$"""
         {

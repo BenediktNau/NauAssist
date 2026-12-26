@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { SlotInfo } from "@/api/types";
-import { useChat } from "@/hooks/useChat";
+import { useChatContext } from "@/lib/chatContext";
 import { useSetupStatusQuery } from "@/hooks/queries";
 import { ChatBubble } from "./ChatBubble";
 import { ClearDivider } from "./ClearDivider";
@@ -60,7 +60,7 @@ export function ChatView({ onNavigate }: ChatViewProps) {
     moveEventsModalOpen,
     closeMoveEventsModal,
     bumpCalendarReload,
-  } = useChat();
+  } = useChatContext();
   const setupStatus = useSetupStatusQuery();
   const llmMissing = setupStatus.data?.llmConfigured === false;
   const scrollRef = useRef<HTMLDivElement | null>(null);
