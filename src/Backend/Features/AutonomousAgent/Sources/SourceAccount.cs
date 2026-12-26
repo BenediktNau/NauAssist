@@ -8,4 +8,5 @@ public sealed record SourceAccount(
     IReadOnlyList<string> Allowlist,
     bool Enabled,
     DateTimeOffset CreatedAt,
-    DateTimeOffset UpdatedAt);
+    DateTimeOffset UpdatedAt,
+    string? Color = null);

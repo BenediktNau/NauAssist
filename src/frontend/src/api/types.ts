@@ -45,6 +45,7 @@ export type SseEventName =
   | "tool_started"
   | "tool_finished"
   | "proposals"
+  | "draft"
   | "done"
   | "error"
   | "ping";
@@ -54,6 +55,8 @@ export type SseEventData =
   | { event: "tool_started"; data: { name: string } }
   | { event: "tool_finished"; data: { name: string; ok: boolean } }
   | { event: "proposals"; data: SlotInfo[] }
+  /** Neuer Text für den gerade offenen Mail-Entwurf. */
+  | { event: "draft"; data: { text: string; subject: string | null } }
   | { event: "done"; data: { messageId: number } }
   | {
       event: "error";

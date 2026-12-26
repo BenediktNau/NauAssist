@@ -3,6 +3,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { clearSession, getHistory } from "@/api/client";
 import { RateLimitedError, RunActiveError, cancelRun, openRun, type RunSource } from "@/api/chatStream";
 import { LlmNotConfiguredError } from "@/api/setup";
+import type { ChatView } from "@/api/mail";
 import type { ClearMarkerDto, MessageDto, SlotInfo } from "@/api/types";
 import { queryKeys, useInvalidateCalendar } from "@/hooks/queries";
 
@@ -47,6 +48,8 @@ export interface ClearMarkerBubble {
 }
 
 export type ChatBubble = MessageBubble | ClearMarkerBubble;
+
+export type DraftHandler = (draft: { text: string; subject: string | null }) => void;
 
 export function isMessageBubble(b: ChatBubble): b is MessageBubble {
   return b.kind === "message";
@@ -178,7 +181,10 @@ function mapHistory(msgs: MessageDto[], markers: ClearMarkerDto[]): ChatBubble[]
 }
 
 export function useChat(): ChatState & {
-  send: (text: string) => void;
+  /** view: was der Nutzer gerade vor sich hat (Schnellchat). */
+  send: (text: string, view?: ChatView | null) => void;
+  /** Empfänger für neuen Entwurfstext von Nau; null = kein Entwurf offen. */
+  setDraftHandler: (handler: DraftHandler | null) => void;
   stop: () => void;
   retry: () => void;
   closeRulesModal: () => void;
@@ -210,6 +216,14 @@ export function useChat(): ChatState & {
   /** Temp-ID der Antwort-Bubble des aktuellen Laufs. */
   const agentIdRef = useRef<number | null>(null);
   const retryTextRef = useRef<string | null>(null);
+  const viewRef = useRef<ChatView | null>(null);
+  const draftHandlerRef = useRef<DraftHandler | null>(null);
+  /**
+   * Entwurfs-Ereignisse des Laufs: angewendet bzw. in dieser Verbindung gesehen. Beim Wiederverbinden
+   * wiederholt der Server alles — ein Entwurf darf dann nicht erneut überschrieben werden.
+   */
+  const draftsAppliedRef = useRef(0);
+  const draftsSeenRef = useRef(0);
   const reconnectsRef = useRef(0);
   const openedRef = useRef(false);
   /** Date.now() beim Start des aktuellen Laufs (Senden oder Anhängen). */
@@ -297,6 +311,8 @@ export function useChat(): ChatState & {
     setActivity(null);
     invalidateCalendar();
     void queryClient.invalidateQueries({ queryKey: queryKeys.chatHistory });
+    // Nau kann Mails verschoben oder Regeln angelegt haben.
+    void queryClient.invalidateQueries({ queryKey: queryKeys.mailPrefix });
   }, [patchAgent, queryClient, invalidateCalendar, setSending, clearReconnectTimer]);
 
   const failRun = useCallback(
@@ -346,6 +362,7 @@ export function useChat(): ChatState & {
           lastActivityRef.current = Date.now();
         },
         onOpen: (serverRunId) => {
+          draftsSeenRef.current = 0;
           openedRef.current = true;
           reconnectsRef.current = 0; // Verbindung steht wieder: Fehlversuche zählen neu.
           if (serverRunId) runIdRef.current = serverRunId;
@@ -382,6 +399,13 @@ export function useChat(): ChatState & {
               break;
             case "proposals":
               patchAgent((b) => ({ ...b, proposals: ev.data }));
+              break;
+            case "draft":
+              draftsSeenRef.current += 1;
+              if (draftsSeenRef.current > draftsAppliedRef.current) {
+                draftsAppliedRef.current = draftsSeenRef.current;
+                draftHandlerRef.current?.(ev.data);
+              }
               break;
             case "done":
               finished = true;
@@ -521,7 +545,7 @@ export function useChat(): ChatState & {
   }, [clearReconnectTimer]);
 
   const send = useCallback(
-    (text: string) => {
+    (text: string, view: ChatView | null = null) => {
       if (sendingRef.current || !text.trim()) return;
 
       const trimmed = text.trim();
@@ -594,6 +618,8 @@ export function useChat(): ChatState & {
       setFailure(null);
       agentIdRef.current = agentBubble.id;
       retryTextRef.current = text;
+      viewRef.current = view;
+      draftsAppliedRef.current = 0;
       reconnectsRef.current = 0;
       openedRef.current = false;
       const runId = crypto.randomUUID();
@@ -602,7 +628,7 @@ export function useChat(): ChatState & {
       setSending(true);
       setActivity({ startedAt: Date.now(), phase: "thinking", tool: null, lastEventAt: Date.now() });
 
-      startRun({ kind: "send", message: text, runId });
+      startRun({ kind: "send", message: text, runId, view });
     },
     [reloadHistory, setSending, startRun, clearReconnectTimer],
   );
@@ -631,8 +657,12 @@ export function useChat(): ChatState & {
   }, [failRun]);
 
   const retry = useCallback(() => {
-    if (failure?.retryText) send(failure.retryText);
+    if (failure?.retryText) send(failure.retryText, viewRef.current);
   }, [failure, send]);
+
+  const setDraftHandler = useCallback((handler: DraftHandler | null) => {
+    draftHandlerRef.current = handler;
+  }, []);
 
   const activeProposals = useMemo<ActiveProposals | null>(() => {
     for (let i = bubbles.length - 1; i >= 0; i--) {
@@ -662,6 +692,7 @@ export function useChat(): ChatState & {
     sending,
     historyPending: historyQuery.isPending,
     send,
+    setDraftHandler,
     stop,
     retry,
     activeProposals,

@@ -37,7 +37,7 @@ internal static class AgentOperatingRules
 
     private const string BaseToolRules =
         "- Hintergrund-Prüfung: Unabhängig von diesem Chat prüft ein Hintergrund-Agent regelmäßig die freigegebenen Mail-/Chat-Quellen des Users. " +
-        "Erkennt er eine Terminanfrage oder einen festen Termin (z.B. Reservierungs- oder Buchungsbestätigung), legt er eine Empfehlung im Tab „Empfehlungen“ an und schickt eine Push-Benachrichtigung; feste Termine trägt der User dort mit einem Klick ein. " +
+        "Erkennt er eine Terminanfrage oder einen festen Termin (z.B. Reservierungs- oder Buchungsbestätigung), zeigt er sie als Vorschlag im Kalender und als Benachrichtigung in der App (über das „N“ oben links) und schickt eine Push-Benachrichtigung; feste Termine trägt der User dort mit einem Klick ein. " +
         "Behaupte daher nicht, neue Mails würden nie von selbst bemerkt. Du selbst kannst in diesem Chat aber nicht von dir aus schreiben.\n" +
         "- Terminanfrage: rufe lookup_free_slots, wähle 2–3 passende Slots, rufe present_proposals damit, und antworte danach kurz. " +
         "Bestätigt der User einen Slot, rufe create_event.\n" +
@@ -62,7 +62,9 @@ internal static class AgentOperatingRules
         "- Löschen NIE ohne Freigabe: erst propose_mail_deletion, dann dem User die betroffenen Mails nennen und fragen. " +
         "Erst wenn er in einer neuen Nachricht zustimmt, execute_mail_deletion aufrufen. Gelöschte Mails landen im Papierkorb und sind per restore_mail wiederherstellbar " +
         "(uid über search_mail mit folder='trash' ermitteln). Fragt der User nach einer Mail, die nicht auffindbar ist, suche auch im Papierkorb und biete die Wiederherstellung an.\n" +
-        "- Dauerhafte Sortierwünsche ('X immer nach Y') → Mail-Regel per create_mail_rule statt Verweis auf Mailprogramme; Regeln können nur verschieben, als gelesen markieren und Wichtigkeit setzen. " +
+        "- Dauerhafte Sortierwünsche ('X immer nach Y') → Mail-Regel per create_mail_rule statt Verweis auf Mailprogramme; Regeln können verschieben, als gelesen markieren, Wichtigkeit setzen und weiterleiten. " +
+        "Weiterleitungen (forward_to) bleiben aus, bis der User sie selbst im Mail-Bereich unter Regeln bestätigt; sage ihm das. " +
+        "Du selbst kannst keine Mail versenden oder weiterleiten — Entwürfe verschickt immer der User. " +
         "Sage danach kurz, welche Regel du angelegt/geändert/gelöscht hast. Frage vor apply_to_existing, ob auch der bestehende Posteingang aufgeräumt werden soll. " +
         "Liefert ein Regel-Tool needs_confirmation, nenne die Regel und warte auf die Zustimmung des Users, dann confirm_mail_rule_proposal.\n";
 

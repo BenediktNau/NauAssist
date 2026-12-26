@@ -1,3 +1,4 @@
+using NauAssist.Backend.Features.Mail.Client;
 using System.Runtime.CompilerServices;
 using System.Text;
 using System.Text.Json;
@@ -23,6 +24,7 @@ public sealed class SendMessageHandler : IStreamCommandHandler<SendMessageReques
     private readonly ChatTurnContext _turn;
     private readonly Func<DateTimeOffset> _clock;
     private readonly ILogger<SendMessageHandler> _logger;
+    private readonly ChatViewBuilder? _views;
 
     public SendMessageHandler(
         MessageRepository messages,
@@ -30,8 +32,10 @@ public sealed class SendMessageHandler : IStreamCommandHandler<SendMessageReques
         ChatContextCutoff cutoff,
         ChatTurnContext turn,
         Func<DateTimeOffset> clock,
-        ILogger<SendMessageHandler> logger)
+        ILogger<SendMessageHandler> logger,
+        ChatViewBuilder? views = null)
     {
+        _views = views;
         _messages = messages;
         _runner = runner;
         _cutoff = cutoff;
@@ -59,13 +63,15 @@ public sealed class SendMessageHandler : IStreamCommandHandler<SendMessageReques
         }
         var history = ordered.Select(MapToLlmMessage).ToList();
 
+        var view = request.View is not null && _views is not null ? await _views.BuildAsync(request.View, ct) : null;
+
         var accumulated = new StringBuilder();
         IReadOnlyList<SlotInfo>? lastProposals = null;
         var terminated = false;
 
         try
         {
-            await foreach (var ev in _runner.HandleAsync(history, ct).WithCancellation(ct))
+            await foreach (var ev in _runner.HandleAsync(history, ct, view).WithCancellation(ct))
             {
                 switch (ev)
                 {
@@ -82,6 +88,9 @@ public sealed class SendMessageHandler : IStreamCommandHandler<SendMessageReques
                     case ProposalsEvent p:
                         lastProposals = p.Slots;
                         yield return new SseProposals(p.Slots);
+                        break;
+                    case DraftEvent d:
+                        yield return new SseDraft(d.Text, d.Subject);
                         break;
                     case DoneEvent:
                     {

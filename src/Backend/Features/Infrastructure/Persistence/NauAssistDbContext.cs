@@ -32,6 +32,7 @@ public abstract class NauAssistDbContext : DbContext
     public DbSet<MailDeletionRequestRow> MailDeletionRequests => Set<MailDeletionRequestRow>();
     public DbSet<MailTrashLogRow> MailTrashLog => Set<MailTrashLogRow>();
     public DbSet<MailRuleRow> MailRules => Set<MailRuleRow>();
+    public DbSet<MailDraftRow> MailDrafts => Set<MailDraftRow>();
     public DbSet<MailRuleLogRow> MailRuleLog => Set<MailRuleLogRow>();
     public DbSet<MailRuleProposalRow> MailRuleProposals => Set<MailRuleProposalRow>();
     public DbSet<WhatsAppSessionRow> WhatsAppSessions => Set<WhatsAppSessionRow>();
@@ -146,6 +147,13 @@ public abstract class NauAssistDbContext : DbContext
         {
             e.ToTable("mail_rules");
             e.HasIndex(x => x.UserId).HasDatabaseName("ix_mail_rules_user");
+        });
+
+        b.Entity<MailDraftRow>(e =>
+        {
+            e.ToTable("mail_drafts");
+            e.HasIndex(x => x.UserId).HasDatabaseName("ix_mail_drafts_user");
+            e.HasIndex(x => x.Status).HasDatabaseName("ix_mail_drafts_status");
         });
 
         b.Entity<MailRuleLogRow>(e =>

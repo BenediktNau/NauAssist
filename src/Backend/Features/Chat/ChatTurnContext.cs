@@ -33,7 +33,7 @@ public sealed class ChatTurnContext
     private static readonly HashSet<string> TrustedTools = new(StringComparer.Ordinal)
     {
         "list_mail_rules", "create_mail_rule", "update_mail_rule", "delete_mail_rule",
-        "confirm_mail_rule_proposal", "list_mail_folders",
+        "confirm_mail_rule_proposal", "list_mail_folders", "set_mail_draft",
     };
 
     public static bool IsTrustedTool(string name) => TrustedTools.Contains(name);

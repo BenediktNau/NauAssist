@@ -23,6 +23,8 @@ export interface SuggestionDto {
   respondedAt: string | null;
   /** Nur bei `event_confirmation`: Ort des erkannten Termins. */
   eventLocation?: string | null;
+  /** Message-ID der Mail, aus der der Vorschlag stammt (nur bei Mails). */
+  mailMessageId?: string | null;
 }
 
 /** Fester Termin aus einer Nachricht (Reservierung, Buchung, Einladung). */

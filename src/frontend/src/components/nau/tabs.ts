@@ -1,7 +1,7 @@
-import { MessageSquare, CalendarDays, Sparkles, Radar } from "lucide-react";
+import { MessageSquare, CalendarDays, Mail, Radar } from "lucide-react";
 import type { ComponentType } from "react";
 
-export type TabKey = "chat" | "calendar" | "recommendations" | "watchers";
+export type TabKey = "chat" | "calendar" | "mail" | "watchers";
 
 export interface TabDef {
   key: TabKey;
@@ -15,7 +15,7 @@ export interface TabDef {
 const BASE_TABS: TabDef[] = [
   { key: "chat", label: "CHAT", name: "Chat", Icon: MessageSquare },
   { key: "calendar", label: "KALENDER", name: "Kalender", Icon: CalendarDays },
-  { key: "recommendations", label: "EMPF.", name: "Empfehlungen", Icon: Sparkles },
+  { key: "mail", label: "MAIL", name: "Mail", Icon: Mail },
 ];
 
 const WATCHERS_TAB: TabDef = { key: "watchers", label: "WATCH", name: "Watcher", Icon: Radar };

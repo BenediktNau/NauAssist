@@ -7,6 +7,8 @@ public static class MailFolders
     public const string Sent = "sent";
     public const string Trash = "trash";
     public const string Archive = "archive";
+    public const string Drafts = "drafts";
+    public const string Junk = "junk";
 }
 
 /// <summary>Kopfdaten einer Mail, wie sie der Server liefert (ohne vollen Body).</summary>
@@ -49,6 +51,8 @@ public sealed record MailMoveResult(
     string FromAddress,
     string SourceFolder,
     string TargetFolder);
+
+public sealed record MailTriageInfo(string? Importance, bool NeedsReply, string? Reason);
 
 public enum MailDirection
 {

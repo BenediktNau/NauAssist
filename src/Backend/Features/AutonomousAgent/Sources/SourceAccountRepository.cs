@@ -112,6 +112,17 @@ public sealed class SourceAccountRepository
         return true;
     }
 
+    /// <summary>Kennfarbe im Mail-Client (#rrggbb).</summary>
+    public async Task SetColorAsync(long id, string color, DateTimeOffset now, CancellationToken ct)
+    {
+        await using var db = _db.CreateContext();
+        var userId = _user.UserId;
+        await db.SourceAccounts.Where(a => a.Id == id && a.UserId == userId)
+            .ExecuteUpdateAsync(s => s
+                .SetProperty(a => a.Color, color)
+                .SetProperty(a => a.UpdatedAt, now), ct);
+    }
+
     public async Task<bool> DeleteAsync(long id, CancellationToken ct)
     {
         await using var db = _db.CreateContext();
@@ -133,6 +144,7 @@ public sealed class SourceAccountRepository
             Allowlist: allowlist,
             Enabled: r.Enabled,
             CreatedAt: r.CreatedAt,
-            UpdatedAt: r.UpdatedAt);
+            UpdatedAt: r.UpdatedAt,
+            Color: r.Color);
     }
 }

@@ -2,6 +2,8 @@ import { SectionHead } from "@/components/settings/SectionHead";
 import { useQueryClient } from "@tanstack/react-query";
 import { queryKeys } from "@/hooks/queries";
 import { useEffect, useState } from "react";
+import { updateMailAccount } from "@/api/mail";
+import { useMailAccounts } from "@/hooks/useMail";
 import {
   createImapAccount,
   deleteSourceAccount,
@@ -19,6 +21,7 @@ interface ImapSectionProps {
 
 export function ImapSection({ anchor }: ImapSectionProps) {
   const queryClient = useQueryClient();
+  const mailAccounts = useMailAccounts();
   const [accounts, setAccounts] = useState<SourceAccountDto[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -42,6 +45,7 @@ export function ImapSection({ anchor }: ImapSectionProps) {
 
   // Einrichtungsstatus (Assistent, Chat-Sperre) hängt an den Konten.
   useEffect(() => {
+    void queryClient.invalidateQueries({ queryKey: queryKeys.mailPrefix });
     void queryClient.invalidateQueries({ queryKey: queryKeys.setupStatus });
   }, [accounts, queryClient]);
 
@@ -72,7 +76,12 @@ export function ImapSection({ anchor }: ImapSectionProps) {
       ) : (
         <ul className="flex flex-col gap-3">
           {accounts.map((a) => (
-            <ImapAccountCard key={a.id} account={a} onChanged={reload} />
+            <ImapAccountCard
+              key={a.id}
+              account={a}
+              color={mailAccounts.all.find((m) => m.id === a.id)?.color ?? "#888885"}
+              onChanged={reload}
+            />
           ))}
         </ul>
       )}
@@ -100,12 +109,25 @@ export function ImapSection({ anchor }: ImapSectionProps) {
   );
 }
 
+/** Wie die Standardfarben in MailEndpoints.cs. */
+const COLORS: [string, string][] = [
+  ["#60a5fa", "Blau"],
+  ["#34d399", "Grün"],
+  ["#f472b6", "Rosa"],
+  ["#fb923c", "Orange"],
+  ["#a78bfa", "Violett"],
+  ["#2dd4bf", "Türkis"],
+  ["#f87171", "Rot"],
+];
+
 interface AccountCardProps {
   account: SourceAccountDto;
+  /** Erkennungsfarbe im Mail-Bereich. */
+  color: string;
   onChanged: () => Promise<void>;
 }
 
-function ImapAccountCard({ account, onChanged }: AccountCardProps) {
+function ImapAccountCard({ account, color, onChanged }: AccountCardProps) {
   const [folders, setFolders] = useState<string[] | null>(null);
   const [draftAllowlist, setDraftAllowlist] = useState<string[]>(account.allowlist);
   const [loadingFolders, setLoadingFolders] = useState(false);
@@ -153,6 +175,16 @@ function ImapAccountCard({ account, onChanged }: AccountCardProps) {
     }
   };
 
+  const setColor = async (next: string) => {
+    setError(null);
+    try {
+      await updateMailAccount(account.id, { color: next });
+      await onChanged();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    }
+  };
+
   const remove = async () => {
     if (!confirm(`Postfach "${account.displayName}" wirklich löschen?`)) return;
     setError(null);
@@ -171,6 +203,7 @@ function ImapAccountCard({ account, onChanged }: AccountCardProps) {
   return (
     <li className="rounded-xl border border-nau-line bg-white/[0.02] p-4">
       <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1">
+        <span className="h-2.5 w-2.5 self-center rounded-full" style={{ background: color }} />
         <span className="font-sans text-base font-medium text-nau-fg">{account.displayName}</span>
         <span className="font-mono text-[11px] tracking-mono text-nau-fg-dim">
           {account.credentials.username ?? "—"}
@@ -190,6 +223,22 @@ function ImapAccountCard({ account, onChanged }: AccountCardProps) {
 
       <div className="mt-2 font-mono text-[11px] tracking-mono text-nau-fg-dim">
         // {account.allowlist.length} Ordner freigegeben
+      </div>
+
+      <div className="mt-3 flex flex-wrap items-center gap-1" role="group" aria-label="Farbe im Mail-Bereich">
+        {COLORS.map(([hex, name]) => (
+          <button
+            key={hex}
+            type="button"
+            aria-label={name}
+            title={name}
+            aria-pressed={color.toLowerCase() === hex}
+            onClick={() => void setColor(hex)}
+            className={`grid h-10 w-10 cursor-pointer place-items-center rounded-full border-2 ${color.toLowerCase() === hex ? "border-nau-fg" : "border-transparent"}`}
+          >
+            <span className="h-5 w-5 rounded-full" style={{ background: hex }} />
+          </button>
+        ))}
       </div>
 
       <div className="mt-3 flex flex-wrap gap-2">

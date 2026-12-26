@@ -5,9 +5,9 @@ Ein .NET-Container liefert API und Frontend, die Daten liegen in einer SQLite-Da
 
 ![Chat mit Kalender](docs/screenshots/desktop-chat.png)
 
-| Empfehlungen | Watcher |
+| Mail | Watcher |
 |---|---|
-| ![Empfehlungen](docs/screenshots/desktop-recommendations.png) | ![Watcher](docs/screenshots/desktop-watchers.png) |
+| ![Mail](docs/screenshots/desktop-mail.png) | ![Watcher](docs/screenshots/desktop-watchers.png) |
 
 <p>
   <img src="docs/screenshots/mobile-chat.png" alt="Chat (mobil)" width="230">
@@ -19,14 +19,18 @@ Ein .NET-Container liefert API und Frontend, die Daten liegen in einer SQLite-Da
 
 - **Chat-Agent:** Termine anlegen, ändern, löschen und freie Zeiten finden – in Google Calendar
   oder CalDAV (z. B. Mailcow/SOGo). Eigene Planungsregeln wie „keine Termine vor 9 Uhr“.
-- **Empfehlungen:** Liest E-Mail (IMAP) und WhatsApp auf Terminanfragen, schlägt freie Zeiten vor
+- **Mail:** Voller Mail-Client für beliebig viele IMAP-Postfächer, getrennt oder gemeinsam: Ordner,
+  Suche, Schreiben, Weiterleiten, geplantes Senden, Rückgängig. Beim Antworten liegt sofort ein
+  Vorschlag im Entwurf, und der Schnellchat kennt die offene Mail. Gesendet wird nur auf Klick.
+- **Terminvorschläge:** Liest E-Mail (IMAP) und WhatsApp auf Terminanfragen, schlägt freie Zeiten vor
   und schreibt einen Antwortentwurf. Bestätigte Termine trägst du mit einem Klick ein.
+  Vorschläge stehen gestrichelt im Kalender und melden sich als Hinweis in der App.
 - **Chat-Suche:** Findet Absprachen in freigegebenen WhatsApp-Chats („Wann war der Arzttermin?“).
 - **Web:** Sucht im Internet (DuckDuckGo, ohne API-Key) und liest Webseiten.
 - **Watcher:** Aufträge im Hintergrund, im Chat angelegt – Beobachtungen („sag mir, wenn …“) und
   Briefings zu fester Uhrzeit („informiere mich jeden Morgen um 7 über …“).
-- **Mail-Assistent:** Meldet wichtige unbeantwortete Mails, sucht und sortiert im Chat,
-  Mail-Regeln. Löschen nur nach Freigabe und immer in den Papierkorb.
+- **Mail-Assistent:** Meldet wichtige unbeantwortete Mails, sucht und sortiert im Chat und führt
+  Mail-Regeln aus. Automatisch weitergeleitet wird nur per Regel, die du selbst bestätigt hast. Löschen nur nach Freigabe und immer in den Papierkorb.
 - **Push:** Web-Push aufs Handy, optional Pushover.
 - **Sprachmodell pro Nutzer:** Ollama, ChatGPT oder Claude mit eigenem Key.
 
@@ -54,7 +58,7 @@ Die App läuft auf http://localhost:8080 und führt beim ersten Start durch die 
 
 | Funktion | Einschalten |
 |---|---|
-| Mail-Assistent | `MAIL_ASSISTANT_ENABLED=true` in der `.env` |
+| Mail-Assistent (Regeln, „Zu beantworten“, Hinweise; der Mail-Client läuft auch ohne) | `MAIL_ASSISTANT_ENABLED=true` in der `.env` |
 | WhatsApp | Compose-Profil `whatsapp`, siehe `.env.example` |
 | Watcher | `AutonomousAgent__WatchJobs__Enabled=true` in der Umgebung des Containers |
 | Anmeldung, mehrere Nutzer | Compose-Profil `auth` (Keycloak), siehe [docs/COOLIFY.md](docs/COOLIFY.md) |
