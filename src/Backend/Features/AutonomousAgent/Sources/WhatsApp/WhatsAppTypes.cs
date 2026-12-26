@@ -3,8 +3,15 @@ namespace NauAssist.Backend.Features.AutonomousAgent.Sources.WhatsApp;
 /// <summary>Antwort von <c>POST /sessions</c>.</summary>
 public sealed record WhatsAppSession(string SessionId, string State);
 
-/// <summary>Antwort von <c>GET /sessions/:id</c> (QR-Polling).</summary>
-public sealed record WhatsAppSessionStatus(string State, string? Qr, string? Phone);
+/// <summary>
+/// Antwort von <c>GET /sessions/:id</c>, abgefragt während der Kopplung. <see cref="Linking"/>: gekoppelt,
+/// die Verbindung wird gerade neu aufgebaut.
+/// </summary>
+public sealed record WhatsAppSessionStatus(
+    string State, string? Qr, string? Phone, string? PairingCode = null, string? PairingPhone = null, bool Linking = false);
+
+/// <summary>Antwort von <c>POST /sessions/:id/pairing-code</c>: Code und Nummer oder ein Fehlerkürzel.</summary>
+public sealed record WhatsAppPairingCode(string? Code, string? Phone, string? Error = null);
 
 /// <summary>Ein Chat aus <c>GET /sessions/:id/chats</c> (für die Allowlist-Auswahl).</summary>
 public sealed record WhatsAppChat(string ChatId, string Name);

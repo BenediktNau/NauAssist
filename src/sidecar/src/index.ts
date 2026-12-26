@@ -67,6 +67,22 @@ app.get("/sessions/:id", async (req, reply) => {
   return status;
 });
 
+const PAIRING_STATUS = {
+  invalid_phone: 400,
+  not_found: 404,
+  already_connected: 409,
+  refused: 422,
+  not_ready: 503,
+} as const;
+
+app.post("/sessions/:id/pairing-code", async (req, reply) => {
+  const { id } = req.params as { id: string };
+  const { phone } = (req.body ?? {}) as { phone?: unknown };
+  const result = await manager.requestPairingCode(id, typeof phone === "string" ? phone : "");
+  if ("error" in result) return reply.code(PAIRING_STATUS[result.error]).send(result);
+  return result;
+});
+
 app.get("/sessions/:id/chats", async (req, reply) => {
   const { id } = req.params as { id: string };
   const chats = await manager.listChats(id);

@@ -19,6 +19,7 @@ import { usePreload } from "@/hooks/usePreload";
 import { ChatContext, useChatContext } from "@/lib/chatContext";
 import { useMailState } from "@/lib/mailContext";
 import { NavigationContext, type Navigation } from "@/lib/navigation";
+import { pendingPairing } from "@/lib/pendingPairing";
 import { useToast } from "@/lib/toastContext";
 import { useProactiveEvents } from "@/hooks/useProactiveEvents";
 import { queryKeys } from "@/hooks/queries";
@@ -115,6 +116,11 @@ function Pages() {
     window.history.pushState(nextState, "", window.location.href);
     showPage(next);
   }, [showPage]);
+
+  // Mitten in der WhatsApp-Kopplung neu geladen: dorthin zurück.
+  useEffect(() => {
+    if (pendingPairing.get()) navigate("settings");
+  }, [navigate]);
 
   const navigation = useMemo<Navigation>(
     () => ({
