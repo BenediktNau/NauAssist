@@ -156,8 +156,10 @@ export async function startWhatsAppSession(sessionId?: string): Promise<WhatsApp
   return (await res.json()) as WhatsAppSessionDto;
 }
 
-export async function getWhatsAppSession(sessionId: string): Promise<WhatsAppSessionStatusDto> {
+/** `null` = die Session gibt es nicht (mehr); alle anderen Fehler werfen und können vorübergehend sein. */
+export async function getWhatsAppSession(sessionId: string): Promise<WhatsAppSessionStatusDto | null> {
   const res = await fetch(`/api/source-accounts/whatsapp/session/${encodeURIComponent(sessionId)}`);
+  if (res.status === 404) return null;
   if (!res.ok) {
     const body = (await res.json().catch(() => ({}))) as { error?: string; detail?: string };
     throw new Error(body.detail ?? body.error ?? `WhatsApp-Status fehlgeschlagen: HTTP ${res.status}`);
