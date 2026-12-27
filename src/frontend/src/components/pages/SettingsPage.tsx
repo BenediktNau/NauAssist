@@ -12,7 +12,7 @@ import {
   MessageCircle,
   LogOut,
 } from "lucide-react";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { queryKeys, useCalendarSettingsQuery } from "@/hooks/queries";
 import { PageLoader } from "@/components/nau/PageLoader";
 import { SectionHead } from "@/components/settings/SectionHead";
@@ -23,6 +23,8 @@ import {
   getOllamaSettings,
   updateOllamaSettings,
   testLlmConnection,
+  getAgentSettings,
+  updateAgentSettings,
   OLLAMA_MODELS,
   type LlmSettings,
   type OllamaSettings,
@@ -371,7 +373,10 @@ export function SettingsPage({ onNavigate }: SettingsPageProps) {
     switch (key) {
       case "llm":
         return llm && ollama ? (
-          <LlmSection llm={llm} setLlm={setLlm} ollama={ollama} setOllama={setOllama} />
+          <>
+            <LlmSection llm={llm} setLlm={setLlm} ollama={ollama} setOllama={setOllama} />
+            <AgentStepsRow />
+          </>
         ) : (
           <SettingsLoading />
         );
@@ -923,6 +928,85 @@ export function LlmSection({
         </div>
       )}
     </div>
+  );
+}
+
+/** Wie viele Arbeitsschritte Nau pro Nachricht machen darf. */
+function AgentStepsRow() {
+  const queryClient = useQueryClient();
+  const query = useQuery({ queryKey: queryKeys.agentSettings, queryFn: getAgentSettings });
+  // null = nichts geändert, es gilt der gespeicherte Wert.
+  const [draft, setDraft] = useState<string | null>(null);
+
+  const save = useMutation({
+    mutationFn: updateAgentSettings,
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: queryKeys.agentSettings });
+      setDraft(null);
+    },
+  });
+
+  const s = query.data;
+  const saved = s ? (s.maxToolIterations ?? s.default) : null;
+  const value = Number(draft);
+  const valid = !!s && draft !== null && /^\d+$/.test(draft) && value >= s.min && value <= s.max;
+
+  return (
+    <Row
+      label="Arbeitsschritte pro Nachricht"
+      hint="So oft darf Nau für eine Antwort suchen und nachschlagen. Mehr hilft bei großen Aufgaben, dauert aber länger und verbraucht mehr von deinem Kontingent."
+    >
+      {s ? (
+        <form
+          className="flex flex-col gap-3 font-sans text-sm text-nau-fg"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (valid) save.mutate(value);
+          }}
+        >
+          <div className="flex flex-wrap items-center gap-3">
+            <input
+              type="number"
+              inputMode="numeric"
+              aria-label="Arbeitsschritte pro Nachricht"
+              min={s.min}
+              max={s.max}
+              value={draft ?? String(saved)}
+              onChange={(e) => {
+                save.reset();
+                setDraft(e.target.value);
+              }}
+              className="min-h-11 w-24 rounded-xl border border-nau-line bg-white/[0.03] px-3.5 py-2.5 text-base text-nau-fg"
+            />
+            <button
+              type="submit"
+              disabled={!valid || value === saved || save.isPending}
+              className="min-h-11 cursor-pointer rounded-xl border-none bg-nau-accent px-4 font-semibold text-nau-bg disabled:opacity-40"
+            >
+              {save.isPending ? "Speichert …" : "Speichern"}
+            </button>
+            {s.maxToolIterations !== null && s.maxToolIterations !== s.default && (
+              <button
+                type="button"
+                onClick={() => save.mutate(null)}
+                disabled={save.isPending}
+                className="min-h-11 cursor-pointer text-nau-fg-dim underline underline-offset-4 hover:text-nau-fg disabled:opacity-40"
+              >
+                Zurück auf {s.default}
+              </button>
+            )}
+          </div>
+          <p role="status" className="text-nau-fg-dim">
+            {save.isSuccess ? "Gespeichert. Gilt ab deiner nächsten Nachricht." : `Von ${s.min} bis ${s.max}, Standard ist ${s.default}.`}
+          </p>
+          {save.isError && <p role="alert" className="text-nau-danger">{save.error.message}</p>}
+        </form>
+      ) : (
+        <p className="font-sans text-sm text-nau-fg-dim">
+          {query.isError ? "Der Wert ließ sich nicht laden." : "Wird geladen …"}
+        </p>
+      )}
+    </Row>
   );
 }
 

@@ -1,3 +1,4 @@
+using System.Globalization;
 using Microsoft.Extensions.Options;
 using Microsoft.EntityFrameworkCore;
 using NauAssist.Backend.Features.Infrastructure.Auth;
@@ -28,6 +29,7 @@ public sealed class AppSettingsRepository : IAppSettingsRepository
     private const string KeyGoogleClientId     = "calendar.google.client_id";
     private const string KeyGoogleClientSecret = "calendar.google.client_secret";
     private const string KeyUserPersona        = "agent.user_persona";
+    private const string KeyMaxToolIterations  = "agent.max_tool_iterations";
     public const int UserPersonaMaxLength      = 400;
     private const string KeyVapidPublic        = "push.vapid_public_key";
     private const string KeyVapidPrivate       = "push.vapid_private_key";
@@ -338,6 +340,17 @@ public sealed class AppSettingsRepository : IAppSettingsRepository
 
         return WriteUserAsync(ct, (KeyUserPersona, trimmed));
     }
+
+    public async Task<int?> GetMaxToolIterationsAsync(CancellationToken ct)
+    {
+        var map = await ReadUserAsync(ct, KeyMaxToolIterations);
+        return int.TryParse(map.GetValueOrDefault(KeyMaxToolIterations), NumberStyles.None, CultureInfo.InvariantCulture, out var value)
+            ? value
+            : null;
+    }
+
+    public Task SetMaxToolIterationsAsync(int? value, CancellationToken ct) =>
+        WriteUserAsync(ct, (KeyMaxToolIterations, value?.ToString(CultureInfo.InvariantCulture) ?? ""));
 
     public async Task<VapidSettings> GetVapidAsync(CancellationToken ct)
     {

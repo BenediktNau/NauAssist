@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Mediator;
 using Microsoft.Extensions.Logging;
+using NauAssist.Backend.Features.Agent;
 using NauAssist.Backend.Features.Infrastructure.Audit;
 using Microsoft.Extensions.Options;
 using NauAssist.Backend.Features.Infrastructure.Auth;
@@ -272,6 +273,35 @@ public static class SettingsEndpoints
             return Results.NoContent();
         });
 
+        app.MapGet("/api/settings/agent", async (
+            IAppSettingsRepository repo, IOptions<AgentOptions> options, CancellationToken ct) =>
+            Results.Ok(new AgentSettingsDto(
+                await repo.GetMaxToolIterationsAsync(ct),
+                options.Value.MaxToolIterations,
+                AgentOptions.MinToolIterations,
+                AgentOptions.MaxAllowedToolIterations)));
+
+        // pro User; null = Vorgabe des Servers.
+        app.MapPut("/api/settings/agent", async (
+            UpdateAgentSettingsPayload payload,
+            IAppSettingsRepository repo,
+            AuditLogRepository audit,
+            Func<DateTimeOffset> clock,
+            CancellationToken ct) =>
+        {
+            if (payload.MaxToolIterations is < AgentOptions.MinToolIterations or > AgentOptions.MaxAllowedToolIterations)
+            {
+                return Results.BadRequest(new
+                {
+                    error = $"Erlaubt sind {AgentOptions.MinToolIterations} bis {AgentOptions.MaxAllowedToolIterations} Schritte.",
+                });
+            }
+            await repo.SetMaxToolIterationsAsync(payload.MaxToolIterations, ct);
+            await audit.AppendAsync(new AuditEntry(
+                0, null, "settings.agent.update", JsonSerializer.Serialize(payload), "{\"ok\":true}", null, clock()), ct);
+            return Results.NoContent();
+        });
+
         app.MapGet("/api/settings/pushover", async (IAppSettingsRepository repo, CancellationToken ct) =>
         {
             var s = await repo.GetPushoverAsync(ct);
@@ -303,6 +333,10 @@ public static class SettingsEndpoints
     }
 
     private sealed record PersonaDto(string Text, int MaxLength);
+
+    private sealed record AgentSettingsDto(int? MaxToolIterations, int Default, int Min, int Max);
+
+    private sealed record UpdateAgentSettingsPayload(int? MaxToolIterations);
 
     public sealed record UpdateLlmSettingsPayload(string? OllamaModel, string? SystemPrompt);
 

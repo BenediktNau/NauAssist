@@ -115,3 +115,29 @@ export async function resetPersona(): Promise<void> {
   const res = await fetch("/api/settings/persona", { method: "DELETE" });
   if (!res.ok) throw new Error(`DELETE /api/settings/persona failed: ${res.status}`);
 }
+
+export interface AgentSettingsDto {
+  /** Eigener Wert; null = Vorgabe des Servers. */
+  maxToolIterations: number | null;
+  default: number;
+  min: number;
+  max: number;
+}
+
+export async function getAgentSettings(): Promise<AgentSettingsDto> {
+  const res = await fetch("/api/settings/agent");
+  if (!res.ok) throw new Error(`GET /api/settings/agent failed: ${res.status}`);
+  return res.json();
+}
+
+export async function updateAgentSettings(maxToolIterations: number | null): Promise<void> {
+  const res = await fetch("/api/settings/agent", {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ maxToolIterations }),
+  });
+  if (!res.ok) {
+    const body = (await res.json().catch(() => ({}))) as { error?: string };
+    throw new Error(body.error ?? "Das ließ sich nicht speichern. Bitte versuche es noch einmal.");
+  }
+}

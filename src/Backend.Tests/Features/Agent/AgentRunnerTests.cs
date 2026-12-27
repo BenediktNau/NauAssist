@@ -183,25 +183,26 @@ public sealed class AgentRunnerTests
         events.Last().Should().BeOfType<DoneEvent>();
     }
 
-    [Fact]
-    public async Task Run_ExceedsIterationLimit_EmitsErrorEvent()
+    private static async Task<(List<AgentStreamEvent> Events, EchoTool Tool, FakeLlmClient Llm)> RunIntoLimitAsync(
+        int serverDefault, int? ownLimit, int toolRounds, params LlmStreamChunk[] final)
     {
         var llm = new FakeLlmClient();
-        for (var i = 0; i < 6; i++)
+        for (var i = 0; i < toolRounds; i++)
         {
             llm.QueueResponse(new ToolCallChunk(new LlmToolCall(
                 Id: $"call-{i}",
                 Name: "echo",
                 Arguments: JsonDocument.Parse("""{"value":"loop"}""").RootElement)));
         }
+        llm.QueueResponse(final);
 
         var echoTool = new EchoTool();
         var runner = new AgentRunner(llm, new[] { (ITool)echoTool },
-            Options.Create(new AgentOptions { MaxToolIterations = 5 }),
+            Options.Create(new AgentOptions { MaxToolIterations = serverDefault }),
             NullLogger<AgentRunner>.Instance,
             DefaultClock,
             DefaultCalendarContext,
-            DefaultSettings);
+            new FakeSettingsRepo { MaxToolIterations = ownLimit });
 
         var events = new List<AgentStreamEvent>();
         await foreach (var ev in runner.HandleAsync(
@@ -209,9 +210,38 @@ public sealed class AgentRunnerTests
         {
             events.Add(ev);
         }
+        return (events, echoTool, llm);
+    }
 
-        events.Last().Should().BeOfType<ErrorEvent>();
-        echoTool.ExecutionCount.Should().Be(5);
+    [Fact]
+    public async Task Run_AtIterationLimit_AnswersWithWhatItHas()
+    {
+        var (events, tool, llm) = await RunIntoLimitAsync(5, null, 5, new TextDeltaChunk("Bisher gefunden: nichts."));
+
+        tool.ExecutionCount.Should().Be(5);
+        events.OfType<TokenEvent>().Single().Text.Should().Be("Bisher gefunden: nichts.");
+        events.Last().Should().BeOfType<DoneEvent>();
+        llm.CapturedCalls.Last().Messages.Last().Content.Should().Contain("keine Tools mehr");
+    }
+
+    [Fact]
+    public async Task Run_AtIterationLimit_IgnoresFurtherToolCalls_AndReportsIt()
+    {
+        var (events, tool, _) = await RunIntoLimitAsync(2, null, 2,
+            new ToolCallChunk(new LlmToolCall("x", "echo", JsonDocument.Parse("""{"value":"noch mal"}""").RootElement)));
+
+        tool.ExecutionCount.Should().Be(2);
+        events.Last().Should().BeOfType<ErrorEvent>().Which.Message.Should().Contain("mach weiter");
+    }
+
+    [Theory]
+    [InlineData(3, 3)]
+    [InlineData(500, AgentOptions.MaxAllowedToolIterations)]
+    public async Task Run_UsesOwnLimit_WithinBounds(int ownLimit, int expected)
+    {
+        var (_, tool, _) = await RunIntoLimitAsync(5, ownLimit, expected, new TextDeltaChunk("fertig"));
+
+        tool.ExecutionCount.Should().Be(expected);
     }
 
     [Fact]

@@ -88,7 +88,12 @@ public sealed class AgentRunner
 
         conversation.AddRange(history);
 
-        for (var iteration = 0; iteration < _options.MaxToolIterations; iteration++)
+        var maxIterations = Math.Clamp(
+            await _settings.GetMaxToolIterationsAsync(ct) ?? _options.MaxToolIterations,
+            AgentOptions.MinToolIterations,
+            AgentOptions.MaxAllowedToolIterations);
+
+        for (var iteration = 0; iteration < maxIterations; iteration++)
         {
             var pendingToolCalls = new List<LlmToolCall>();
 
@@ -200,9 +205,29 @@ public sealed class AgentRunner
             }
         }
 
-        _logger.LogWarning("Tool-Loop-Limit ({Max}) erreicht ohne finale Text-Antwort.", _options.MaxToolIterations);
-        yield return new ErrorEvent("Ich komme da gerade nicht weiter (Tool-Loop-Limit erreicht).");
+        // Limit erreicht: aus dem Bisherigen antworten statt abzubrechen. Die Tools bleiben gelistet, weil
+        // manche Anbieter einen Verlauf mit Tool-Aufrufen sonst ablehnen; ausgeführt wird keines mehr.
+        _logger.LogWarning("Tool-Limit ({Max}) erreicht, Agent antwortet mit dem bisherigen Stand.", maxIterations);
+        conversation.Add(new LlmMessage("system", WrapUpInstruction));
+        var answered = false;
+        await foreach (var chunk in _llm.ChatStreamAsync(conversation, toolDefs, ct).WithCancellation(ct))
+        {
+            if (chunk is not TextDeltaChunk text) continue;
+            answered |= !string.IsNullOrWhiteSpace(text.Text);
+            yield return new TokenEvent(text.Text);
+        }
+
+        yield return answered
+            ? new DoneEvent()
+            : new ErrorEvent(
+                $"Ich habe die {maxIterations} erlaubten Arbeitsschritte aufgebraucht und bin noch nicht fertig. " +
+                "Schreib „mach weiter“ oder erhöhe die Schritte in den Einstellungen unter Sprachmodell.");
     }
+
+    private const string WrapUpInstruction =
+        "[Limit erreicht] Du darfst für diese Nachricht keine Tools mehr aufrufen. Antworte dem User jetzt in Textform: " +
+        "Was hast du herausgefunden oder erledigt, und was fehlt noch? Behaupte nichts, was kein Tool-Ergebnis belegt. " +
+        "Ist etwas offen, sag dem User, dass er mit „mach weiter“ fortsetzen kann.";
 
     private static readonly JsonSerializerOptions ToolJson = new() { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
 

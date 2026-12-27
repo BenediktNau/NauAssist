@@ -19,6 +19,7 @@ export const queryKeys = {
   suggestions: (filter: SuggestionStatus | "all") => ["suggestions", filter] as const,
   llmSettings: ["llm-settings"] as const,
   ollamaSettings: ["ollama-settings"] as const,
+  agentSettings: ["agent-settings"] as const,
   capabilities: ["capabilities"] as const,
   chatHistory: ["chat-history"] as const,
   watchJobs: ["watch-jobs"] as const,
