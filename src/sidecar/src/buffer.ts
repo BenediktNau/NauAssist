@@ -323,6 +323,7 @@ export class MessageBuffer {
   }
 
   getPhoto(sessionId: string, seq: number): StoredPhoto | null {
+    this.trim();
     const row = this.db
       .prepare(
         `SELECT chat_id AS chatId, msg_id AS msgId, sender, from_me AS fromMe, image

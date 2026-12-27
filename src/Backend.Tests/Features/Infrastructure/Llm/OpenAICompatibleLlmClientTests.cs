@@ -110,9 +110,16 @@ public sealed class OpenAICompatibleLlmClientTests
     }
 
     [Fact]
-    public async Task Images_OtherErrorsAreNotRetried()
+    public async Task Images_ServerErrorThatNamesImages_CountsAsRejection() =>
+        (await RunWithImageAsync(new RejectingHandler(
+            HttpStatusCode.InternalServerError, "this model is missing data required for image input"))).Should().Be("ok");
+
+    [Theory]
+    [InlineData(HttpStatusCode.Unauthorized)]
+    [InlineData(HttpStatusCode.InternalServerError)]
+    public async Task Images_OtherErrorsAreNotRetried(HttpStatusCode status)
     {
-        var handler = new RejectingHandler(HttpStatusCode.Unauthorized);
+        var handler = new RejectingHandler(status);
         await FluentActions.Awaiting(() => RunWithImageAsync(handler)).Should().ThrowAsync<HttpRequestException>();
         handler.Bodies.Should().HaveCount(1);
     }
@@ -134,7 +141,7 @@ public sealed class OpenAICompatibleLlmClientTests
     }
 
     /// <summary>Lehnt Anfragen mit Bildern ab, alle anderen beantwortet er mit „ok“.</summary>
-    private sealed class RejectingHandler(HttpStatusCode status) : HttpMessageHandler
+    private sealed class RejectingHandler(HttpStatusCode status, string error = "kaputt") : HttpMessageHandler
     {
         public List<JsonElement> Bodies { get; } = [];
 
@@ -143,7 +150,7 @@ public sealed class OpenAICompatibleLlmClientTests
             var json = await request.Content!.ReadAsStringAsync(ct);
             Bodies.Add(JsonDocument.Parse(json).RootElement);
             return json.Contains("image_url")
-                ? new HttpResponseMessage(status)
+                ? new HttpResponseMessage(status) { Content = new StringContent(error) }
                 : new HttpResponseMessage(HttpStatusCode.OK)
                 {
                     Content = new StringContent("data: {\"choices\":[{\"delta\":{\"content\":\"ok\"}}]}\n\ndata: [DONE]\n\n", Encoding.UTF8, "text/event-stream"),

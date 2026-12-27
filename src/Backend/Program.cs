@@ -154,6 +154,7 @@ builder.Services.AddScoped<AgentRunner>();
 
 // Chat & Audit
 builder.Services.AddScoped<MessageRepository>();
+builder.Services.AddHostedService<ChatPhotoCleanup>();
 builder.Services.AddScoped<ChatTurnContext>();
 builder.Services.AddScoped<ChatClearMarkerRepository>();
 builder.Services.AddScoped<IChatClearMarkerSource>(sp => sp.GetRequiredService<ChatClearMarkerRepository>());

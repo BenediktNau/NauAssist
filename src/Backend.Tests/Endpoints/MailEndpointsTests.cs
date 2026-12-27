@@ -1,3 +1,4 @@
+using NauAssist.Backend.Features.Infrastructure.Persistence;
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
@@ -79,7 +80,21 @@ public sealed class MailEndpointsTests : IDisposable
         return (res.StatusCode, text.Length == 0 ? default : JsonSerializer.Deserialize<JsonElement>(text));
     }
 
-    private Task<DateTimeOffset?> RunOutboxAsync() => _app.Services.GetRequiredService<MailOutbox>().RunDueAsync(Ct);
+    /// <summary>
+    /// Verschickt alles Fällige. Der Hintergrunddienst der App läuft mit und kann sich eine Mail zuerst
+    /// nehmen — dann warten, bis er sie verschickt hat.
+    /// </summary>
+    private async Task RunOutboxAsync()
+    {
+        await _app.Services.GetRequiredService<MailOutbox>().RunDueAsync(Ct);
+        var deadline = DateTime.UtcNow.AddSeconds(5);
+        while (DateTime.UtcNow < deadline)
+        {
+            await using var db = _app.Services.GetRequiredService<AppDb>().CreateContext();
+            if (!db.MailDrafts.Any(d => d.Status == MailDraftStatus.Sending)) return;
+            await Task.Delay(20);
+        }
+    }
 
     private static object Draft(long account, string to = "anna@example.org", string html = "<div>Hallo</div>") =>
         new { accountId = account, to, cc = "", bcc = "", subject = "Betreff", bodyHtml = html, mode = "new" };

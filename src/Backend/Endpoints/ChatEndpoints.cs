@@ -115,7 +115,7 @@ public static class ChatEndpoints
         app.MapGet("/api/chat/images/{id:long}", async (long id, MessageRepository messages, HttpContext ctx, CancellationToken ct) =>
         {
             if (await messages.GetImageAsync(id, ct) is not { } image) return Results.NotFound();
-            ctx.Response.Headers.CacheControl = "private, max-age=86400";
+            ctx.Response.Headers.CacheControl = "private, max-age=3600";
             return Results.File(image.Data, image.ContentType);
         });
 

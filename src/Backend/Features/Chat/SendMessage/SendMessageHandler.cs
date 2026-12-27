@@ -56,7 +56,6 @@ public sealed class SendMessageHandler : IStreamCommandHandler<SendMessageReques
             new Message(0, request.SessionId, MessageRole.User, request.UserText, null, false, userMessageAt),
             ct,
             request.Images);
-        await _messages.DeleteExpiredImagesAsync(userMessageAt, ct);
         _turn.Begin(userMessageAt);
 
         var cutoffTime = await _cutoff.ComputeAsync(request.SessionId, ct);

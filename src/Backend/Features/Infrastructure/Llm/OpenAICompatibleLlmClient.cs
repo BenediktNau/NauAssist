@@ -32,7 +32,7 @@ public sealed class OpenAICompatibleLlmClient : ILlmClient
         initialCts.CancelAfter(TimeSpan.FromSeconds(_options.InitialTimeoutSeconds));
 
         var sent = await SendAsync(messages, tools, initialCts.Token);
-        if (RejectsImages(sent.StatusCode) && messages.Any(m => m.Images is { Count: > 0 }))
+        if (!sent.IsSuccessStatusCode && messages.Any(m => m.Images is { Count: > 0 }) && await RejectsImagesAsync(sent, initialCts.Token))
         {
             // Meist versteht das Modell keine Bilder. Ohne sie weiterreden, statt den ganzen Chat zu
             // blockieren — das Foto steckt sonst auch in jeder folgenden Anfrage.
@@ -145,10 +145,23 @@ public sealed class OpenAICompatibleLlmClient : ILlmClient
             HttpCompletionOption.ResponseHeadersRead,
             ct);
 
-    private static bool RejectsImages(HttpStatusCode status) => status is
-        HttpStatusCode.BadRequest or HttpStatusCode.NotFound or HttpStatusCode.RequestEntityTooLarge
-        or HttpStatusCode.UnsupportedMediaType or HttpStatusCode.UnprocessableEntity
-        or HttpStatusCode.InternalServerError or HttpStatusCode.NotImplemented;
+    private static async Task<bool> RejectsImagesAsync(HttpResponseMessage response, CancellationToken ct)
+    {
+        if (response.StatusCode is HttpStatusCode.BadRequest or HttpStatusCode.NotFound or HttpStatusCode.RequestEntityTooLarge
+            or HttpStatusCode.UnsupportedMediaType or HttpStatusCode.UnprocessableEntity)
+        {
+            return true;
+        }
+        // Ollama meldet fehlende Bild-Fähigkeit als 500; ein gewöhnlicher Serverfehler soll einer bleiben.
+        if (response.StatusCode is not (HttpStatusCode.InternalServerError or HttpStatusCode.NotImplemented)) return false;
+        var buffer = new byte[4096];
+        await using var body = await response.Content.ReadAsStreamAsync(ct);
+        var length = await body.ReadAtLeastAsync(buffer, buffer.Length, throwOnEndOfStream: false, ct);
+        var text = Encoding.UTF8.GetString(buffer, 0, length);
+        return text.Contains("image", StringComparison.OrdinalIgnoreCase)
+            || text.Contains("vision", StringComparison.OrdinalIgnoreCase)
+            || text.Contains("multimodal", StringComparison.OrdinalIgnoreCase);
+    }
 
     private static LlmMessage WithoutImages(LlmMessage m) => m.Images is not { Count: > 0 } ? m : m with
     {

@@ -72,9 +72,11 @@ public sealed class ChatEndpointTests : IDisposable
         {
             using var response = await client.PostAsJsonAsync("/api/chat", body);
             response.EnsureSuccessStatusCode();
-            await response.Content.ReadAsStringAsync();
+            var events = await SseTestConsumer.ConsumeAsync(await response.Content.ReadAsStreamAsync(), CancellationToken.None);
+            events.Last().Event.Should().Be("done");
         }
 
+        _fakeLlm.CapturedCalls.Should().HaveCount(2);
         foreach (var call in _fakeLlm.CapturedCalls)
         {
             var photo = call.Messages.Single(m => m.Images is not null);
@@ -90,6 +92,34 @@ public sealed class ChatEndpointTests : IDisposable
         image.Content.Headers.ContentType!.MediaType.Should().Be("image/jpeg");
         Convert.ToBase64String(await image.Content.ReadAsByteArrayAsync()).Should().Be(Jpeg);
         (await client.GetAsync($"/api/chat/images/{id + 1}")).StatusCode.Should().Be(System.Net.HttpStatusCode.NotFound);
+    }
+
+    [Fact]
+    public async Task ExpiredPhotos_AreDeletedOnStartup_WithoutAnyMessage()
+    {
+        var app = Build();
+        using var scope = app.Services.CreateScope();
+        var repo = scope.ServiceProvider.GetRequiredService<MessageRepository>();
+        var image = new LlmImage("image/jpeg", [1]);
+        async Task<long> Add(DateTimeOffset at) => (await repo.AddAsync(
+            new Message(0, "s", MessageRole.User, "", null, false, at), CancellationToken.None, [image])).Id;
+        var old = await Add(DateTimeOffset.UtcNow.AddDays(-3));
+        var fresh = await Add(DateTimeOffset.UtcNow);
+
+        using var cleanup = ActivatorUtilities.CreateInstance<ChatPhotoCleanup>(app.Services);
+        await cleanup.StartAsync(CancellationToken.None);
+        ILookup<long, long> ids;
+        var deadline = DateTime.UtcNow + Timeout;
+        do
+        {
+            await Task.Delay(20);
+            ids = await repo.GetImageIdsAsync([old, fresh], CancellationToken.None);
+        }
+        while (ids[old].Any() && DateTime.UtcNow < deadline);
+        await cleanup.StopAsync(CancellationToken.None);
+
+        ids[old].Should().BeEmpty();
+        ids[fresh].Should().HaveCount(1);
     }
 
     [Fact]
