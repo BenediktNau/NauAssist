@@ -357,6 +357,8 @@ function AddWhatsAppForm({ onCreated, onCancel }: AddWhatsAppFormProps) {
   const [pairing, setPairing] = useState<{ code: string; phone: string } | null>(null);
   const [expired, setExpired] = useState(false);
   const [linking, setLinking] = useState(false);
+  /** Solange offen ist, ob die alte Kopplung weitergeht, darf keine neue beginnen. */
+  const [restoring, setRestoring] = useState(() => pendingPairing.get() !== null);
   const [sessionId, setSessionId] = useState<string | null>(null);
   const [qr, setQr] = useState<string | null>(null);
   const [phone, setPhone] = useState<string | null>(null);
@@ -432,33 +434,56 @@ function AddWhatsAppForm({ onCreated, onCancel }: AddWhatsAppFormProps) {
     pollRef.current = window.setInterval(async () => {
       const asked = Date.now();
       try {
-        await applyStatus(id, await getWhatsAppSession(id), asked);
+        const status = await getWhatsAppSession(id);
+        if (status) await applyStatus(id, status, asked);
       } catch {
         // transient — nächster Tick versucht es erneut
       }
     }, 2000);
   };
 
-  // Nach einem Neuladen: angefangene Kopplung wieder aufnehmen.
+  // Nach einem Neuladen: angefangene Kopplung wieder aufnehmen. Gerade beim Zurückwechseln aus
+  // WhatsApp fehlt oft kurz das Netz — verworfen wird sie nur, wenn es sie nicht mehr gibt.
   useEffect(() => {
     const id = pendingPairing.get();
     if (!id) return;
     let gone = false;
-    getWhatsAppSession(id).then(
-      (status) => {
-        if (gone) return;
-        if (status.pairingCode) setMethod("code");
-        setSessionId(id);
-        startPoll(id);
-        void applyStatus(id, status, Date.now()).catch(() => {});
-      },
-      () => pendingPairing.clear(),
-    );
+    let retry: number | undefined;
+    const resume = async () => {
+      let status: WhatsAppSessionStatusDto | null;
+      try {
+        status = await getWhatsAppSession(id);
+      } catch {
+        if (!gone) retry = window.setTimeout(() => void resume(), 2000);
+        return;
+      }
+      if (gone) return;
+      setRestoring(false);
+      if (!status) {
+        pendingPairing.clear();
+        return;
+      }
+      if (status.pairingCode) setMethod("code");
+      setSessionId(id);
+      startPoll(id);
+      await applyStatus(id, status, Date.now()).catch(() => {});
+    };
+    void resume();
     return () => {
       gone = true;
+      window.clearTimeout(retry);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  const cancel = () => {
+    const id = restoring ? pendingPairing.get() : null;
+    if (id) {
+      pendingPairing.clear();
+      void deleteWhatsAppSession(id).catch(() => {});
+    }
+    onCancel();
+  };
 
   const ensureSession = async () => {
     if (sessionId) return sessionId;
@@ -547,13 +572,19 @@ function AddWhatsAppForm({ onCreated, onCancel }: AddWhatsAppFormProps) {
         // NEUE WHATSAPP-NUMMER
       </div>
 
+      {restoring && (
+        <div role="status" className="flex items-center gap-2.5 font-sans text-sm text-nau-fg">
+          <span className="nau-pulse-dot" /> Deine Kopplung wird fortgesetzt …
+        </div>
+      )}
+
       {!connected && linking && (
         <div role="status" className="flex items-center gap-2.5 font-sans text-sm text-nau-fg">
           <span className="nau-pulse-dot" /> Gekoppelt. WhatsApp verbindet sich …
         </div>
       )}
 
-      {!connected && !linking && method === "code" && (
+      {!restoring && !connected && !linking && method === "code" && (
         <div className="flex flex-col items-start gap-4 font-sans text-sm text-nau-fg">
           {pairing ? (
             <PairingCode {...pairing} />
@@ -586,11 +617,11 @@ function AddWhatsAppForm({ onCreated, onCancel }: AddWhatsAppFormProps) {
               </button>
             </form>
           )}
-          <SwitchMethod onClick={() => { setMethod("qr"); void connect(); }}>Lieber QR-Code scannen</SwitchMethod>
+          <SwitchMethod disabled={busy} onClick={() => { setMethod("qr"); void connect(); }}>Lieber QR-Code scannen</SwitchMethod>
         </div>
       )}
 
-      {!connected && !linking && method === "qr" && (
+      {!restoring && !connected && !linking && method === "qr" && (
         <div className="flex flex-col items-start gap-3 font-sans text-sm text-nau-fg">
           {sessionId ? (
             <>
@@ -701,7 +732,7 @@ function AddWhatsAppForm({ onCreated, onCancel }: AddWhatsAppFormProps) {
         )}
         <button
           type="button"
-          onClick={onCancel}
+          onClick={cancel}
           className="min-h-11 cursor-pointer rounded-xl border border-nau-line bg-transparent px-4 py-2.5 font-mono text-[11px] tracking-mono-wide text-nau-fg-dim transition-colors hover:text-nau-fg"
         >
           ABBRECHEN
@@ -715,12 +746,13 @@ function AddWhatsAppForm({ onCreated, onCancel }: AddWhatsAppFormProps) {
   );
 }
 
-function SwitchMethod({ onClick, children }: { onClick: () => void; children: React.ReactNode }) {
+function SwitchMethod({ onClick, disabled, children }: { onClick: () => void; disabled?: boolean; children: React.ReactNode }) {
   return (
     <button
       type="button"
       onClick={onClick}
-      className="min-h-11 cursor-pointer text-left text-nau-fg-dim underline underline-offset-4 hover:text-nau-fg"
+      disabled={disabled}
+      className="min-h-11 cursor-pointer text-left text-nau-fg-dim underline underline-offset-4 hover:text-nau-fg disabled:opacity-40"
     >
       {children}
     </button>
