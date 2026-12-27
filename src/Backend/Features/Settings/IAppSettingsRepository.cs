@@ -40,6 +40,12 @@ public interface IAppSettingsRepository
     /// <summary>Speichert den Persona-Memory-Text. Wird hart auf 400 Zeichen gekürzt.</summary>
     Task SetUserPersonaAsync(string text, CancellationToken ct);
 
+    /// <summary>Eigene Obergrenze der Tool-Runden pro Nachricht; null = Vorgabe des Servers.</summary>
+    Task<int?> GetMaxToolIterationsAsync(CancellationToken ct);
+
+    /// <summary>null stellt die Vorgabe des Servers wieder her.</summary>
+    Task SetMaxToolIterationsAsync(int? value, CancellationToken ct);
+
     /// <summary>Liefert VAPID-Keys + Subject. Public/Private können leer sein, wenn noch nichts generiert wurde.</summary>
     Task<VapidSettings> GetVapidAsync(CancellationToken ct);
 

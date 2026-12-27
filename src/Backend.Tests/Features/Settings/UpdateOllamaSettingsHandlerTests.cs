@@ -218,6 +218,8 @@ public sealed class UpdateOllamaSettingsHandlerTests
             Task.CompletedTask;
         public Task<string> GetUserPersonaAsync(CancellationToken ct) => Task.FromResult(string.Empty);
         public Task SetUserPersonaAsync(string text, CancellationToken ct) => Task.CompletedTask;
+        public Task<int?> GetMaxToolIterationsAsync(CancellationToken ct) => Task.FromResult<int?>(null);
+        public Task SetMaxToolIterationsAsync(int? value, CancellationToken ct) => Task.CompletedTask;
         public Task<VapidSettings> GetVapidAsync(CancellationToken ct) =>
             Task.FromResult(new VapidSettings("", "", "mailto:test@example.org"));
         public Task SetVapidAsync(VapidSettings v, CancellationToken ct) => Task.CompletedTask;
