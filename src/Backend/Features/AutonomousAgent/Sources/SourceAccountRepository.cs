@@ -31,7 +31,9 @@ public sealed class SourceAccountRepository
         string credentialsJson,
         IReadOnlyList<string> allowlist,
         DateTimeOffset now,
-        CancellationToken ct)
+        CancellationToken ct,
+        bool allDirectChats = false,
+        IReadOnlyList<string>? blocklist = null)
     {
         await using var db = _db.CreateContext();
         var row = new SourceAccountRow
@@ -41,6 +43,8 @@ public sealed class SourceAccountRepository
             DisplayName = displayName,
             CredentialsJson = _secrets.Protect(credentialsJson),
             AllowlistJson = JsonSerializer.Serialize(allowlist, JsonOpts),
+            AllDirectChats = allDirectChats,
+            BlocklistJson = blocklist is null ? null : JsonSerializer.Serialize(blocklist, JsonOpts),
             Enabled = true,
             CreatedAt = now,
             UpdatedAt = now,
@@ -56,7 +60,9 @@ public sealed class SourceAccountRepository
             Allowlist: allowlist,
             Enabled: true,
             CreatedAt: now,
-            UpdatedAt: now);
+            UpdatedAt: now,
+            AllDirectChats: allDirectChats,
+            Blocklist: blocklist);
     }
 
     public async Task<SourceAccount?> GetAsync(long id, CancellationToken ct)
@@ -96,7 +102,9 @@ public sealed class SourceAccountRepository
         IReadOnlyList<string>? allowlist,
         bool? enabled,
         DateTimeOffset now,
-        CancellationToken ct)
+        CancellationToken ct,
+        bool? allDirectChats = null,
+        IReadOnlyList<string>? blocklist = null)
     {
         await using var db = _db.CreateContext();
         var userId = _user.UserId;
@@ -106,6 +114,8 @@ public sealed class SourceAccountRepository
         if (displayName is not null) row.DisplayName = displayName;
         if (credentialsJson is not null) row.CredentialsJson = _secrets.Protect(credentialsJson);
         if (allowlist is not null) row.AllowlistJson = JsonSerializer.Serialize(allowlist, JsonOpts);
+        if (allDirectChats.HasValue) row.AllDirectChats = allDirectChats.Value;
+        if (blocklist is not null) row.BlocklistJson = JsonSerializer.Serialize(blocklist, JsonOpts);
         if (enabled.HasValue) row.Enabled = enabled.Value;
         row.UpdatedAt = now;
         await db.SaveChangesAsync(ct);
@@ -132,19 +142,20 @@ public sealed class SourceAccountRepository
 
     private SourceAccount MapToDomain(SourceAccountRow r)
     {
-        var allowlist = string.IsNullOrEmpty(r.AllowlistJson)
-            ? Array.Empty<string>()
-            : JsonSerializer.Deserialize<string[]>(r.AllowlistJson, JsonOpts) ?? Array.Empty<string>();
-
         return new SourceAccount(
             Id: r.Id,
             Kind: r.Kind,
             DisplayName: r.DisplayName,
             CredentialsJson: _secrets.Unprotect(r.CredentialsJson, fallback: "{}"),
-            Allowlist: allowlist,
+            Allowlist: ParseList(r.AllowlistJson),
             Enabled: r.Enabled,
             CreatedAt: r.CreatedAt,
             UpdatedAt: r.UpdatedAt,
-            Color: r.Color);
+            Color: r.Color,
+            AllDirectChats: r.AllDirectChats,
+            Blocklist: ParseList(r.BlocklistJson));
     }
+
+    private static string[] ParseList(string? json) =>
+        string.IsNullOrEmpty(json) ? [] : JsonSerializer.Deserialize<string[]>(json, JsonOpts) ?? [];
 }

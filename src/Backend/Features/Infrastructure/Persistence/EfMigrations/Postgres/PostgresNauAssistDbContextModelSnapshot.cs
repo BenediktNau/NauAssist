@@ -16,7 +16,7 @@ partial class PostgresNauAssistDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261225233023_MailClient";
+    public override string LastMigrationId => "20261227004424_WhatsAppChatScope";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -899,10 +899,18 @@ partial class PostgresNauAssistDbContextModelSnapshot : ModelSnapshot
 
                 NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(id);
 
+                b.Property<bool>("AllDirectChats")
+                    .HasColumnType("boolean")
+                    .HasColumnName("all_direct_chats");
+
                 b.Property<string>("AllowlistJson")
                     .IsRequired()
                     .HasColumnType("text")
                     .HasColumnName("allowlist_json");
+
+                b.Property<string>("BlocklistJson")
+                    .HasColumnType("text")
+                    .HasColumnName("blocklist_json");
 
                 b.Property<string>("Color")
                     .HasColumnType("text")

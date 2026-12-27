@@ -34,9 +34,9 @@ genutzt) — alles andere wird mit `400 invalid_session_id` abgelehnt.
 | `POST /sessions` `{ sessionId? }` | Session starten/renutzen → `{ sessionId, state }` |
 | `GET /sessions/:id` | Status während der Kopplung → `{ state, qr?, phone?, pairingCode?, pairingPhone?, linking }` |
 | `POST /sessions/:id/pairing-code` `{ phone }` | Code zum Eintippen statt QR → `{ code, phone }` |
-| `GET /sessions/:id/chats` | Chats für Allowlist → `[{ chatId, name }]` |
-| `GET /sessions/:id/messages?since=&limit=` | Gepufferte Nachrichten → `{ messages, cursor }` |
-| `POST /sessions/:id/search` `{ chatIds, terms?, chat?, from?, to?, limit? }` | Suche in den angegebenen Chats, neueste zuerst → `{ messages, truncated, chats, oldestTs }` |
+| `GET /sessions/:id/chats` | Chats und Gruppen für die Auswahl → `[{ chatId, name, aliases }]` |
+| `GET /sessions/:id/messages?since=&limit=` | Gepufferte Nachrichten → `{ messages, cursor }`; `chatAliases` je Nachricht = alle Kennungen des Chats |
+| `POST /sessions/:id/search` `{ chatIds, allDirect?, excludeIds?, terms?, chat?, from?, to?, limit? }` | Suche in den angegebenen Chats (`allDirect`: dazu alle Einzelchats, `excludeIds` geht vor), neueste zuerst → `{ messages, truncated, chats, oldestTs }` |
 | `POST /sessions/:id/send` `{ chatId, text }` | Antwort senden → `{ ok }` |
 | `DELETE /sessions/:id` | Logout, Auth-State und gespeicherte Nachrichten löschen |
 | `GET /health` | `200 "ok"` |

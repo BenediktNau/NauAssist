@@ -14,7 +14,7 @@ partial class SqliteNauAssistDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261225233020_MailClient";
+    public override string LastMigrationId => "20261227004413_WhatsAppChatScope";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -884,10 +884,18 @@ partial class SqliteNauAssistDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("INTEGER")
                     .HasColumnName("id");
 
+                b.Property<bool>("AllDirectChats")
+                    .HasColumnType("INTEGER")
+                    .HasColumnName("all_direct_chats");
+
                 b.Property<string>("AllowlistJson")
                     .IsRequired()
                     .HasColumnType("TEXT")
                     .HasColumnName("allowlist_json");
+
+                b.Property<string>("BlocklistJson")
+                    .HasColumnType("TEXT")
+                    .HasColumnName("blocklist_json");
 
                 b.Property<string>("Color")
                     .HasColumnType("TEXT")

@@ -10,6 +10,7 @@ public sealed class SearchChatsTool : ITool
 {
     private const int DefaultLimit = 20;
     private const int MaxLimit = 50;
+    private const int MaxListedChats = 30;
 
     private readonly IReadOnlyList<IChatSearchSource> _sources;
     private readonly TimeZoneInfo _zone;
@@ -73,7 +74,7 @@ public sealed class SearchChatsTool : ITool
                 unavailable = unavailable.Union(probe.Unavailable).ToList();
             }
             var error = available.Count > 0
-                ? $"Kein freigegebener Chat passt zu „{query.Chat}“. Freigegeben: {string.Join(", ", available)}."
+                ? $"Kein freigegebener Chat passt zu „{query.Chat}“. Freigegeben: {string.Join(", ", Shorten(available))}."
                 : unavailable.Count > 0
                     ? "In den erreichbaren Quellen gibt es keinen passenden freigegebenen Chat."
                     : "Es sind keine Chats für die Suche freigegeben (Einstellungen → WhatsApp → Chats verwalten).";
@@ -94,11 +95,17 @@ public sealed class SearchChatsTool : ITool
                 untrusted_text = h.Text,
             }),
             more_available = hits.Count > query.Limit || results.Any(r => r.Truncated),
-            searched_chats = results.SelectMany(r => r.Chats),
+            searched_chats = Shorten(results.SelectMany(r => r.Chats).ToList()),
             messages_since = results.Min(r => r.Oldest) is { } oldest ? Local(oldest) : null,
             unavailable_sources = unavailable,
         };
     }
+
+    /// <summary>Sind alle Einzelchats freigegeben, wären es schnell Hunderte Namen für das Sprachmodell.</summary>
+    private static IEnumerable<string> Shorten(IReadOnlyList<string> chats) =>
+        chats.Count <= MaxListedChats
+            ? chats
+            : chats.Take(MaxListedChats).Append($"… und {chats.Count - MaxListedChats} weitere");
 
     /// <summary>Fragt alle Quellen ab; fällt eine aus, liefern die übrigen trotzdem.</summary>
     private async Task<(List<ChatSearchResult> Results, List<string> Unavailable)> SearchAllAsync(

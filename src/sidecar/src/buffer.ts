@@ -218,6 +218,14 @@ export class MessageBuffer {
     return rows;
   }
 
+  /** Alle Chats, aus denen Nachrichten gespeichert sind. */
+  storedChatIds(sessionId: string): string[] {
+    return this.db
+      .prepare(`SELECT DISTINCT chat_id FROM messages WHERE session_id = ?`)
+      .pluck()
+      .all(sessionId) as string[];
+  }
+
   /** Durchsucht die gespeicherten Nachrichten — ausschließlich in den übergebenen Chats. */
   search(sessionId: string, opts: SearchOptions): SearchResult {
     // Ohne neue Nachrichten liefe die Retention sonst nie.

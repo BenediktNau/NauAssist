@@ -11,15 +11,16 @@ import {
   listWhatsAppChats,
   listWhatsAppChatsForAccount,
   requestWhatsAppPairingCode,
-  resolveWhatsAppChat,
   startWhatsAppSession,
   updateSourceAccount,
   type SourceAccountDto,
   type WhatsAppChatDto,
-  type WhatsAppResolveDto,
+  type WhatsAppChatScope,
   type WhatsAppSessionStatusDto,
 } from "@/api/source-accounts";
 import { isMobileViewport } from "@/hooks/useIsMobile";
+import { WhatsAppChatPicker } from "@/components/settings/WhatsAppChatPicker";
+import { describeScope } from "@/lib/whatsAppScope";
 import { pendingPairing } from "@/lib/pendingPairing";
 
 interface WhatsAppSectionProps {
@@ -59,9 +60,9 @@ export function WhatsAppSection({ anchor }: WhatsAppSectionProps) {
     <div id={anchor}>
       <SectionHead label="WhatsApp" title="WhatsApp-Nummer." />
       <p className="mb-4 max-w-[640px] font-sans text-sm leading-relaxed text-nau-fg-dim">
-        Verbinde eine WhatsApp-Nummer per Code oder QR-Scan. Der Agent liest die freigegebenen
-        Chats, schlägt passende Termin-Slots vor und kann sie durchsuchen, wenn du im Chat
-        danach fragst. Inoffizielle Anbindung &mdash; nutze
+        Verbinde eine WhatsApp-Nummer per Code oder QR-Scan. Der Agent liest deine Einzelchats
+        und die Gruppen, die du einschaltest, schlägt passende Termine vor und durchsucht sie, wenn du
+        im Chat danach fragst. Einzelne Chats kannst du ausnehmen. Inoffizielle Anbindung &mdash; nutze
         besser eine <strong>Zweitnummer</strong>, nicht deine private Hauptnummer.
       </p>
 
@@ -107,6 +108,12 @@ export function WhatsAppSection({ anchor }: WhatsAppSectionProps) {
 }
 
 
+const scopeOf = ({ allowlist, allDirectChats, blocklist }: SourceAccountDto): WhatsAppChatScope => ({
+  allowlist,
+  allDirectChats,
+  blocklist,
+});
+
 interface WaAccountCardProps {
   account: SourceAccountDto;
   onChanged: () => Promise<void>;
@@ -114,70 +121,38 @@ interface WaAccountCardProps {
 
 function WaAccountCard({ account, onChanged }: WaAccountCardProps) {
   const [chats, setChats] = useState<WhatsAppChatDto[] | null>(null);
-  const [draftAllowlist, setDraftAllowlist] = useState<string[]>(account.allowlist);
-  const [loadingChats, setLoadingChats] = useState(false);
-  const [savingAllowlist, setSavingAllowlist] = useState(false);
+  const [scope, setScope] = useState<WhatsAppChatScope>(() => scopeOf(account));
+  const [saving, setSaving] = useState(false);
   const [expanded, setExpanded] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [phoneInput, setPhoneInput] = useState("");
-  const [resolving, setResolving] = useState(false);
-
-  useEffect(() => setDraftAllowlist(account.allowlist), [account.allowlist]);
 
   const loadChats = async () => {
-    setLoadingChats(true);
     setError(null);
     try {
       setChats(await listWhatsAppChatsForAccount(account.id));
     } catch (e) {
+      setChats((prev) => prev ?? []);
       setError(e instanceof Error ? e.message : String(e));
-    } finally {
-      setLoadingChats(false);
     }
   };
 
-  const toggle = (chatId: string) =>
-    setDraftAllowlist((prev) =>
-      prev.includes(chatId) ? prev.filter((c) => c !== chatId) : [...prev, chatId],
-    );
-
-  const addByPhone = async () => {
-    const sessionId = account.credentials.sessionId;
-    if (!sessionId || !phoneInput.trim()) return;
-    setResolving(true);
-    setError(null);
-    try {
-      const r: WhatsAppResolveDto = await resolveWhatsAppChat(sessionId, phoneInput.trim());
-      if (!r.exists) { setError("Nummer hat kein WhatsApp."); return; }
-      setChats((prev) => {
-        const next = prev ? [...prev] : [];
-        if (!next.some((c) => c.chatId === r.chatId)) {
-          next.push({ chatId: r.chatId, name: phoneInput.trim() });
-        }
-        return next;
-      });
-      setDraftAllowlist((prev) => {
-        const add = [r.chatId, r.lid].filter((x): x is string => !!x && !prev.includes(x));
-        return add.length ? [...prev, ...add] : prev;
-      });
-      setPhoneInput("");
-    } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
-    } finally {
-      setResolving(false);
-    }
+  const toggleExpanded = () => {
+    setExpanded(!expanded);
+    setScope(scopeOf(account));
+    if (!expanded) void loadChats();
   };
 
-  const saveAllowlist = async () => {
-    setSavingAllowlist(true);
+  const saveScope = async () => {
+    setSaving(true);
     setError(null);
     try {
-      await updateSourceAccount(account.id, { allowlist: draftAllowlist });
+      await updateSourceAccount(account.id, scope);
+      setExpanded(false);
       await onChanged();
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {
-      setSavingAllowlist(false);
+      setSaving(false);
     }
   };
 
@@ -213,10 +188,6 @@ function WaAccountCard({ account, onChanged }: WaAccountCardProps) {
     }
   };
 
-  const dirty =
-    draftAllowlist.length !== account.allowlist.length ||
-    draftAllowlist.some((c) => !account.allowlist.includes(c));
-
   return (
     <li className="rounded-xl border border-nau-line bg-white/[0.02] p-4">
       <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1">
@@ -235,13 +206,13 @@ function WaAccountCard({ account, onChanged }: WaAccountCardProps) {
       </div>
 
       <div className="mt-2 font-mono text-[11px] tracking-mono text-nau-fg-dim">
-        // {account.allowlist.filter((c) => !c.endsWith("@lid")).length} Chat(s) freigegeben
+        {describeScope(account)}
       </div>
 
       <div className="mt-3 flex flex-wrap gap-2">
         <button
           type="button"
-          onClick={() => setExpanded((v) => !v)}
+          onClick={toggleExpanded}
           className="min-h-10 cursor-pointer rounded-xl border border-nau-line bg-transparent px-3 py-2 font-mono text-[11px] tracking-mono-wide text-nau-fg transition-colors hover:border-nau-accent hover:text-nau-accent"
         >
           {expanded ? "SCHLIESSEN" : "CHATS VERWALTEN"}
@@ -267,77 +238,22 @@ function WaAccountCard({ account, onChanged }: WaAccountCardProps) {
       )}
 
       {expanded && (
-        <div className="mt-4 border-t border-nau-line pt-3">
-          <div className="mb-3 flex items-center gap-2">
-            <input
-              type="text"
-              inputMode="tel"
-              value={phoneInput}
-              onChange={(e) => setPhoneInput(e.target.value)}
-              placeholder="Nummer, z. B. 4915112345678"
-              className="min-h-10 flex-1 rounded-xl border border-nau-line bg-transparent px-3 py-2 font-mono text-[11px] tracking-mono text-nau-fg"
-            />
-            <button
-              type="button"
-              onClick={addByPhone}
-              disabled={resolving || !phoneInput.trim()}
-              className="min-h-10 cursor-pointer rounded-xl border border-nau-line bg-transparent px-3 py-2 font-mono text-[11px] tracking-mono-wide text-nau-fg transition-colors hover:border-nau-accent hover:text-nau-accent disabled:opacity-50"
-            >
-              {resolving ? "PRÜFE …" : "HINZUFÜGEN"}
-            </button>
-          </div>
-          <div className="flex items-center gap-3">
-            <button
-              type="button"
-              onClick={loadChats}
-              disabled={loadingChats}
-              className="min-h-10 cursor-pointer rounded-xl border border-nau-line bg-transparent px-3 py-2 font-mono text-[11px] tracking-mono-wide text-nau-fg transition-colors hover:border-nau-accent hover:text-nau-accent disabled:opacity-50"
-            >
-              {loadingChats ? "LADE …" : chats === null ? "CHATS LADEN" : "AKTUALISIEREN"}
-            </button>
-            {dirty && (
-              <button
-                type="button"
-                onClick={saveAllowlist}
-                disabled={savingAllowlist}
-                className="min-h-10 cursor-pointer border-none bg-nau-accent px-3 py-2 font-mono text-[11px] tracking-mono-wide text-nau-bg disabled:opacity-50"
-              >
-                {savingAllowlist ? "SPEICHERE …" : "ALLOWLIST SPEICHERN"}
-              </button>
-            )}
-          </div>
-
-          {chats && chats.length > 0 && (
-            <ul className="mt-3 flex flex-col gap-1.5">
-              {chats.map((c) => {
-                const active = draftAllowlist.includes(c.chatId);
-                return (
-                  <li key={c.chatId}>
-                    <label className="flex cursor-pointer items-start gap-3 py-1">
-                      <input
-                        type="checkbox"
-                        checked={active}
-                        onChange={() => toggle(c.chatId)}
-                        className="mt-1 cursor-pointer"
-                      />
-                      <span className="flex flex-col">
-                        <span className="font-sans text-sm text-nau-fg">{c.name || c.chatId}</span>
-                        <span className="font-mono text-[10px] tracking-mono text-nau-fg-dim">
-                          {c.chatId}
-                        </span>
-                      </span>
-                    </label>
-                  </li>
-                );
-              })}
-            </ul>
-          )}
-
-          {chats && chats.length === 0 && (
-            <div className="mt-3 font-mono text-[11px] tracking-mono text-nau-fg-dim">
-              // Keine Chats gefunden. Schreib der Nummer einmal, dann neu laden.
-            </div>
-          )}
+        <div className="mt-4 flex flex-col gap-5 border-t border-nau-line pt-4">
+          <WhatsAppChatPicker
+            sessionId={account.credentials.sessionId ?? ""}
+            chats={chats}
+            scope={scope}
+            onChange={setScope}
+            onReload={loadChats}
+          />
+          <button
+            type="button"
+            onClick={saveScope}
+            disabled={saving}
+            className="min-h-11 cursor-pointer self-start rounded-xl border-none bg-nau-accent px-4 py-2.5 font-sans text-sm font-semibold text-nau-bg disabled:opacity-40"
+          >
+            {saving ? "Speichert …" : "Auswahl speichern"}
+          </button>
         </div>
       )}
     </li>
@@ -363,12 +279,10 @@ function AddWhatsAppForm({ onCreated, onCancel }: AddWhatsAppFormProps) {
   const [qr, setQr] = useState<string | null>(null);
   const [phone, setPhone] = useState<string | null>(null);
   const [chats, setChats] = useState<WhatsAppChatDto[] | null>(null);
-  const [allowlist, setAllowlist] = useState<string[]>([]);
+  const [scope, setScope] = useState<WhatsAppChatScope>({ allowlist: [], allDirectChats: true, blocklist: [] });
   const [displayName, setDisplayName] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [phoneInput, setPhoneInput] = useState("");
-  const [resolving, setResolving] = useState(false);
 
   const pollRef = useRef<number | null>(null);
   const savedRef = useRef(false);
@@ -515,34 +429,14 @@ function AddWhatsAppForm({ onCreated, onCancel }: AddWhatsAppFormProps) {
       setPairing(next);
     });
 
-  const toggle = (chatId: string) =>
-    setAllowlist((prev) =>
-      prev.includes(chatId) ? prev.filter((c) => c !== chatId) : [...prev, chatId],
-    );
-
-  const addByPhone = async () => {
-    if (!sessionId || !phoneInput.trim()) return;
-    setResolving(true);
+  const loadChats = async () => {
+    if (!sessionId) return;
     setError(null);
     try {
-      const r: WhatsAppResolveDto = await resolveWhatsAppChat(sessionId, phoneInput.trim());
-      if (!r.exists) { setError("Nummer hat kein WhatsApp."); return; }
-      setChats((prev) => {
-        const next = prev ? [...prev] : [];
-        if (!next.some((c) => c.chatId === r.chatId)) {
-          next.push({ chatId: r.chatId, name: phoneInput.trim() });
-        }
-        return next;
-      });
-      setAllowlist((prev) => {
-        const add = [r.chatId, r.lid].filter((x): x is string => !!x && !prev.includes(x));
-        return add.length ? [...prev, ...add] : prev;
-      });
-      setPhoneInput("");
+      setChats(await listWhatsAppChats(sessionId));
     } catch (e) {
+      setChats((prev) => prev ?? []);
       setError(e instanceof Error ? e.message : String(e));
-    } finally {
-      setResolving(false);
     }
   };
 
@@ -554,7 +448,7 @@ function AddWhatsAppForm({ onCreated, onCancel }: AddWhatsAppFormProps) {
       await createWhatsAppAccount(
         displayName.trim() || phone || "WhatsApp",
         { sessionId, phoneLabel: phone ?? "" },
-        allowlist,
+        scope,
       );
       savedRef.current = true;
       pendingPairing.clear();
@@ -666,55 +560,14 @@ function AddWhatsAppForm({ onCreated, onCancel }: AddWhatsAppFormProps) {
             />
           </FormRow>
 
-          <div className="border-t border-nau-line pt-3">
-            <div className="mb-2 font-mono text-[11px] tracking-mono-wide text-nau-fg-dim">
-              // CHATS ({chats?.length ?? 0}) — wähle, was der Agent beobachten darf
-            </div>
-            <div className="mb-3 flex items-center gap-2">
-              <input
-                type="text"
-                inputMode="tel"
-                value={phoneInput}
-                onChange={(e) => setPhoneInput(e.target.value)}
-                placeholder="Nummer, z. B. 4915112345678"
-                className="min-h-10 flex-1 rounded-xl border border-nau-line bg-transparent px-3 py-2 font-mono text-[11px] tracking-mono text-nau-fg"
-              />
-              <button
-                type="button"
-                onClick={addByPhone}
-                disabled={resolving || !phoneInput.trim()}
-                className="min-h-10 cursor-pointer rounded-xl border border-nau-line bg-transparent px-3 py-2 font-mono text-[11px] tracking-mono-wide text-nau-fg transition-colors hover:border-nau-accent hover:text-nau-accent disabled:opacity-50"
-              >
-                {resolving ? "PRÜFE …" : "HINZUFÜGEN"}
-              </button>
-            </div>
-            {chats && chats.length > 0 ? (
-              <ul className="flex flex-col gap-1.5">
-                {chats.map((c) => (
-                  <li key={c.chatId}>
-                    <label className="flex cursor-pointer items-start gap-3 py-1">
-                      <input
-                        type="checkbox"
-                        checked={allowlist.includes(c.chatId)}
-                        onChange={() => toggle(c.chatId)}
-                        className="mt-1 cursor-pointer"
-                      />
-                      <span className="flex flex-col">
-                        <span className="font-sans text-sm text-nau-fg">{c.name || c.chatId}</span>
-                        <span className="font-mono text-[10px] tracking-mono text-nau-fg-dim">
-                          {c.chatId}
-                        </span>
-                      </span>
-                    </label>
-                  </li>
-                ))}
-              </ul>
-            ) : (
-              <div className="font-mono text-[11px] tracking-mono text-nau-fg-dim">
-                // Noch keine Chats sichtbar. Schreib der Nummer einmal — sie erscheinen
-                dann automatisch (du kannst auch ohne Auswahl speichern und später ergänzen).
-              </div>
-            )}
+          <div className="border-t border-nau-line pt-4">
+            <WhatsAppChatPicker
+              sessionId={sessionId ?? ""}
+              chats={chats}
+              scope={scope}
+              onChange={setScope}
+              onReload={loadChats}
+            />
           </div>
         </div>
       )}

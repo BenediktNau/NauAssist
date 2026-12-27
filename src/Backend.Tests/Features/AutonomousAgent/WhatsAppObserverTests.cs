@@ -2,6 +2,7 @@ using NauAssist.Backend.Features.Infrastructure.Auth;
 using AwesomeAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
+using NauAssist.Backend.Features.AutonomousAgent;
 using NauAssist.Backend.Features.AutonomousAgent.Sources;
 using NauAssist.Backend.Features.AutonomousAgent.Sources.WhatsApp;
 using NauAssist.Backend.Tests.Helpers;
@@ -115,6 +116,51 @@ public sealed class WhatsAppObserverTests
 
         fake.LastSince.Should().Be(1);
         (await cursors.GetAsync(SourceKey, account.Id, CancellationToken.None)).Should().Be("4");
+    }
+
+    private static async Task<(IReadOnlyList<RawSignal> Signals, SourceAccount Account, string? Cursor)> PollAllDirectAsync(
+        string[] allowlist, string[] blocklist, params WhatsAppMessage[] messages)
+    {
+        using var db = new TempSqliteDb();
+        var (observer, accounts, cursors) = Build(db, new FakeSidecar { Page = new WhatsAppMessagePage(messages, Cursor: 9) });
+        var account = await accounts.AddAsync(SourceKey, "WA", """{"sessionId":"sess1"}""", allowlist, Now, CancellationToken.None,
+            allDirectChats: true, blocklist: blocklist);
+        await cursors.SetAsync(SourceKey, account.Id, "1", Now, CancellationToken.None);
+        var signals = await observer.PollAsync(CancellationToken.None);
+        return (signals, account, await cursors.GetAsync(SourceKey, account.Id, CancellationToken.None));
+    }
+
+    [Fact]
+    public async Task Poll_AllDirectChats_IncludesNewContacts_ButOnlyReleasedGroups()
+    {
+        var (signals, account, _) = await PollAllDirectAsync(["1@g.us"], [],
+            Msg(2, "49111@s.whatsapp.net", "a"), Msg(3, "777@lid", "b"), Msg(4, "1@g.us", "c"),
+            Msg(5, "2@g.us", "d"), Msg(6, "3@newsletter", "e"));
+
+        signals.Select(s => s.Text).Should().Equal("a", "b", "c");
+        signals[0].Metadata![WhatsAppObserver.AccountIdKey].Should().Be(account.Id.ToString());
+    }
+
+    [Fact]
+    public async Task Poll_ExcludedChat_IsSkipped_UnderEveryId()
+    {
+        string[] anna = ["49111@s.whatsapp.net", "777@lid"];
+        var (signals, _, cursor) = await PollAllDirectAsync(["49111@s.whatsapp.net"], ["49111@s.whatsapp.net"],
+            Msg(2, "49111@s.whatsapp.net", "a") with { ChatAliases = anna },
+            Msg(3, "777@lid", "b") with { ChatAliases = anna },
+            Msg(4, "49222@s.whatsapp.net", "c") with { ChatAliases = ["49222@s.whatsapp.net"] });
+
+        signals.Select(s => s.Text).Should().Equal("c");
+        cursor.Should().Be("9");
+    }
+
+    [Fact]
+    public async Task Poll_WithExclusions_WaitsUntilChatIdsAreKnown()
+    {
+        var (signals, _, cursor) = await PollAllDirectAsync([], ["49111@s.whatsapp.net"], Msg(2, "777@lid", "b"));
+
+        signals.Should().BeEmpty();
+        cursor.Should().Be("1");
     }
 
     [Fact]

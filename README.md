@@ -26,7 +26,7 @@ Ein .NET-Container liefert API und Frontend, die Daten liegen in einer SQLite-Da
 - **Terminvorschläge:** Liest E-Mail (IMAP) und WhatsApp auf Terminanfragen, schlägt freie Zeiten vor
   und schreibt einen Antwortentwurf. Bestätigte Termine trägst du mit einem Klick ein.
   Vorschläge stehen gestrichelt im Kalender und melden sich als Hinweis in der App.
-- **Chat-Suche:** Findet Absprachen in freigegebenen WhatsApp-Chats („Wann war der Arzttermin?“).
+- **Chat-Suche:** Findet Absprachen in deinen WhatsApp-Chats („Wann war der Arzttermin?“).
 - **Web:** Sucht im Internet (DuckDuckGo, ohne API-Key) und liest Webseiten.
 - **Watcher:** Aufträge im Hintergrund, im Chat angelegt – Beobachtungen („sag mir, wenn …“) und
   Briefings zu fester Uhrzeit („informiere mich jeden Morgen um 7 über …“).
@@ -66,6 +66,7 @@ Die App läuft auf http://localhost:8080 und führt beim ersten Start durch die 
 | PostgreSQL statt SQLite | `DB_PROVIDER` und `DB_CONNECTION_STRING` in der `.env` |
 | Interne Server (z. B. Ollama im LAN) | `TRUSTED_HOST_0=hostname` in der `.env` |
 
+Freigegeben sind alle Einzelchats, Gruppen schaltest du einzeln ein, Ausnahmen liest der Agent nie.
 Gekoppelt wird per QR-Code oder, wenn WhatsApp auf demselben Handy läuft, per Kopplungscode.
 WhatsApp läuft über die inoffizielle Bibliothek Baileys. Das verstößt gegen die
 Nutzungsbedingungen von WhatsApp und kann zur Sperrung führen – nimm eine Zweitnummer.

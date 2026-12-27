@@ -4,6 +4,10 @@ export interface SourceAccountDto {
   displayName: string;
   credentials: Record<string, string | null>;
   allowlist: string[];
+  /** Nur WhatsApp: alle Einzelchats freigegeben, auch neue. */
+  allDirectChats: boolean;
+  /** Nur WhatsApp: Chats, die der Agent nie liest. */
+  blocklist: string[];
   enabled: boolean;
   createdAt: string;
   updatedAt: string;
@@ -24,6 +28,8 @@ export async function updateSourceAccount(
     displayName?: string;
     credentials?: Record<string, unknown>;
     allowlist?: string[];
+    allDirectChats?: boolean;
+    blocklist?: string[];
     enabled?: boolean;
   },
 ): Promise<SourceAccountDto> {
@@ -138,9 +144,14 @@ export async function requestWhatsAppPairingCode(sessionId: string, phone: strin
   return (await res.json()) as { code: string; phone: string };
 }
 
+/** Welche Chats der Agent lesen darf. Ausnahmen gehen immer vor. */
+export type WhatsAppChatScope = Pick<SourceAccountDto, "allowlist" | "allDirectChats" | "blocklist">;
+
 export interface WhatsAppChatDto {
   chatId: string;
   name: string;
+  /** Alle Kennungen, unter denen WhatsApp den Chat führt. */
+  aliases?: string[] | null;
 }
 
 export async function startWhatsAppSession(sessionId?: string): Promise<WhatsAppSessionDto> {
@@ -222,12 +233,12 @@ export async function deleteWhatsAppSession(sessionId: string): Promise<void> {
 export async function createWhatsAppAccount(
   displayName: string,
   credentials: WhatsAppCredentialsInput,
-  allowlist: string[],
+  scope: WhatsAppChatScope,
 ): Promise<SourceAccountDto> {
   const res = await fetch("/api/source-accounts/", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ kind: "whatsapp", displayName, credentials, allowlist }),
+    body: JSON.stringify({ kind: "whatsapp", displayName, credentials, ...scope }),
   });
   if (!res.ok) {
     const body = (await res.json().catch(() => ({}))) as { error?: string };
