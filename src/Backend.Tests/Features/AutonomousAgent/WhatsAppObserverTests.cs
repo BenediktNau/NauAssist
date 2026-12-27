@@ -226,6 +226,8 @@ public sealed class WhatsAppObserverTests
             Task.FromResult<IReadOnlyList<WhatsAppChat>>(Array.Empty<WhatsAppChat>());
         public Task<WhatsAppSearchResult?> SearchAsync(string sessionId, WhatsAppSearchRequest request, CancellationToken ct) =>
             Task.FromResult<WhatsAppSearchResult?>(null);
+        public Task<byte[]> GetPhotoAsync(string sessionId, long seq, WhatsAppPhotoRequest scope, CancellationToken ct) =>
+            Task.FromResult(Array.Empty<byte>());
         public Task SendAsync(string sessionId, string chatId, string text, CancellationToken ct) =>
             Task.CompletedTask;
         public Task<WhatsAppResolveResult> ResolveChatAsync(string sessionId, string phone, CancellationToken ct) =>

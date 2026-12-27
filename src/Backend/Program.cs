@@ -154,6 +154,7 @@ builder.Services.AddScoped<AgentRunner>();
 
 // Chat & Audit
 builder.Services.AddScoped<MessageRepository>();
+builder.Services.AddHostedService<ChatPhotoCleanup>();
 builder.Services.AddScoped<ChatTurnContext>();
 builder.Services.AddScoped<ChatClearMarkerRepository>();
 builder.Services.AddScoped<IChatClearMarkerSource>(sp => sp.GetRequiredService<ChatClearMarkerRepository>());
@@ -210,6 +211,7 @@ if (whatsAppOptions.Enabled)
 if (builder.Services.Any(s => s.ServiceType == typeof(IChatSearchSource)))
 {
     builder.Services.AddScoped<ITool, SearchChatsTool>();
+    builder.Services.AddScoped<ITool, ViewChatPhotoTool>();
 }
 
 builder.Services.AddScoped<IntentClassifier>();

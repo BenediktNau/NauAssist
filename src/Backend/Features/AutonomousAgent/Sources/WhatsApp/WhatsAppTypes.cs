@@ -33,7 +33,8 @@ public sealed record WhatsAppMessage(
     string Text,
     long Ts,
     bool FromMe,
-    IReadOnlyList<string>? ChatAliases = null);
+    IReadOnlyList<string>? ChatAliases = null,
+    bool Photo = false);
 
 /// <summary>Seite + neuer Cursor aus <c>GET /sessions/:id/messages</c>.</summary>
 public sealed record WhatsAppMessagePage(IReadOnlyList<WhatsAppMessage> Messages, long Cursor);
@@ -47,7 +48,12 @@ public sealed record WhatsAppSearchRequest(
     long? To,
     int Limit,
     bool AllDirect = false,
-    IReadOnlyList<string>? ExcludeIds = null);
+    IReadOnlyList<string>? ExcludeIds = null,
+    bool PhotosOnly = false);
+
+/// <summary>Body von <c>POST /sessions/:id/photos/:seq</c>: die Freigabe, gegen die der Sidecar prüft.</summary>
+public sealed record WhatsAppPhotoRequest(
+    IReadOnlyList<string> ChatIds, bool AllDirect, IReadOnlyList<string> ExcludeIds);
 
 /// <summary>Suchtreffer (neueste zuerst) samt Namen der durchsuchten Chats.</summary>
 public sealed record WhatsAppSearchResult(

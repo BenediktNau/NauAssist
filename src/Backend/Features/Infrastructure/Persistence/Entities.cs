@@ -39,6 +39,17 @@ public sealed class MessageRow
     public DateTimeOffset CreatedAt { get; set; }
 }
 
+/// <summary>Foto zu einer Chat-Nachricht; wird nach kurzer Zeit gelöscht.</summary>
+public sealed class MessageImageRow
+{
+    public long Id { get; set; }
+    public string UserId { get; set; } = "";
+    public long MessageId { get; set; }
+    public string ContentType { get; set; } = "";
+    public byte[] Data { get; set; } = [];
+    public DateTimeOffset CreatedAt { get; set; }
+}
+
 public sealed class ChatClearMarkerRow
 {
     public long Id { get; set; }

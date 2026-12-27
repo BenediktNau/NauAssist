@@ -6,12 +6,14 @@ import { ClearDivider } from "@/components/ClearDivider";
 import { formatSlot } from "@/components/SlotCard";
 import { useSetupStatusQuery } from "@/hooks/queries";
 import { useIsMobile } from "@/hooks/useIsMobile";
+import { usePhotos } from "@/hooks/usePhotos";
 import { useVisualViewport } from "@/hooks/useVisualViewport";
 import { useChatContext } from "@/lib/chatContext";
 import { useBackLayer } from "@/lib/historyLayers";
 import { useNau } from "@/lib/nauContext";
 import { cn } from "@/lib/utils";
 import { Chip, ChipRow, IconButton, NauBadge } from "./ui";
+import { PhotoButton, PhotoStrip } from "./PhotoAttach";
 import { WorkingStatus } from "./WorkingStatus";
 
 interface NauPanelProps {
@@ -28,6 +30,7 @@ export function NauPanel({ onSetup }: NauPanelProps) {
   const { bubbles, activity, failure, error, sending, send, stop, retry } = useChatContext();
   const llmMissing = useSetupStatusQuery().data?.llmConfigured === false;
   const [text, setText] = useState("");
+  const photos = usePhotos();
   const [sees, setSees] = useState(true);
   const [big, setBig] = useState(false);
   const [from, setFrom] = useState(bubbles.length);
@@ -51,11 +54,17 @@ export function NauPanel({ onSetup }: NauPanelProps) {
     el.style.height = `${el.scrollHeight}px`;
   }, [text]);
 
-  const ask = (message: string) => {
+  const ask = (message: string, attached: string[] = []) => {
     const t = message.trim();
-    if (!t || sending) return;
-    send(t, sees ? getView() : null);
+    if ((!t && attached.length === 0) || sending) return;
+    send(t, sees ? getView() : null, attached);
     setText("");
+  };
+  const canSubmit = !photos.busy && (text.trim().length > 0 || photos.photos.length > 0);
+  const submit = () => {
+    if (!canSubmit || sending) return;
+    ask(text, photos.photos);
+    photos.clear();
   };
 
   const active = sees && view !== null;
@@ -135,7 +144,7 @@ export function NauPanel({ onSetup }: NauPanelProps) {
         {!sending && failure && (shown.length > 0 || failure.kind === "not_delivered") && (
           <div role="alert" className="flex flex-wrap items-center gap-3 text-sm text-nau-danger">
             {failure.message}
-            {failure.retryText && <Chip onClick={retry}>Erneut senden</Chip>}
+            {failure.retryText !== null && <Chip onClick={retry}>Erneut senden</Chip>}
           </div>
         )}
         {error && <p className="text-sm text-nau-danger">{error}</p>}
@@ -157,12 +166,14 @@ export function NauPanel({ onSetup }: NauPanelProps) {
               </Chip>
             ))}
           </ChipRow>
+          <PhotoStrip draft={photos} className="mx-3.5 mt-3" />
           <div
             className={cn(
-              "mx-3.5 mt-2 flex items-end gap-2 rounded-[26px] border border-nau-line bg-white/[0.04] py-[5px] pl-4 pr-[5px] focus-within:border-nau-line-strong lg:mb-3.5",
+              "mx-3.5 mt-2 flex items-end gap-1.5 rounded-[26px] border border-nau-line bg-white/[0.04] p-[5px] focus-within:border-nau-line-strong lg:mb-3.5",
               viewport.bottom > 0 ? "mb-2" : "mb-[calc(0.875rem+env(safe-area-inset-bottom))]",
             )}
           >
+            <PhotoButton draft={photos} className="h-[38px] w-[38px]" />
             <textarea
               ref={inputRef}
               rows={1}
@@ -172,8 +183,9 @@ export function NauPanel({ onSetup }: NauPanelProps) {
               onKeyDown={(e) => {
                 if (e.key !== "Enter" || e.shiftKey) return;
                 e.preventDefault();
-                ask(text);
+                submit();
               }}
+              onPaste={photos.onPaste}
               aria-label="Frage an Nau"
               placeholder={active ? view.placeholder : "Frag Nau"}
               className="max-h-32 min-h-9 min-w-0 flex-1 resize-none rounded-none bg-transparent py-2 text-base leading-5 placeholder:text-nau-fg-dim focus:outline-none lg:text-sm"
@@ -190,8 +202,8 @@ export function NauPanel({ onSetup }: NauPanelProps) {
             ) : (
               <button
                 type="button"
-                onClick={() => ask(text)}
-                disabled={!text.trim()}
+                onClick={submit}
+                disabled={!canSubmit}
                 aria-label="Senden"
                 className="grid h-[38px] w-[38px] shrink-0 cursor-pointer place-items-center rounded-full bg-nau-accent text-nau-bg disabled:cursor-default disabled:opacity-40"
               >

@@ -178,7 +178,7 @@ export function ChatView({ onNavigate }: ChatViewProps) {
                 )}
                 {sending && activity && <WorkingStatus activity={activity} />}
                 {failure && !sending && (
-                  <RunFailureNotice message={failure.message} onRetry={failure.retryText ? retry : null} />
+                  <RunFailureNotice message={failure.message} onRetry={failure.retryText !== null ? retry : null} />
                 )}
                 {error && (
                   <div className="mt-4 rounded-xl border border-nau-danger bg-white/[0.02] p-4 font-mono text-sm leading-relaxed text-nau-danger">
@@ -196,7 +196,7 @@ export function ChatView({ onNavigate }: ChatViewProps) {
                 <LlmMissingNotice onSetup={() => onNavigate("setup")} />
               ) : (
                 <MessageInput
-                  onSend={send}
+                  onSend={(text, photos) => send(text, null, photos)}
                   running={sending && activity !== null}
                   // z. B. /clear läuft: Senden gesperrt, damit der Entwurf nicht verloren geht.
                   blocked={historyPending || (sending && activity === null)}

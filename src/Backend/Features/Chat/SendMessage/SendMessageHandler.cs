@@ -13,6 +13,9 @@ public sealed class SendMessageHandler : IStreamCommandHandler<SendMessageReques
 {
     private const int HistoryWindow = 15;
 
+    /// <summary>So viele der neuesten Fotos sieht das Modell; jedes geht mit jeder Anfrage erneut hinaus.</summary>
+    private const int MaxImagesInContext = 4;
+
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
@@ -51,7 +54,8 @@ public sealed class SendMessageHandler : IStreamCommandHandler<SendMessageReques
         var userMessageAt = _clock();
         await _messages.AddAsync(
             new Message(0, request.SessionId, MessageRole.User, request.UserText, null, false, userMessageAt),
-            ct);
+            ct,
+            request.Images);
         _turn.Begin(userMessageAt);
 
         var cutoffTime = await _cutoff.ComputeAsync(request.SessionId, ct);
@@ -61,7 +65,7 @@ public sealed class SendMessageHandler : IStreamCommandHandler<SendMessageReques
         {
             _turn.MarkUntrustedContentSeen();
         }
-        var history = ordered.Select(MapToLlmMessage).ToList();
+        var history = await BuildHistoryAsync(ordered, ct);
 
         var view = request.View is not null && _views is not null ? await _views.BuildAsync(request.View, ct) : null;
 
@@ -139,6 +143,40 @@ public sealed class SendMessageHandler : IStreamCommandHandler<SendMessageReques
             new Message(0, sessionId, MessageRole.Assistant, content, proposalsJson, incomplete, _clock()),
             ct);
         return saved.Id;
+    }
+
+    /// <summary>Verlauf fürs Sprachmodell, mit den neuesten Fotos.</summary>
+    private async Task<List<LlmMessage>> BuildHistoryAsync(IReadOnlyList<Message> ordered, CancellationToken ct)
+    {
+        var history = ordered.Select(MapToLlmMessage).ToList();
+        var ids = await _messages.GetImageIdsAsync(ordered.Select(m => m.Id).ToList(), ct);
+        if (ids.Count == 0) return history;
+
+        // Ein Foto kann einen Screenshot fremder Nachrichten zeigen.
+        _turn.MarkUntrustedContentSeen();
+        var remaining = MaxImagesInContext;
+        for (var i = ordered.Count - 1; i >= 0; i--)
+        {
+            var all = ids[ordered[i].Id].ToList();
+            if (all.Count == 0) continue;
+
+            var images = new List<LlmImage>();
+            foreach (var id in all.Take(remaining))
+            {
+                if (await _messages.GetImageAsync(id, ct) is { } image) images.Add(image);
+            }
+            remaining -= images.Count;
+
+            var note = images.Count == all.Count
+                ? $"[{all.Count} Foto(s) angehängt]"
+                : $"[{all.Count} Foto(s) geschickt, davon hier noch {images.Count} beigefügt]";
+            history[i] = history[i] with
+            {
+                Content = $"{history[i].Content}\n{note}".Trim(),
+                Images = images.Count > 0 ? images : null,
+            };
+        }
+        return history;
     }
 
     private static LlmMessage MapToLlmMessage(Message m) => m.Role switch

@@ -17,7 +17,10 @@ public sealed record LlmMessage(
     string Role,
     string? Content,
     IReadOnlyList<LlmToolCall>? ToolCalls = null,
-    string? ToolCallId = null);
+    string? ToolCallId = null,
+    IReadOnlyList<LlmImage>? Images = null);
+
+public sealed record LlmImage(string ContentType, byte[] Data);
 
 public sealed record LlmToolCall(
     string Id,

@@ -17,6 +17,8 @@ export interface MessageDto {
   proposalsJson: string | null;
   incomplete: boolean;
   createdAt: string;
+  /** Fotos der Nachricht: `/api/chat/images/{id}`. */
+  imageIds?: number[];
 }
 
 export interface ClearMarkerDto {

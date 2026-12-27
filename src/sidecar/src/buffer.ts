@@ -15,6 +15,18 @@ export interface BufferedMessage {
   text: string;
   ts: number;
   fromMe: boolean;
+  /** Enthält ein Foto, das sich über `getPhoto` abrufen lässt. */
+  photo: boolean;
+}
+
+/** Ein gespeichertes Foto: nur der Verweis, das Bild selbst liegt bei WhatsApp. */
+export interface StoredPhoto {
+  chatId: string;
+  msgId: string;
+  sender: string | null;
+  fromMe: boolean;
+  /** Kodierte `ImageMessage`. */
+  image: Buffer;
 }
 
 /** Was der Baileys-Manager beim Empfang einliefert. */
@@ -33,6 +45,8 @@ export interface IncomingMessage {
    * vom Pairing. Sonst würde der Agent alte Nachrichten als neue Terminanfragen behandeln.
    */
   searchOnly?: boolean;
+  /** Kodierte `ImageMessage`, wenn die Nachricht ein Foto ist. */
+  image?: Uint8Array;
 }
 
 export interface SearchOptions {
@@ -42,6 +56,8 @@ export interface SearchOptions {
   terms?: string[];
   /** Nur Chats, deren Name (oder JID) diesen Text enthält. */
   chat?: string;
+  /** Nur Nachrichten mit Foto. */
+  photosOnly?: boolean;
   /** Zeitraum in Unix-ms, `from` inklusiv, `to` exklusiv. */
   from?: number;
   to?: number;
@@ -70,6 +86,7 @@ interface MessageRow {
   text: string;
   ts: number;
   from_me: number;
+  photo: number;
 }
 
 export const DEFAULT_MAX_ROWS = 50_000;
@@ -102,7 +119,8 @@ export class MessageBuffer {
         text        TEXT NOT NULL,
         ts          INTEGER NOT NULL,
         from_me     INTEGER NOT NULL DEFAULT 0,
-        search_only INTEGER NOT NULL DEFAULT 0
+        search_only INTEGER NOT NULL DEFAULT 0,
+        image       BLOB
       );
       CREATE INDEX IF NOT EXISTS idx_messages_session_seq ON messages(session_id, seq);
       CREATE TABLE IF NOT EXISTS chats (
@@ -112,10 +130,13 @@ export class MessageBuffer {
         PRIMARY KEY (session_id, chat_id)
       );
     `);
-    // Bestehende Datenbanken kennen die Spalte noch nicht.
+    // Bestehende Datenbanken kennen die Spalten noch nicht.
     const columns = this.db.pragma("table_info(messages)") as Array<{ name: string }>;
     if (!columns.some((c) => c.name === "search_only")) {
       this.db.exec(`ALTER TABLE messages ADD COLUMN search_only INTEGER NOT NULL DEFAULT 0`);
+    }
+    if (!columns.some((c) => c.name === "image")) {
+      this.db.exec(`ALTER TABLE messages ADD COLUMN image BLOB`);
     }
     this.db.exec(`
       CREATE INDEX IF NOT EXISTS idx_messages_ts ON messages(ts);
@@ -147,6 +168,9 @@ export class MessageBuffer {
         )
         .get(m.sessionId, m.msgId, m.chatId) as { seq: number; search_only: number } | undefined;
       if (existing) {
+        if (m.image) {
+          this.db.prepare(`UPDATE messages SET image = ? WHERE seq = ? AND image IS NULL`).run(m.image, existing.seq);
+        }
         if (m.searchOnly || existing.search_only === 0) return;
         // Kommt sie doch noch live, braucht der Agent-Poll eine frische seq.
         this.db.prepare(`DELETE FROM messages WHERE seq = ?`).run(existing.seq);
@@ -155,9 +179,9 @@ export class MessageBuffer {
     this.db
       .prepare(
         `INSERT INTO messages
-           (session_id, msg_id, chat_id, chat_name, sender, sender_name, text, ts, from_me, search_only)
+           (session_id, msg_id, chat_id, chat_name, sender, sender_name, text, ts, from_me, search_only, image)
          VALUES
-           (@sessionId, @msgId, @chatId, @chatName, @sender, @senderName, @text, @ts, @fromMe, @searchOnly)`,
+           (@sessionId, @msgId, @chatId, @chatName, @sender, @senderName, @text, @ts, @fromMe, @searchOnly, @image)`,
       )
       .run({
         sessionId: m.sessionId,
@@ -170,6 +194,7 @@ export class MessageBuffer {
         ts: m.ts,
         fromMe: m.fromMe ? 1 : 0,
         searchOnly: m.searchOnly ? 1 : 0,
+        image: m.image ?? null,
       });
   }
 
@@ -181,7 +206,8 @@ export class MessageBuffer {
   ): { messages: BufferedMessage[]; cursor: number } {
     const rows = this.db
       .prepare(
-        `SELECT seq, session_id, msg_id, chat_id, chat_name, sender, sender_name, text, ts, from_me
+        `SELECT seq, session_id, msg_id, chat_id, chat_name, sender, sender_name, text, ts, from_me,
+                image IS NOT NULL AS photo
            FROM messages
           WHERE session_id = ? AND seq > ? AND search_only = 0
           ORDER BY seq ASC
@@ -267,9 +293,10 @@ export class MessageBuffer {
     const terms = (opts.terms ?? []).map(fold).filter((t) => t !== "");
     const rows = this.db
       .prepare(
-        `SELECT seq, session_id, msg_id, chat_id, chat_name, sender, sender_name, text, ts, from_me
+        `SELECT seq, session_id, msg_id, chat_id, chat_name, sender, sender_name, text, ts, from_me,
+                image IS NOT NULL AS photo
            FROM messages
-          WHERE ${inChats} AND ts >= ? AND ts < ?
+          WHERE ${inChats} AND ts >= ? AND ts < ?${opts.photosOnly ? " AND image IS NOT NULL" : ""}
           ORDER BY ts DESC, seq DESC`,
       )
       .iterate(
@@ -293,6 +320,17 @@ export class MessageBuffer {
       messages.push({ ...mapRow(row), chatName: names.get(row.chat_id) ?? row.chat_name });
     }
     return { messages, truncated, chats: chatNames, oldestTs: oldest };
+  }
+
+  getPhoto(sessionId: string, seq: number): StoredPhoto | null {
+    this.trim();
+    const row = this.db
+      .prepare(
+        `SELECT chat_id AS chatId, msg_id AS msgId, sender, from_me AS fromMe, image
+           FROM messages WHERE session_id = ? AND seq = ? AND image IS NOT NULL`,
+      )
+      .get(sessionId, seq) as (Omit<StoredPhoto, "fromMe"> & { fromMe: number }) | undefined;
+    return row ? { ...row, fromMe: row.fromMe !== 0 } : null;
   }
 
   /** Löscht alles, was zu einer Session gespeichert ist. */
@@ -342,5 +380,6 @@ function mapRow(r: MessageRow): BufferedMessage {
     text: r.text,
     ts: r.ts,
     fromMe: r.from_me !== 0,
+    photo: r.photo !== 0,
   };
 }

@@ -5,7 +5,7 @@ speichert Text-Nachrichten befristet in SQLite und bietet dem .NET-Backend eine
 schmale HTTP-API. Das Backend pollt neue Nachrichten im 20-min-Tick (`WhatsAppObserver`),
 durchsucht freigegebene Chats (`WhatsAppChatSearch`) und sendet Antworten (`WhatsAppSender`).
 
-Durchsuchbar sind Texte und Bildunterschriften: alles seit dem Verbinden und der jüngste
+Durchsuchbar sind Texte, Bildunterschriften und Fotos (gespeichert wird nur der Verweis, geladen erst beim Abruf): alles seit dem Verbinden und der jüngste
 Verlauf, den das Handy beim Pairing mitschickt. Der Verlauf geht nicht an den Agenten-Poll.
 
 > ⚠️ Inoffizielle WhatsApp-Web-Anbindung (ToS). Die genutzte Nummer kann gesperrt
@@ -36,7 +36,8 @@ genutzt) — alles andere wird mit `400 invalid_session_id` abgelehnt.
 | `POST /sessions/:id/pairing-code` `{ phone }` | Code zum Eintippen statt QR → `{ code, phone }` |
 | `GET /sessions/:id/chats` | Chats und Gruppen für die Auswahl → `[{ chatId, name, aliases }]` |
 | `GET /sessions/:id/messages?since=&limit=` | Gepufferte Nachrichten → `{ messages, cursor }`; `chatAliases` je Nachricht = alle Kennungen des Chats |
-| `POST /sessions/:id/search` `{ chatIds, allDirect?, excludeIds?, terms?, chat?, from?, to?, limit? }` | Suche in den angegebenen Chats (`allDirect`: dazu alle Einzelchats, `excludeIds` geht vor), neueste zuerst → `{ messages, truncated, chats, oldestTs }` |
+| `POST /sessions/:id/search` `{ chatIds, allDirect?, excludeIds?, terms?, chat?, photosOnly?, from?, to?, limit? }` | Suche in den angegebenen Chats (`allDirect`: dazu alle Einzelchats, `excludeIds` geht vor), neueste zuerst → `{ messages, truncated, chats, oldestTs }` |
+| `POST /sessions/:id/photos/:seq` `{ chatIds, allDirect?, excludeIds? }` | Lädt ein Foto aus einem freigegebenen Chat (`seq` und `photo: true` stehen im Suchtreffer) → Bilddaten |
 | `POST /sessions/:id/send` `{ chatId, text }` | Antwort senden → `{ ok }` |
 | `DELETE /sessions/:id` | Logout, Auth-State und gespeicherte Nachrichten löschen |
 | `GET /health` | `200 "ok"` |

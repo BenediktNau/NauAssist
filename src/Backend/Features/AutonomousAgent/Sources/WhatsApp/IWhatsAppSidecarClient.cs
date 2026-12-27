@@ -14,6 +14,9 @@ public interface IWhatsAppSidecarClient
     Task<WhatsAppMessagePage> GetMessagesAsync(string sessionId, long since, int limit, CancellationToken ct);
     /// <summary>Durchsucht gespeicherte Nachrichten. <c>null</c> = Session im Sidecar unbekannt.</summary>
     Task<WhatsAppSearchResult?> SearchAsync(string sessionId, WhatsAppSearchRequest request, CancellationToken ct);
+    /// <summary>Lädt ein Foto; <see cref="ArgumentException"/> mit dem Grund, wenn es nicht verfügbar ist.</summary>
+    Task<byte[]> GetPhotoAsync(string sessionId, long seq, WhatsAppPhotoRequest scope, CancellationToken ct);
+
     Task SendAsync(string sessionId, string chatId, string text, CancellationToken ct);
     Task<WhatsAppResolveResult> ResolveChatAsync(string sessionId, string phone, CancellationToken ct);
     Task DeleteSessionAsync(string sessionId, CancellationToken ct);

@@ -15,6 +15,8 @@ export interface MessageBubble {
   id: number;
   role: "user" | "assistant";
   content: string;
+  /** Bildquellen der mitgeschickten Fotos. */
+  photos: string[];
   proposals: SlotInfo[] | null;
   incomplete: boolean;
   /** true, solange die Antwort live reinkommt. */
@@ -98,6 +100,7 @@ function newAgentBubble(): MessageBubble {
     id: freshTempId(),
     role: "assistant",
     content: "",
+    photos: [],
     proposals: null,
     incomplete: false,
     streaming: true,
@@ -166,6 +169,7 @@ function mapHistory(msgs: MessageDto[], markers: ClearMarkerDto[]): ChatBubble[]
       id: m.id,
       role: m.role,
       content: m.content,
+      photos: (m.imageIds ?? []).map((id) => `/api/chat/images/${id}`),
       proposals: parseProposals(m.proposalsJson),
       incomplete: m.incomplete,
       streaming: false,
@@ -187,7 +191,7 @@ function mapHistory(msgs: MessageDto[], markers: ClearMarkerDto[]): ChatBubble[]
 
 export function useChat(): ChatState & {
   /** view: was der Nutzer gerade vor sich hat (Schnellchat). */
-  send: (text: string, view?: ChatView | null) => void;
+  send: (text: string, view?: ChatView | null, photos?: string[]) => void;
   /** Empfänger für neuen Entwurfstext von Nau; null = kein Entwurf offen. */
   setDraftTarget: (target: DraftTarget | null) => void;
   stop: () => void;
@@ -221,6 +225,7 @@ export function useChat(): ChatState & {
   /** Temp-ID der Antwort-Bubble des aktuellen Laufs. */
   const agentIdRef = useRef<number | null>(null);
   const retryTextRef = useRef<string | null>(null);
+  const photosRef = useRef<string[]>([]);
   const viewRef = useRef<ChatView | null>(null);
   const draftTargetRef = useRef<DraftTarget | null>(null);
   /**
@@ -550,10 +555,11 @@ export function useChat(): ChatState & {
   }, [clearReconnectTimer]);
 
   const send = useCallback(
-    (text: string, view: ChatView | null = null) => {
-      if (sendingRef.current || !text.trim()) return;
+    (text: string, view: ChatView | null = null, photos: string[] = []) => {
+      if (sendingRef.current || (!text.trim() && photos.length === 0)) return;
 
-      const trimmed = text.trim();
+      // Mit Foto ist auch „/woche“ eine Nachricht an Nau, kein Befehl.
+      const trimmed = photos.length > 0 ? "" : text.trim();
 
       if (trimmed === "/clear") {
         setError(null);
@@ -611,6 +617,7 @@ export function useChat(): ChatState & {
         id: freshTempId(),
         role: "user",
         content: text,
+        photos,
         proposals: null,
         incomplete: false,
         streaming: false,
@@ -624,6 +631,7 @@ export function useChat(): ChatState & {
       agentIdRef.current = agentBubble.id;
       retryTextRef.current = text;
       viewRef.current = view;
+      photosRef.current = photos;
       draftsAppliedRef.current = 0;
       reconnectsRef.current = 0;
       openedRef.current = false;
@@ -633,7 +641,7 @@ export function useChat(): ChatState & {
       setSending(true);
       setActivity({ startedAt: Date.now(), phase: "thinking", tool: null, lastEventAt: Date.now() });
 
-      startRun({ kind: "send", message: text, runId, view, draftAccountId: draftTargetRef.current?.accountId() ?? null });
+      startRun({ kind: "send", message: text, photos, runId, view, draftAccountId: draftTargetRef.current?.accountId() ?? null });
     },
     [reloadHistory, setSending, startRun, clearReconnectTimer],
   );
@@ -662,7 +670,7 @@ export function useChat(): ChatState & {
   }, [failRun]);
 
   const retry = useCallback(() => {
-    if (failure?.retryText) send(failure.retryText, viewRef.current);
+    if (failure && failure.retryText !== null) send(failure.retryText, viewRef.current, photosRef.current);
   }, [failure, send]);
 
   const setDraftTarget = useCallback((target: DraftTarget | null) => {

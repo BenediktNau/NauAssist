@@ -83,6 +83,23 @@ public sealed class WhatsAppSidecarClient : IWhatsAppSidecarClient
         return await res.Content.ReadFromJsonAsync<WhatsAppSearchResult>(JsonOpts, ct);
     }
 
+    public async Task<byte[]> GetPhotoAsync(string sessionId, long seq, WhatsAppPhotoRequest scope, CancellationToken ct)
+    {
+        using var client = _http.CreateClient("WhatsApp");
+        using var res = await client.PostAsJsonAsync(
+            $"sessions/{Uri.EscapeDataString(sessionId)}/photos/{seq}", scope, ct);
+        var reason = res.StatusCode switch
+        {
+            HttpStatusCode.NotFound => "Das Foto ist nicht mehr gespeichert oder der Chat nicht freigegeben. Suche es noch einmal mit search_chats.",
+            HttpStatusCode.RequestEntityTooLarge => "Das Foto ist zu groß.",
+            HttpStatusCode.BadGateway => "WhatsApp liefert das Foto gerade nicht. Bei älteren Fotos muss das Handy des Users online sein.",
+            _ => null,
+        };
+        if (reason is not null) throw new ArgumentException(reason);
+        res.EnsureSuccessStatusCode();
+        return await res.Content.ReadAsByteArrayAsync(ct);
+    }
+
     public async Task SendAsync(string sessionId, string chatId, string text, CancellationToken ct)
     {
         using var client = _http.CreateClient("WhatsApp");
