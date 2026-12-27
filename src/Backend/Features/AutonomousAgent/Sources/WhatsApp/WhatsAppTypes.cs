@@ -13,10 +13,16 @@ public sealed record WhatsAppSessionStatus(
 /// <summary>Antwort von <c>POST /sessions/:id/pairing-code</c>: Code und Nummer oder ein Fehlerkürzel.</summary>
 public sealed record WhatsAppPairingCode(string? Code, string? Phone, string? Error = null);
 
-/// <summary>Ein Chat aus <c>GET /sessions/:id/chats</c> (für die Allowlist-Auswahl).</summary>
-public sealed record WhatsAppChat(string ChatId, string Name);
+/// <summary>
+/// Ein Chat aus <c>GET /sessions/:id/chats</c> für die Auswahl. <see cref="Aliases"/>: alle Kennungen,
+/// unter denen WhatsApp ihn führt.
+/// </summary>
+public sealed record WhatsAppChat(string ChatId, string Name, IReadOnlyList<string>? Aliases = null);
 
-/// <summary>Eine gepufferte Nachricht aus <c>GET /sessions/:id/messages</c>.</summary>
+/// <summary>
+/// Eine gepufferte Nachricht aus <c>GET /sessions/:id/messages</c>. <see cref="ChatAliases"/>: alle
+/// Kennungen des Chats; null = der Sidecar konnte sie nicht nachschlagen.
+/// </summary>
 public sealed record WhatsAppMessage(
     long Seq,
     string MsgId,
@@ -26,7 +32,8 @@ public sealed record WhatsAppMessage(
     string? SenderName,
     string Text,
     long Ts,
-    bool FromMe);
+    bool FromMe,
+    IReadOnlyList<string>? ChatAliases = null);
 
 /// <summary>Seite + neuer Cursor aus <c>GET /sessions/:id/messages</c>.</summary>
 public sealed record WhatsAppMessagePage(IReadOnlyList<WhatsAppMessage> Messages, long Cursor);
@@ -38,7 +45,9 @@ public sealed record WhatsAppSearchRequest(
     string? Chat,
     long? From,
     long? To,
-    int Limit);
+    int Limit,
+    bool AllDirect = false,
+    IReadOnlyList<string>? ExcludeIds = null);
 
 /// <summary>Suchtreffer (neueste zuerst) samt Namen der durchsuchten Chats.</summary>
 public sealed record WhatsAppSearchResult(

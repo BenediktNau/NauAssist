@@ -5,7 +5,7 @@ namespace NauAssist.Backend.Features.AutonomousAgent.Sources.WhatsApp;
 
 /// <summary>
 /// Durchsucht die im Sidecar gespeicherten WhatsApp-Nachrichten — nur in Chats, die der User
-/// in der Allowlist des Accounts freigegeben hat, und nur in seinen eigenen Sessions.
+/// freigegeben hat (<see cref="WhatsAppChatScope"/>), und nur in seinen eigenen Sessions.
 /// </summary>
 public sealed class WhatsAppChatSearch : IChatSearchSource
 {
@@ -43,7 +43,7 @@ public sealed class WhatsAppChatSearch : IChatSearchSource
 
         foreach (var account in await _accounts.ListEnabledAsync(Source, ct))
         {
-            if (account.Allowlist.Count == 0) continue;
+            if (new WhatsAppChatScope(account).IsEmpty) continue;
             var sessionId = WhatsAppCredentials.Parse(account.CredentialsJson).SessionId;
             if (!await _sessions.IsOwnedAsync(sessionId, ct)) continue;
 
@@ -58,7 +58,9 @@ public sealed class WhatsAppChatSearch : IChatSearchSource
                         query.Chat,
                         query.From?.ToUnixTimeMilliseconds(),
                         query.To?.ToUnixTimeMilliseconds(),
-                        query.Limit),
+                        query.Limit,
+                        account.AllDirectChats,
+                        account.Blocklist),
                     ct)
                     ?? throw new InvalidOperationException($"WhatsApp-Session von Account {account.Id} ist im Sidecar unbekannt.");
             }

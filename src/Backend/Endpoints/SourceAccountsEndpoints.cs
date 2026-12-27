@@ -65,7 +65,8 @@ public static class SourceAccountsEndpoints
 
             var credentialsJson = JsonSerializer.Serialize(body.Credentials);
             var allowlist = body.Allowlist ?? Array.Empty<string>();
-            var created = await repo.AddAsync(body.Kind, body.DisplayName, credentialsJson, allowlist, clock(), ct);
+            var created = await repo.AddAsync(body.Kind, body.DisplayName, credentialsJson, allowlist, clock(), ct,
+                body.AllDirectChats ?? false, body.Blocklist);
             return Results.Created($"/api/source-accounts/{created.Id}", ToDto(created));
         });
 
@@ -114,7 +115,9 @@ public static class SourceAccountsEndpoints
                 body.Allowlist,
                 body.Enabled,
                 clock(),
-                ct);
+                ct,
+                body.AllDirectChats,
+                body.Blocklist);
 
             var updated = await repo.GetAsync(id, ct);
             return updated is null ? Results.NotFound() : Results.Ok(ToDto(updated));
@@ -257,7 +260,7 @@ public static class SourceAccountsEndpoints
             }
         });
 
-        // Chats für die Allowlist-Auswahl (inline, während des Anlegens).
+        // Chats für die Auswahl (inline, während des Anlegens).
         group.MapGet("/whatsapp/session/{sessionId}/chats", async (
             string sessionId,
             IWhatsAppSidecarClient client,
@@ -404,7 +407,9 @@ public static class SourceAccountsEndpoints
             a.Allowlist,
             a.Enabled,
             a.CreatedAt,
-            a.UpdatedAt);
+            a.UpdatedAt,
+            a.AllDirectChats,
+            a.Blocklist);
     }
 
     private static Dictionary<string, string?> RedactCredentials(string kind, string credentialsJson)
@@ -444,13 +449,17 @@ public static class SourceAccountsEndpoints
         string Kind,
         string DisplayName,
         Dictionary<string, object> Credentials,
-        IReadOnlyList<string>? Allowlist);
+        IReadOnlyList<string>? Allowlist,
+        bool? AllDirectChats = null,
+        IReadOnlyList<string>? Blocklist = null);
 
     private sealed record UpdateAccountPayload(
         string? DisplayName,
         Dictionary<string, object>? Credentials,
         IReadOnlyList<string>? Allowlist,
-        bool? Enabled);
+        bool? Enabled,
+        bool? AllDirectChats = null,
+        IReadOnlyList<string>? Blocklist = null);
 
     private sealed record ListImapFoldersPayload(Dictionary<string, object> Credentials);
     private sealed record StartWhatsAppPayload(string? SessionId);
@@ -465,5 +474,7 @@ public static class SourceAccountsEndpoints
         IReadOnlyList<string> Allowlist,
         bool Enabled,
         DateTimeOffset CreatedAt,
-        DateTimeOffset UpdatedAt);
+        DateTimeOffset UpdatedAt,
+        bool AllDirectChats,
+        IReadOnlyList<string> Blocklist);
 }

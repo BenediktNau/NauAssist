@@ -75,6 +75,22 @@ public sealed class WhatsAppChatSearchTests
     }
 
     [Fact]
+    public async Task AllDirectChats_AndExclusions_AreSentToTheSidecar()
+    {
+        using var db = new TempSqliteDb();
+        var (search, http) = await BuildAsync(db, []);
+        var accounts = new SourceAccountRepository(db.AppDb, new UserContextHolder());
+        var id = (await accounts.ListAsync("whatsapp", Ct)).Single().Id;
+        await accounts.UpdateAsync(id, null, null, null, null, Now, Ct, allDirectChats: true, blocklist: ["49111@s.whatsapp.net"]);
+
+        await search.SearchAsync(Query, Ct);
+
+        var body = JsonDocument.Parse(http.Body!).RootElement;
+        body.GetProperty("allDirect").GetBoolean().Should().BeTrue();
+        body.GetProperty("excludeIds")[0].GetString().Should().Be("49111@s.whatsapp.net");
+    }
+
+    [Fact]
     public async Task UnknownSession_IsAFailure_NotAnEmptyResult()
     {
         using var db = new TempSqliteDb();

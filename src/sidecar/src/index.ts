@@ -95,7 +95,7 @@ app.get("/sessions/:id/messages", async (req) => {
   const q = req.query as { since?: string; limit?: string };
   const since = Number(q.since ?? 0) || 0;
   const limit = Math.min(Number(q.limit ?? 200) || 200, MESSAGE_LIMIT_CAP);
-  return buffer.getSince(id, since, limit);
+  return manager.messagesSince(id, since, limit);
 });
 
 // POST statt GET: Suchbegriffe und Chat-IDs gehören nicht in URLs (Logs), die Allowlist kann lang sein.
@@ -107,6 +107,8 @@ app.post("/sessions/:id/search", async (req, reply) => {
   const isOptional = (v: unknown, type: "string" | "number") => v == null || typeof v === type;
   if (
     !isStrings(body.chatIds) ||
+    !(body.allDirect == null || typeof body.allDirect === "boolean") ||
+    !(body.excludeIds == null || isStrings(body.excludeIds)) ||
     !(body.terms == null || isStrings(body.terms)) ||
     !isOptional(body.chat, "string") ||
     !isOptional(body.from, "number") ||
@@ -115,7 +117,12 @@ app.post("/sessions/:id/search", async (req, reply) => {
   ) {
     return reply.code(400).send({ error: "invalid_search" });
   }
-  const result = await manager.search(id, body.chatIds, {
+  const scope = {
+    chatIds: body.chatIds,
+    allDirect: body.allDirect === true,
+    excludeIds: body.excludeIds ?? [],
+  };
+  const result = await manager.search(id, scope, {
     terms: body.terms ?? undefined,
     chat: (body.chat as string | null) ?? undefined,
     from: (body.from as number | null) ?? undefined,

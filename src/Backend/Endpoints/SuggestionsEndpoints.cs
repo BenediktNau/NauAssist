@@ -1,8 +1,10 @@
+using System.Globalization;
 using Mediator;
 using Microsoft.Extensions.Logging;
 using NauAssist.Backend.Features.AutonomousAgent;
 using NauAssist.Backend.Features.AutonomousAgent.Classification;
 using NauAssist.Backend.Features.AutonomousAgent.Sources;
+using NauAssist.Backend.Features.AutonomousAgent.Sources.WhatsApp;
 using NauAssist.Backend.Features.AutonomousAgent.Sources.Imap;
 using NauAssist.Backend.Features.Calendar.CreateEvent;
 using NauAssist.Backend.Features.Calendar.Google;
@@ -142,7 +144,11 @@ public static class SuggestionsEndpoints
             }
 
             var candidates = await accounts.ListEnabledAsync(s.Source, ct);
-            var account = candidates.FirstOrDefault(a => a.Allowlist.Contains(s.SourceRef));
+            // Ältere Vorschläge kennen ihr Konto noch nicht: über die Freigabe zuordnen.
+            var accountId = s.ReplyMetadata?.GetValueOrDefault(WhatsAppObserver.AccountIdKey);
+            var account = accountId is null
+                ? candidates.FirstOrDefault(a => a.Allowlist.Contains(s.SourceRef))
+                : candidates.FirstOrDefault(a => a.Id.ToString(CultureInfo.InvariantCulture) == accountId);
             if (account is null)
             {
                 return Results.BadRequest(new { error = "no_matching_account", source = s.Source });

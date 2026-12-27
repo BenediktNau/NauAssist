@@ -1,3 +1,4 @@
+using System.Globalization;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
@@ -11,6 +12,9 @@ namespace NauAssist.Backend.Features.AutonomousAgent.Sources.WhatsApp;
 public sealed class WhatsAppObserver : ISourceObserver
 {
     public const string SourceKey = "whatsapp";
+
+    /// <summary>Schlüssel in den Metadaten: Konto, über das die Nachricht kam — die Antwort muss denselben Weg nehmen.</summary>
+    public const string AccountIdKey = "accountId";
 
     private readonly SourceAccountRepository _accounts;
     private readonly SourceCursorRepository _cursors;
@@ -47,7 +51,8 @@ public sealed class WhatsAppObserver : ISourceObserver
         {
             try
             {
-                if (account.Allowlist.Count == 0)
+                var scope = new WhatsAppChatScope(account);
+                if (scope.IsEmpty)
                 {
                     _logger.LogDebug("WhatsApp-Account {Id} hat keine freigegebenen Chats — übersprungen.", account.Id);
                     continue;
@@ -70,18 +75,23 @@ public sealed class WhatsAppObserver : ISourceObserver
                     continue;
                 }
 
+                // Ohne alle Kennungen eines Chats ließe sich eine Ausnahme umgehen — dann lieber warten:
+                // Der Cursor bleibt stehen, der nächste Tick holt dieselben Nachrichten.
+                if (scope.HasExclusions && page.Messages.Any(m => WhatsAppJid.IsDirectChat(m.ChatId) && m.ChatAliases is null))
+                {
+                    _logger.LogWarning("WhatsApp-Account {Id}: Chat-Kennungen nicht verfügbar — Abruf verschoben.", account.Id);
+                    continue;
+                }
+
                 if (page.Cursor > sinceSeq)
                 {
                     await _cursors.SetAsync(SourceKey, account.Id, page.Cursor.ToString(), _clock(), ct);
                 }
 
-                var allow = account.Allowlist
-                    .Select(WhatsAppJid.Normalize)
-                    .ToHashSet(StringComparer.Ordinal);
                 foreach (var m in page.Messages)
                 {
                     if (m.FromMe) continue;                  // eigene Nachrichten ignorieren (Loop-Schutz)
-                    if (!allow.Contains(WhatsAppJid.Normalize(m.ChatId))) continue; // nur freigegebene Chats (JID-normalisiert)
+                    if (!scope.Includes(m.ChatId, m.ChatAliases)) continue; // nur freigegebene Chats
                     if (string.IsNullOrWhiteSpace(m.Text)) continue;
 
                     var body = m.Text.Length > _options.MaxBodyChars
@@ -92,6 +102,7 @@ public sealed class WhatsAppObserver : ISourceObserver
                     {
                         ["chatId"] = m.ChatId,
                         ["messageId"] = m.MsgId,
+                        [AccountIdKey] = account.Id.ToString(CultureInfo.InvariantCulture),
                     };
                     if (!string.IsNullOrEmpty(m.Sender)) metadata["senderJid"] = m.Sender;
                     if (!string.IsNullOrEmpty(m.ChatName)) metadata["chatName"] = m.ChatName;

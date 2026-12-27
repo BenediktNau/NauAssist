@@ -8,6 +8,14 @@ namespace NauAssist.Backend.Features.AutonomousAgent.Sources.WhatsApp;
 /// </summary>
 public static class WhatsAppJid
 {
+    /// <summary>Einzelchat — also keine Gruppe, kein Kanal, kein Status.</summary>
+    public static bool IsDirectChat(string? jid)
+    {
+        var normalized = Normalize(jid);
+        return normalized.EndsWith("@s.whatsapp.net", StringComparison.Ordinal)
+               || normalized.EndsWith("@lid", StringComparison.Ordinal);
+    }
+
     public static string Normalize(string? jid)
     {
         if (string.IsNullOrWhiteSpace(jid)) return "";

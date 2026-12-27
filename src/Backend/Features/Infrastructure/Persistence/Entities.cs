@@ -106,6 +106,10 @@ public sealed class SourceAccountRow
     public string DisplayName { get; set; } = "";
     public string CredentialsJson { get; set; } = "";
     public string AllowlistJson { get; set; } = "[]";
+    /// <summary>Nur WhatsApp: alle Einzelchats freigegeben, auch neue.</summary>
+    public bool AllDirectChats { get; set; }
+    /// <summary>Nur WhatsApp: ausgenommene Chats; null = keine.</summary>
+    public string? BlocklistJson { get; set; }
     public bool Enabled { get; set; } = true;
     /// <summary>Kennfarbe des Postfachs im Mail-Client (#rrggbb); null = automatisch.</summary>
     public string? Color { get; set; }

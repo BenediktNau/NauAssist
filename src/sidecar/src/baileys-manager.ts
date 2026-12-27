@@ -11,7 +11,7 @@ import fs from "node:fs";
 import path from "node:path";
 import QRCode from "qrcode";
 import type { Logger } from "pino";
-import type { IncomingMessage, MessageBuffer, SearchOptions, SearchResult } from "./buffer.js";
+import type { BufferedMessage, IncomingMessage, MessageBuffer, SearchOptions, SearchResult } from "./buffer.js";
 
 export type SessionState = "pairing" | "connected" | "loggedOut" | "disconnected";
 
@@ -36,6 +36,22 @@ interface Session {
 const RECONNECT_DELAY_MS = 2000;
 /** So lange auf eine kopplungsbereite Verbindung warten, bevor ein Code angefordert wird. */
 const PAIRING_READY_MS = 20_000;
+
+/** Welche Chats durchsucht werden dürfen. Ausnahmen gehen immer vor. */
+export interface ChatScope {
+  chatIds: string[];
+  /** Zusätzlich alle Einzelchats (nicht Gruppen, Kanäle, Status). */
+  allDirect?: boolean;
+  excludeIds?: string[];
+}
+
+function isDirectChat(chatId: string): boolean {
+  return /@(s\.whatsapp\.net|c\.us|lid)$/.test(chatId);
+}
+
+function normalizeChatId(chatId: string): string {
+  return jidNormalizedUser(chatId) || chatId;
+}
 
 export type PairingResult =
   | { code: string; phone: string }
@@ -263,21 +279,57 @@ export class BaileysManager {
    */
   async search(
     id: string,
-    chatIds: string[],
+    scope: ChatScope,
     opts: Omit<SearchOptions, "chats">,
   ): Promise<SearchResult | null> {
     const s = this.sessions.get(id);
     if (!s) return null;
-    return this.buffer.search(id, { ...opts, chats: await this.groupAliases(s, chatIds) });
+
+    const direct = scope.allDirect ? this.buffer.storedChatIds(id).filter(isDirectChat) : [];
+    const exclude = scope.excludeIds ?? [];
+    const groups = await this.groupAliases(s, [...scope.chatIds, ...direct, ...exclude]);
+    if (!groups.complete && exclude.length > 0) {
+      // Lieber keine Treffer als welche aus einem Chat, der ausgenommen ist.
+      throw new Error("LID mapping unavailable, exclusions cannot be applied");
+    }
+    const excluded = new Set(exclude.map(normalizeChatId));
+    const chats = groups.chats.filter((g) => !g.some((c) => excluded.has(c)));
+    return this.buffer.search(id, { ...opts, chats });
+  }
+
+  /**
+   * Neue Nachrichten samt allen Kennungen ihres Chats (Nummer + LID). `chatAliases` fehlt, wenn
+   * die Zuordnung gerade nicht verfügbar ist.
+   */
+  async messagesSince(
+    id: string,
+    since: number,
+    limit: number,
+  ): Promise<{ messages: Array<BufferedMessage & { chatAliases?: string[] }>; cursor: number }> {
+    const page = this.buffer.getSince(id, since, limit);
+    const s = this.sessions.get(id);
+    if (!s || page.messages.length === 0) return page;
+    const groups = await this.groupAliases(s, page.messages.map((m) => m.chatId));
+    if (!groups.complete) return page;
+    const byId = new Map(groups.chats.flatMap((g) => g.map((c) => [c, g] as const)));
+    return {
+      ...page,
+      messages: page.messages.map((m) => ({ ...m, chatAliases: byId.get(normalizeChatId(m.chatId)) })),
+    };
   }
 
   /**
    * WhatsApp führt denselben 1:1-Chat mal unter der Nummer, mal unter einer LID. Fasst beide
    * zusammen, soweit die Zuordnung lokal bekannt ist (keine Anfrage an WhatsApp).
+   * `complete` = false: Die Zuordnung ließ sich nicht nachschlagen.
    */
-  private async groupAliases(s: Session, chatIds: string[]): Promise<string[][]> {
-    const ids = [...new Set(chatIds.map((c) => jidNormalizedUser(c) || c))];
+  private async groupAliases(
+    s: Session,
+    chatIds: string[],
+  ): Promise<{ chats: string[][]; complete: boolean }> {
+    const ids = [...new Set(chatIds.map(normalizeChatId))];
     const pnByLid = new Map<string, string>();
+    let complete = s.lidMapping !== undefined;
     try {
       const mapping = s.lidMapping;
       const pairs = [
@@ -289,7 +341,8 @@ export class BaileysManager {
       ];
       for (const { lid, pn } of pairs) pnByLid.set(jidNormalizedUser(lid), jidNormalizedUser(pn));
     } catch (e) {
-      this.logger.warn({ id: s.id, err: e }, "LID lookup for search failed");
+      complete = false;
+      this.logger.warn({ id: s.id, err: e }, "LID lookup failed");
     }
 
     const groups = new Map<string, Set<string>>();
@@ -297,7 +350,7 @@ export class BaileysManager {
       groups.set(key, (groups.get(key) ?? new Set<string>()).add(jid));
     for (const c of ids) add(pnByLid.get(c) ?? c, c);
     for (const [lid, pn] of pnByLid) add(pn, pn).get(pn)!.add(lid);
-    return [...groups.values()].map((g) => [...g]);
+    return { chats: [...groups.values()].map((g) => [...g]), complete };
   }
 
   getStatus(id: string): {
@@ -373,13 +426,26 @@ export class BaileysManager {
     }
   }
 
-  async listChats(id: string): Promise<Array<{ chatId: string; name: string }> | null> {
+  /** Jeder Chat einmal, mit allen Kennungen, unter denen WhatsApp ihn führt. */
+  async listChats(id: string): Promise<Array<{ chatId: string; name: string; aliases: string[] }> | null> {
     const s = this.sessions.get(id);
     if (!s) return null;
     await this.refreshGroups(id);
-    return [...s.chats.entries()]
-      .filter(([chatId]) => chatId !== "status@broadcast")
-      .map(([chatId, name]) => ({ chatId, name }));
+    const names = new Map(
+      [...s.chats.entries()]
+        .filter(([chatId]) => isDirectChat(chatId) || chatId.endsWith("@g.us"))
+        .map(([chatId, name]) => [normalizeChatId(chatId), name]),
+    );
+    const { chats } = await this.groupAliases(s, [...names.keys()]);
+    return chats.map((aliases) => {
+      const known = aliases.map((c) => names.get(c)).filter((n): n is string => !!n);
+      return {
+        // Die Nummer ist die verständlichere Kennung als die LID.
+        chatId: aliases.find((c) => !c.endsWith("@lid")) ?? aliases[0],
+        name: known.find((n) => !n.includes("@")) ?? known[0] ?? aliases[0],
+        aliases,
+      };
+    });
   }
 
   async sendMessage(id: string, chatId: string, text: string): Promise<boolean> {
