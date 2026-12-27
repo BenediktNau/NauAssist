@@ -27,6 +27,8 @@ Ein .NET-Container liefert API und Frontend, die Daten liegen in einer SQLite-Da
   und schreibt einen Antwortentwurf. Bestätigte Termine trägst du mit einem Klick ein.
   Vorschläge stehen gestrichelt im Kalender und melden sich als Hinweis in der App.
 - **Chat-Suche:** Findet Absprachen in deinen WhatsApp-Chats („Wann war der Arzttermin?“).
+- **Fotos:** Liest Fotos, die du im Chat mitschickst, und auf Nachfrage Fotos aus freigegebenen
+  WhatsApp-Chats. Braucht ein Sprachmodell, das Bilder versteht.
 - **Web:** Sucht im Internet (DuckDuckGo, ohne API-Key) und liest Webseiten.
 - **Watcher:** Aufträge im Hintergrund, im Chat angelegt – Beobachtungen („sag mir, wenn …“) und
   Briefings zu fester Uhrzeit („informiere mich jeden Morgen um 7 über …“).

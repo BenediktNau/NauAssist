@@ -34,6 +34,8 @@ public sealed class WhatsAppSenderTests
         public string? ChatId { get; private set; }
         public string? Text { get; private set; }
 
+        public Task<byte[]> GetPhotoAsync(string sessionId, long seq, WhatsAppPhotoRequest scope, CancellationToken ct) =>
+            Task.FromResult(Array.Empty<byte>());
         public Task SendAsync(string sessionId, string chatId, string text, CancellationToken ct)
         {
             SessionId = sessionId;

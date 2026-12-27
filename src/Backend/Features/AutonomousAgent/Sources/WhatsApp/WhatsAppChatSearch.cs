@@ -1,3 +1,4 @@
+using System.Globalization;
 using Microsoft.Extensions.Options;
 using NauAssist.Backend.Features.ChatSearch;
 
@@ -31,6 +32,23 @@ public sealed class WhatsAppChatSearch : IChatSearchSource
 
     public string Source => WhatsAppObserver.SourceKey;
 
+    public async Task<byte[]> GetPhotoAsync(string photoId, CancellationToken ct)
+    {
+        var parts = photoId.Split('-');
+        var account = parts.Length == 2 && long.TryParse(parts[1], NumberStyles.None, CultureInfo.InvariantCulture, out var seq)
+            ? (await _accounts.ListEnabledAsync(Source, ct)).FirstOrDefault(a => a.Id.ToString(CultureInfo.InvariantCulture) == parts[0])
+            : null;
+        if (account is null || new WhatsAppChatScope(account).IsEmpty) throw new ArgumentException("Unbekannte photo_id.");
+
+        var sessionId = WhatsAppCredentials.Parse(account.CredentialsJson).SessionId;
+        if (!await _sessions.IsOwnedAsync(sessionId, ct)) throw new ArgumentException("Unbekannte photo_id.");
+        return await _client.GetPhotoAsync(
+            sessionId,
+            long.Parse(parts[1], CultureInfo.InvariantCulture),
+            new WhatsAppPhotoRequest(account.Allowlist, account.AllDirectChats, account.Blocklist),
+            ct);
+    }
+
     public async Task<ChatSearchResult> SearchAsync(ChatSearchQuery query, CancellationToken ct)
     {
         var hits = new List<ChatSearchHit>();
@@ -60,7 +78,8 @@ public sealed class WhatsAppChatSearch : IChatSearchSource
                         query.To?.ToUnixTimeMilliseconds(),
                         query.Limit,
                         account.AllDirectChats,
-                        account.Blocklist),
+                        account.Blocklist,
+                        query.PhotosOnly),
                     ct)
                     ?? throw new InvalidOperationException($"WhatsApp-Session von Account {account.Id} ist im Sidecar unbekannt.");
             }
@@ -83,7 +102,8 @@ public sealed class WhatsAppChatSearch : IChatSearchSource
                 string.IsNullOrEmpty(m.SenderName) ? m.Sender : m.SenderName,
                 m.FromMe,
                 m.Text.Length > _options.MaxBodyChars ? m.Text[.._options.MaxBodyChars] + "…" : m.Text,
-                DateTimeOffset.FromUnixTimeMilliseconds(m.Ts))));
+                DateTimeOffset.FromUnixTimeMilliseconds(m.Ts),
+                m.Photo ? $"{account.Id}-{m.Seq}" : null)));
         }
 
         if (searched == 0 && lastError is not null)

@@ -5,6 +5,7 @@ using NauAssist.Backend.Features.Chat.ChatHistory;
 using NauAssist.Backend.Features.Chat.ClearSession;
 using NauAssist.Backend.Features.Chat.Runs;
 using NauAssist.Backend.Features.Infrastructure.Auth;
+using NauAssist.Backend.Features.Infrastructure.Llm;
 
 namespace NauAssist.Backend.Endpoints;
 
@@ -36,13 +37,22 @@ public static class ChatEndpoints
                 return;
             }
 
-            if (string.IsNullOrWhiteSpace(payload.Message))
+            var images = DecodeImages(payload.Images);
+            if (images is null)
+            {
+                ctx.Response.StatusCode = StatusCodes.Status400BadRequest;
+                await ctx.Response.WriteAsJsonAsync(new { error = "images_invalid", maxCount = MaxImages, maxBytes = ImageFormat.MaxBytes }, ct);
+                return;
+            }
+
+            var message = payload.Message ?? "";
+            if (string.IsNullOrWhiteSpace(message) && images.Count == 0)
             {
                 ctx.Response.StatusCode = StatusCodes.Status400BadRequest;
                 await ctx.Response.WriteAsJsonAsync(new { error = "message_required" }, ct);
                 return;
             }
-            if (payload.Message.Length > MaxMessageChars)
+            if (message.Length > MaxMessageChars)
             {
                 ctx.Response.StatusCode = StatusCodes.Status400BadRequest;
                 await ctx.Response.WriteAsJsonAsync(new { error = "message_too_long", maxLength = MaxMessageChars }, ct);
@@ -56,7 +66,7 @@ public static class ChatEndpoints
                 return;
             }
 
-            var run = runs.TryStart(user.UserId, payload.Message, payload.RunId, payload.View, payload.DraftAccountId);
+            var run = runs.TryStart(user.UserId, message, payload.RunId, payload.View, payload.DraftAccountId, images);
             if (run is null)
             {
                 ctx.Response.StatusCode = StatusCodes.Status409Conflict;
@@ -102,10 +112,18 @@ public static class ChatEndpoints
             return Results.Ok(new ClearMarkerDto(response.Id, response.CreatedAt));
         });
 
-        app.MapGet("/api/chat/history", async (IMediator mediator, CancellationToken ct) =>
+        app.MapGet("/api/chat/images/{id:long}", async (long id, MessageRepository messages, HttpContext ctx, CancellationToken ct) =>
+        {
+            if (await messages.GetImageAsync(id, ct) is not { } image) return Results.NotFound();
+            ctx.Response.Headers.CacheControl = "private, max-age=86400";
+            return Results.File(image.Data, image.ContentType);
+        });
+
+        app.MapGet("/api/chat/history", async (IMediator mediator, MessageRepository repository, CancellationToken ct) =>
         {
             var response = await mediator.Send(new GetChatHistoryRequest(DefaultSessionId), ct);
-            var messages = response.Messages.Select(ToDto).ToList();
+            var images = await repository.GetImageIdsAsync(response.Messages.Select(m => m.Id).ToList(), ct);
+            var messages = response.Messages.Select(m => ToDto(m, images[m.Id])).ToList();
             var markers = response.Markers.Select(m => new ClearMarkerDto(m.Id, m.CreatedAt)).ToList();
             return Results.Ok(new ChatHistoryDto(messages, markers));
         });
@@ -172,19 +190,42 @@ public static class ChatEndpoints
         }
     }
 
-    private static MessageDto ToDto(Message m) => new(
+    private static MessageDto ToDto(Message m, IEnumerable<long> imageIds) => new(
         m.Id,
         m.SessionId,
         m.Role.ToString().ToLowerInvariant(),
         m.Content,
         m.ProposalsJson,
         m.Incomplete,
-        m.CreatedAt);
+        m.CreatedAt,
+        imageIds.ToList());
 
     /// <summary>RunId: vom Client vergeben, damit er nach einem Abbruch genau diesen Lauf wiederfindet.</summary>
-    /// <remarks>DraftAccountId: Postfach für einen Mail-Entwurf; gesetzt, wenn der Client Entwürfe öffnen kann.</remarks>
+    /// <remarks>Images: Fotos als Base64 (JPEG, PNG, WebP). DraftAccountId: Postfach für einen Mail-Entwurf; gesetzt, wenn der Client Entwürfe öffnen kann.</remarks>
     public sealed record SendMessagePayload(
-        string Message, string? RunId = null, ChatViewContext? View = null, long? DraftAccountId = null);
+        string? Message, string? RunId = null, ChatViewContext? View = null, long? DraftAccountId = null,
+        IReadOnlyList<string>? Images = null);
+
+    /// <summary>Fotos je Nachricht.</summary>
+    public const int MaxImages = 4;
+
+    /// <summary>Base64-Fotos prüfen und dekodieren; null, wenn eins davon nicht in Ordnung ist.</summary>
+    private static List<LlmImage>? DecodeImages(IReadOnlyList<string>? encoded)
+    {
+        if (encoded is null) return [];
+        if (encoded.Count > MaxImages) return null;
+
+        var images = new List<LlmImage>();
+        foreach (var base64 in encoded)
+        {
+            if (base64 is null || base64.Length > ImageFormat.MaxBytes / 3 * 4 + 4) return null;
+            var data = new byte[base64.Length / 4 * 3 + 3];
+            if (!Convert.TryFromBase64String(base64, data, out var length)) return null;
+            if (ImageFormat.Detect(data.AsSpan(0, length)) is not { } contentType) return null;
+            images.Add(new LlmImage(contentType, data[..length]));
+        }
+        return images;
+    }
 
     private const int MaxRunIdChars = 64;
 
@@ -204,7 +245,8 @@ public static class ChatEndpoints
         string Content,
         string? ProposalsJson,
         bool Incomplete,
-        DateTimeOffset CreatedAt);
+        DateTimeOffset CreatedAt,
+        IReadOnlyList<long> ImageIds);
 
     private sealed record ClearMarkerDto(long Id, DateTimeOffset CreatedAt);
 }

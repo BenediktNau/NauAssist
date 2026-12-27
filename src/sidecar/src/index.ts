@@ -1,7 +1,7 @@
 import Fastify from "fastify";
 import { createHash, timingSafeEqual } from "node:crypto";
 import pino from "pino";
-import { BaileysManager, isValidSessionId } from "./baileys-manager.js";
+import { BaileysManager, isValidSessionId, type ChatScope } from "./baileys-manager.js";
 import { DEFAULT_MAX_ROWS, DEFAULT_RETENTION_DAYS, MessageBuffer } from "./buffer.js";
 
 const PORT = Number(process.env.PORT ?? 3000);
@@ -98,17 +98,37 @@ app.get("/sessions/:id/messages", async (req) => {
   return manager.messagesSince(id, since, limit);
 });
 
+const isStrings = (v: unknown): v is string[] => Array.isArray(v) && v.every((x) => typeof x === "string");
+
+/** Freigabe aus dem Request-Body; `null`, wenn sie ungültig ist. */
+function parseScope(body: Record<string, unknown>): ChatScope | null {
+  const { chatIds, allDirect, excludeIds } = body;
+  if (!isStrings(chatIds)) return null;
+  if (allDirect != null && typeof allDirect !== "boolean") return null;
+  if (excludeIds != null && !isStrings(excludeIds)) return null;
+  return { chatIds, allDirect: allDirect === true, excludeIds: excludeIds ?? [] };
+}
+
+const PHOTO_STATUS = { not_found: 404, too_large: 413, unavailable: 502 } as const;
+
+app.post("/sessions/:id/photos/:seq", async (req, reply) => {
+  const { id, seq } = req.params as { id: string; seq: string };
+  const scope = parseScope((req.body ?? {}) as Record<string, unknown>);
+  if (!scope || !/^\d{1,15}$/.test(seq)) return reply.code(400).send({ error: "invalid_photo_request" });
+  const result = await manager.photo(id, scope, Number(seq));
+  if ("error" in result) return reply.code(PHOTO_STATUS[result.error]).send(result);
+  return reply.type("application/octet-stream").send(result.data);
+});
+
 // POST statt GET: Suchbegriffe und Chat-IDs gehören nicht in URLs (Logs), die Allowlist kann lang sein.
 app.post("/sessions/:id/search", async (req, reply) => {
   const { id } = req.params as { id: string };
   const body = (req.body ?? {}) as Record<string, unknown>;
-  const isStrings = (v: unknown): v is string[] =>
-    Array.isArray(v) && v.every((x) => typeof x === "string");
   const isOptional = (v: unknown, type: "string" | "number") => v == null || typeof v === type;
+  const scope = parseScope(body);
   if (
-    !isStrings(body.chatIds) ||
-    !(body.allDirect == null || typeof body.allDirect === "boolean") ||
-    !(body.excludeIds == null || isStrings(body.excludeIds)) ||
+    !scope ||
+    !(body.photosOnly == null || typeof body.photosOnly === "boolean") ||
     !(body.terms == null || isStrings(body.terms)) ||
     !isOptional(body.chat, "string") ||
     !isOptional(body.from, "number") ||
@@ -117,14 +137,10 @@ app.post("/sessions/:id/search", async (req, reply) => {
   ) {
     return reply.code(400).send({ error: "invalid_search" });
   }
-  const scope = {
-    chatIds: body.chatIds,
-    allDirect: body.allDirect === true,
-    excludeIds: body.excludeIds ?? [],
-  };
   const result = await manager.search(id, scope, {
     terms: body.terms ?? undefined,
     chat: (body.chat as string | null) ?? undefined,
+    photosOnly: body.photosOnly === true,
     from: (body.from as number | null) ?? undefined,
     to: (body.to as number | null) ?? undefined,
     limit: Math.min(Math.max(Math.trunc((body.limit as number | null) ?? 20), 1), SEARCH_LIMIT_CAP),

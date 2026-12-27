@@ -16,7 +16,7 @@ partial class PostgresNauAssistDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261227004424_WhatsAppChatScope";
+    public override string LastMigrationId => "20261227121833_ChatPhotos";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -735,6 +735,51 @@ partial class PostgresNauAssistDbContextModelSnapshot : ModelSnapshot
                 b.ToTable("mail_trash_log");
             });
 
+        modelBuilder.Entity("NauAssist.Backend.Features.Infrastructure.Persistence.MessageImageRow", b =>
+            {
+                var id = b.Property<long>("Id")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("bigint")
+                    .HasColumnName("id");
+
+                NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(id);
+
+                b.Property<string>("ContentType")
+                    .IsRequired()
+                    .HasColumnType("text")
+                    .HasColumnName("content_type");
+
+                b.Property<DateTimeOffset>("CreatedAt")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("created_at");
+
+                b.Property<byte[]>("Data")
+                    .IsRequired()
+                    .HasColumnType("bytea")
+                    .HasColumnName("data");
+
+                b.Property<long>("MessageId")
+                    .HasColumnType("bigint")
+                    .HasColumnName("message_id");
+
+                b.Property<string>("UserId")
+                    .IsRequired()
+                    .HasColumnType("text")
+                    .HasColumnName("user_id");
+
+                b.HasKey("Id");
+
+                b.HasIndex("CreatedAt")
+                    .HasDatabaseName("idx_message_images_created");
+
+                b.HasIndex("MessageId");
+
+                b.HasIndex("UserId", "MessageId")
+                    .HasDatabaseName("idx_message_images_user_message");
+
+                b.ToTable("message_images");
+            });
+
         modelBuilder.Entity("NauAssist.Backend.Features.Infrastructure.Persistence.MessageRow", b =>
             {
                 var id = b.Property<long>("Id")
@@ -1246,6 +1291,15 @@ partial class PostgresNauAssistDbContextModelSnapshot : ModelSnapshot
                     .WithMany()
                     .HasForeignKey("TriggeringMessageId")
                     .OnDelete(DeleteBehavior.Restrict);
+            });
+
+        modelBuilder.Entity("NauAssist.Backend.Features.Infrastructure.Persistence.MessageImageRow", b =>
+            {
+                b.HasOne("NauAssist.Backend.Features.Infrastructure.Persistence.MessageRow", null)
+                    .WithMany()
+                    .HasForeignKey("MessageId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
             });
 #pragma warning restore 612, 618
     }

@@ -23,6 +23,7 @@ const TOOL_LABEL: Record<string, string> = {
   list_unanswered_mails: "Sucht unbeantwortete Mails",
   search_mail: "Durchsucht Mails",
   search_chats: "Durchsucht Chats",
+  view_chat_photo: "Sieht sich ein Foto an",
   read_mail: "Liest eine Mail",
   move_mail: "Verschiebt eine Mail",
   restore_mail: "Stellt eine Mail wieder her",

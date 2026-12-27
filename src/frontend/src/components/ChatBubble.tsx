@@ -2,6 +2,7 @@ import ReactMarkdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import type { SlotInfo } from "@/api/types";
 import type { MessageBubble } from "@/hooks/useChat";
+import { cn } from "@/lib/utils";
 import { SlotSuggestions, formatSlot } from "./SlotCard";
 
 interface ChatBubbleProps {
@@ -88,6 +89,18 @@ export function ChatBubble({ bubble, onPickSlot, pickDisabled, showIncomplete = 
           title={stamp}
           className="max-w-[78%] whitespace-pre-wrap [overflow-wrap:anywhere] rounded-[18px] rounded-br-md bg-white/[0.07] px-4 py-3 font-sans text-base leading-normal text-nau-fg"
         >
+          {bubble.photos.length > 0 && (
+            <div className={cn("flex flex-wrap gap-2", bubble.content && "mb-2.5")}>
+              {bubble.photos.map((src, i) => (
+                <img
+                  key={i}
+                  src={src}
+                  alt={`Foto ${i + 1}`}
+                  className={cn("rounded-xl object-cover", bubble.photos.length === 1 ? "max-h-72 max-w-full" : "h-28 w-28")}
+                />
+              ))}
+            </div>
+          )}
           {bubble.content}
         </div>
       </div>

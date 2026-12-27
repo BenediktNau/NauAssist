@@ -210,6 +210,7 @@ if (whatsAppOptions.Enabled)
 if (builder.Services.Any(s => s.ServiceType == typeof(IChatSearchSource)))
 {
     builder.Services.AddScoped<ITool, SearchChatsTool>();
+    builder.Services.AddScoped<ITool, ViewChatPhotoTool>();
 }
 
 builder.Services.AddScoped<IntentClassifier>();

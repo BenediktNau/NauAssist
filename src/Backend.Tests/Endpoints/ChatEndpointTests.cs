@@ -59,6 +59,50 @@ public sealed class ChatEndpointTests : IDisposable
         firstToken.GetProperty("text").GetString().Should().Be("Hallo ");
     }
 
+    private static readonly string Jpeg = Convert.ToBase64String([0xFF, 0xD8, 0xFF, 1, 2]);
+
+    [Fact]
+    public async Task PostChat_WithPhoto_ReachesLlm_StaysForFollowUp_AndIsInHistory()
+    {
+        _fakeLlm.QueueResponse(new TextDeltaChunk("Käse fehlt."));
+        _fakeLlm.QueueResponse(new TextDeltaChunk("Nein."));
+        using var client = Build().CreateClient();
+
+        foreach (var body in new object[] { new { message = "", images = new[] { Jpeg } }, new { message = "Sicher?" } })
+        {
+            using var response = await client.PostAsJsonAsync("/api/chat", body);
+            response.EnsureSuccessStatusCode();
+            await response.Content.ReadAsStringAsync();
+        }
+
+        foreach (var call in _fakeLlm.CapturedCalls)
+        {
+            var photo = call.Messages.Single(m => m.Images is not null);
+            photo.Role.Should().Be("user");
+            photo.Images!.Single().ContentType.Should().Be("image/jpeg");
+        }
+
+        var history = await client.GetFromJsonAsync<JsonElement>("/api/chat/history");
+        var messages = history.GetProperty("messages").EnumerateArray().ToList();
+        messages[1].GetProperty("imageIds").GetArrayLength().Should().Be(0);
+        var id = messages[0].GetProperty("imageIds")[0].GetInt64();
+        using var image = await client.GetAsync($"/api/chat/images/{id}");
+        image.Content.Headers.ContentType!.MediaType.Should().Be("image/jpeg");
+        Convert.ToBase64String(await image.Content.ReadAsByteArrayAsync()).Should().Be(Jpeg);
+        (await client.GetAsync($"/api/chat/images/{id + 1}")).StatusCode.Should().Be(System.Net.HttpStatusCode.NotFound);
+    }
+
+    [Fact]
+    public async Task PostChat_RejectsWhatIsNotAPhoto_OrTooMany()
+    {
+        using var client = Build().CreateClient();
+        foreach (var images in new[] { ["kein base64"], [Convert.ToBase64String("<svg/>"u8)], Enumerable.Repeat(Jpeg, 5).ToArray() })
+        {
+            using var response = await client.PostAsJsonAsync("/api/chat", new { message = "Hi", images });
+            response.StatusCode.Should().Be(System.Net.HttpStatusCode.BadRequest);
+        }
+    }
+
     [Fact]
     public async Task GetHistory_ReturnsPersistedMessages()
     {

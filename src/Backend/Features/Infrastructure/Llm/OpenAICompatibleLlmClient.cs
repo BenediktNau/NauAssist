@@ -1,3 +1,4 @@
+using System.Net;
 using System.Net.Http.Json;
 using System.Runtime.CompilerServices;
 using System.Text;
@@ -27,16 +28,19 @@ public sealed class OpenAICompatibleLlmClient : ILlmClient
         IReadOnlyList<ToolDefinition> tools,
         [EnumeratorCancellation] CancellationToken ct)
     {
-        var payload = BuildPayload(messages, tools);
-        var request = new HttpRequestMessage(HttpMethod.Post, "chat/completions")
-        {
-            Content = JsonContent.Create(payload),
-        };
-
         using var initialCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
         initialCts.CancelAfter(TimeSpan.FromSeconds(_options.InitialTimeoutSeconds));
 
-        using var response = await _http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, initialCts.Token);
+        var sent = await SendAsync(messages, tools, initialCts.Token);
+        if (RejectsImages(sent.StatusCode) && messages.Any(m => m.Images is { Count: > 0 }))
+        {
+            // Meist versteht das Modell keine Bilder. Ohne sie weiterreden, statt den ganzen Chat zu
+            // blockieren — das Foto steckt sonst auch in jeder folgenden Anfrage.
+            _logger.LogWarning("Anfrage mit Fotos abgelehnt ({Status}), neuer Versuch ohne.", (int)sent.StatusCode);
+            sent.Dispose();
+            sent = await SendAsync(messages.Select(WithoutImages).ToList(), tools, initialCts.Token);
+        }
+        using var response = sent;
         response.EnsureSuccessStatusCode();
 
         await using var stream = await response.Content.ReadAsStreamAsync(ct);
@@ -134,6 +138,26 @@ public sealed class OpenAICompatibleLlmClient : ILlmClient
         }
     }
 
+    private Task<HttpResponseMessage> SendAsync(
+        IReadOnlyList<LlmMessage> messages, IReadOnlyList<ToolDefinition> tools, CancellationToken ct) =>
+        _http.SendAsync(
+            new HttpRequestMessage(HttpMethod.Post, "chat/completions") { Content = JsonContent.Create(BuildPayload(messages, tools)) },
+            HttpCompletionOption.ResponseHeadersRead,
+            ct);
+
+    private static bool RejectsImages(HttpStatusCode status) => status is
+        HttpStatusCode.BadRequest or HttpStatusCode.NotFound or HttpStatusCode.RequestEntityTooLarge
+        or HttpStatusCode.UnsupportedMediaType or HttpStatusCode.UnprocessableEntity
+        or HttpStatusCode.InternalServerError or HttpStatusCode.NotImplemented;
+
+    private static LlmMessage WithoutImages(LlmMessage m) => m.Images is not { Count: > 0 } ? m : m with
+    {
+        Images = null,
+        Content = m.Content + "\n[Das eingestellte Sprachmodell hat das Foto nicht angenommen, du siehst es nicht. " +
+                  "Sage das dem User, rate nicht, was darauf ist, und nenne als Lösung ein Modell, das Bilder versteht " +
+                  "(Einstellungen → Sprachmodell).]",
+    };
+
     private object BuildPayload(IReadOnlyList<LlmMessage> messages, IReadOnlyList<ToolDefinition> tools)
     {
         var serializedMessages = new List<object>();
@@ -146,7 +170,18 @@ public sealed class OpenAICompatibleLlmClient : ILlmClient
         foreach (var m in messages)
         {
             var dict = new Dictionary<string, object?> { ["role"] = m.Role };
-            if (m.Content is not null) dict["content"] = m.Content;
+            if (m.Images is { Count: > 0 } images)
+            {
+                dict["content"] = images
+                    .Select(i => (object)new
+                    {
+                        type = "image_url",
+                        image_url = new { url = $"data:{i.ContentType};base64,{Convert.ToBase64String(i.Data)}" },
+                    })
+                    .Prepend(new { type = "text", text = m.Content ?? "" })
+                    .ToArray();
+            }
+            else if (m.Content is not null) dict["content"] = m.Content;
             if (m.ToolCallId is not null) dict["tool_call_id"] = m.ToolCallId;
             if (m.ToolCalls is not null)
             {

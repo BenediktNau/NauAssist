@@ -96,6 +96,61 @@ public sealed class OpenAICompatibleLlmClientTests
         payload.TryGetProperty("options", out _).Should().BeFalse();
     }
 
+    [Fact]
+    public async Task Images_AreSentAsDataUrls_AndDroppedWithNoteWhenRejected()
+    {
+        var handler = new RejectingHandler(HttpStatusCode.BadRequest);
+        (await RunWithImageAsync(handler)).Should().Be("ok");
+
+        handler.Bodies.Should().HaveCount(2);
+        var parts = Content(handler.Bodies[0]);
+        parts[0].GetProperty("text").GetString().Should().Be("Was fehlt?");
+        parts[1].GetProperty("image_url").GetProperty("url").GetString().Should().Be("data:image/jpeg;base64,AQID");
+        Content(handler.Bodies[1]).GetString().Should().StartWith("Was fehlt?").And.Contain("hat das Foto nicht angenommen");
+    }
+
+    [Fact]
+    public async Task Images_OtherErrorsAreNotRetried()
+    {
+        var handler = new RejectingHandler(HttpStatusCode.Unauthorized);
+        await FluentActions.Awaiting(() => RunWithImageAsync(handler)).Should().ThrowAsync<HttpRequestException>();
+        handler.Bodies.Should().HaveCount(1);
+    }
+
+    private static JsonElement Content(JsonElement body) => body.GetProperty("messages")[0].GetProperty("content");
+
+    private static async Task<string> RunWithImageAsync(HttpMessageHandler handler)
+    {
+        using var http = new HttpClient(handler) { BaseAddress = new Uri("http://x/") };
+        var client = new OpenAICompatibleLlmClient(
+            http, new OpenAICompatibleLlmOptions("model", 60, 30, null, null, null), NullLogger<OpenAICompatibleLlmClient>.Instance);
+        var text = "";
+        await foreach (var chunk in client.ChatStreamAsync(
+            [new LlmMessage("user", "Was fehlt?", Images: [new LlmImage("image/jpeg", [1, 2, 3])])], [], CancellationToken.None))
+        {
+            if (chunk is TextDeltaChunk t) text += t.Text;
+        }
+        return text;
+    }
+
+    /// <summary>Lehnt Anfragen mit Bildern ab, alle anderen beantwortet er mit „ok“.</summary>
+    private sealed class RejectingHandler(HttpStatusCode status) : HttpMessageHandler
+    {
+        public List<JsonElement> Bodies { get; } = [];
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            var json = await request.Content!.ReadAsStringAsync(ct);
+            Bodies.Add(JsonDocument.Parse(json).RootElement);
+            return json.Contains("image_url")
+                ? new HttpResponseMessage(status)
+                : new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent("data: {\"choices\":[{\"delta\":{\"content\":\"ok\"}}]}\n\ndata: [DONE]\n\n", Encoding.UTF8, "text/event-stream"),
+                };
+        }
+    }
+
     private sealed class RecordingHandler : HttpMessageHandler
     {
         public JsonElement? LastBodyJson { get; private set; }

@@ -12,18 +12,27 @@ public interface IChatSearchSource
     string Source { get; }
 
     Task<ChatSearchResult> SearchAsync(ChatSearchQuery query, CancellationToken ct);
+
+    /// <summary>
+    /// Lädt ein Foto aus einem Treffer (<see cref="ChatSearchHit.PhotoId"/>). Prüft die Freigabe des Chats
+    /// erneut; <see cref="ArgumentException"/> mit verständlichem Grund, wenn es nicht geht.
+    /// </summary>
+    Task<byte[]> GetPhotoAsync(string photoId, CancellationToken ct) =>
+        throw new ArgumentException("Diese Quelle kennt keine Fotos.");
 }
 
 /// <param name="Terms">Treffer, wenn mindestens ein Begriff vorkommt. Leer = alle Nachrichten.</param>
 /// <param name="Chat">Nur Chats, deren Name diesen Text enthält.</param>
 /// <param name="From">Inklusiv.</param>
 /// <param name="To">Exklusiv.</param>
+/// <param name="PhotosOnly">Nur Nachrichten mit Foto.</param>
 public sealed record ChatSearchQuery(
     IReadOnlyList<string> Terms,
     string? Chat,
     DateTimeOffset? From,
     DateTimeOffset? To,
-    int Limit);
+    int Limit,
+    bool PhotosOnly = false);
 
 public sealed record ChatSearchHit(
     string Source,
@@ -31,7 +40,8 @@ public sealed record ChatSearchHit(
     string? Sender,
     bool FromMe,
     string Text,
-    DateTimeOffset SentAt);
+    DateTimeOffset SentAt,
+    string? PhotoId = null);
 
 /// <param name="Hits">Neueste zuerst.</param>
 /// <param name="Truncated">Es gäbe mehr Treffer als das Limit.</param>

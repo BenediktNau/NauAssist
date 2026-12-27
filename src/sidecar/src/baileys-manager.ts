@@ -1,8 +1,10 @@
 import makeWASocket, {
   DisconnectReason,
+  downloadMediaMessage,
   fetchLatestBaileysVersion,
   jidNormalizedUser,
   normalizeMessageContent,
+  proto,
   useMultiFileAuthState,
   type WAMessage,
 } from "@whiskeysockets/baileys";
@@ -32,6 +34,12 @@ interface Session {
   chats: Map<string, string>; // chatId (JID) -> Anzeigename
   starting: boolean;
 }
+
+/** Größere Fotos nimmt kein Sprachmodell an. */
+const MAX_PHOTO_BYTES = 3_700_000;
+const PHOTO_TIMEOUT_MS = 45_000;
+
+export type PhotoResult = { data: Buffer } | { error: "not_found" | "too_large" | "unavailable" };
 
 const RECONNECT_DELAY_MS = 2000;
 /** So lange auf eine kopplungsbereite Verbindung warten, bevor ein Code angefordert wird. */
@@ -95,6 +103,7 @@ export class BaileysManager {
     private logger: Logger,
     private createSocket: typeof makeWASocket = makeWASocket,
     private pairingReadyMs = PAIRING_READY_MS,
+    private download: typeof downloadMediaMessage = downloadMediaMessage,
   ) {}
 
   private sessionsDir(): string {
@@ -284,7 +293,56 @@ export class BaileysManager {
   ): Promise<SearchResult | null> {
     const s = this.sessions.get(id);
     if (!s) return null;
+    return this.buffer.search(id, { ...opts, chats: await this.chatsInScope(s, scope) });
+  }
 
+  /** Lädt ein gespeichertes Foto von WhatsApp — nur aus freigegebenen Chats. */
+  async photo(id: string, scope: ChatScope, seq: number): Promise<PhotoResult> {
+    const s = this.sessions.get(id);
+    const stored = s && this.buffer.getPhoto(id, seq);
+    if (!s || !stored) return { error: "not_found" };
+    const chatId = normalizeChatId(stored.chatId);
+    if (!(await this.chatsInScope(s, scope)).some((g) => g.includes(chatId))) return { error: "not_found" };
+
+    const image = proto.Message.ImageMessage.decode(stored.image);
+    if (Number(image.fileLength ?? 0) > MAX_PHOTO_BYTES) return { error: "too_large" };
+    const message = {
+      key: {
+        remoteJid: stored.chatId,
+        id: stored.msgId,
+        fromMe: stored.fromMe,
+        participant: stored.chatId.endsWith("@g.us") ? stored.sender : undefined,
+      },
+      message: { imageMessage: image },
+    } as WAMessage;
+
+    let timer: NodeJS.Timeout | undefined;
+    try {
+      const data = await Promise.race([
+        this.download(message, "buffer", {}, {
+          logger: this.logger as never,
+          // Ältere Fotos hält WhatsApp nicht mehr vor: Dann muss das Handy sie noch einmal hochladen.
+          reuploadRequest: async (m) => {
+            if (!s.sock || s.state !== "connected") throw new Error("not connected");
+            return s.sock.updateMediaMessage(m);
+          },
+        }),
+        new Promise<never>((_, reject) => {
+          timer = setTimeout(() => reject(new Error("timeout")), PHOTO_TIMEOUT_MS);
+        }),
+      ]);
+      return data.length > MAX_PHOTO_BYTES ? { error: "too_large" } : { data };
+    } catch (e) {
+      this.logger.warn({ id, seq, err: (e as Error).message }, "photo download failed");
+      return { error: "unavailable" };
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  /** Freigegebene Chats, je mit allen Kennungen, ohne die ausgenommenen. */
+  private async chatsInScope(s: Session, scope: ChatScope): Promise<string[][]> {
+    const id = s.id;
     const direct = scope.allDirect ? this.buffer.storedChatIds(id).filter(isDirectChat) : [];
     const exclude = scope.excludeIds ?? [];
     const groups = await this.groupAliases(s, [...scope.chatIds, ...direct, ...exclude]);
@@ -293,8 +351,7 @@ export class BaileysManager {
       throw new Error("LID mapping unavailable, exclusions cannot be applied");
     }
     const excluded = new Set(exclude.map(normalizeChatId));
-    const chats = groups.chats.filter((g) => !g.some((c) => excluded.has(c)));
-    return this.buffer.search(id, { ...opts, chats });
+    return groups.chats.filter((g) => !g.some((c) => excluded.has(c)));
   }
 
   /**
@@ -510,7 +567,23 @@ export class BaileysManager {
   }
 }
 
-/** Text-Nachricht in die Puffer-Form bringen; `null`, wenn es nichts zu speichern gibt. */
+/**
+ * Verweis auf ein Foto zum späteren Abruf (ohne Vorschaubild). Fotos zum einmaligen Ansehen
+ * bleiben außen vor.
+ */
+function photoReference(m: WAMessage): Uint8Array | undefined {
+  const image = normalizeMessageContent(m.message)?.imageMessage;
+  const wrapper = m.message?.ephemeralMessage?.message ?? m.message;
+  const viewOnce =
+    image?.viewOnce || wrapper?.viewOnceMessage || wrapper?.viewOnceMessageV2 || wrapper?.viewOnceMessageV2Extension;
+  if (!image?.mediaKey || !(image.url || image.directPath) || viewOnce) return undefined;
+  const { url, directPath, mediaKey, mediaKeyTimestamp, mimetype, fileLength, fileSha256, fileEncSha256 } = image;
+  return proto.Message.ImageMessage.encode({
+    url, directPath, mediaKey, mediaKeyTimestamp, mimetype, fileLength, fileSha256, fileEncSha256,
+  }).finish();
+}
+
+/** Text- oder Foto-Nachricht in die Puffer-Form bringen; `null`, wenn es nichts zu speichern gibt. */
 export function toIncoming(
   sessionId: string,
   m: WAMessage,
@@ -534,7 +607,8 @@ export function toIncoming(
       "";
     searchOnly = true;
   }
-  if (!text) return null;
+  const image = photoReference(m);
+  if (!text && !image) return null;
 
   const fromMe = !!m.key.fromMe;
   // Für namenlose Chats merkt sich der Manager die JID als Platzhalter — das ist kein Name.
@@ -551,6 +625,7 @@ export function toIncoming(
     ts: toMillis(m.messageTimestamp),
     fromMe,
     searchOnly,
+    image,
   };
 }
 

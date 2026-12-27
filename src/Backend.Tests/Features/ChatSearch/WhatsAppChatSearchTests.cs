@@ -61,6 +61,31 @@ public sealed class WhatsAppChatSearchTests
     }
 
     [Fact]
+    public async Task Photo_SendsTheReleaseForTheSidecarToCheck()
+    {
+        using var db = new TempSqliteDb();
+        var (search, http) = await BuildAsync(db, ["49111@s.whatsapp.net"]);
+
+        (await search.GetPhotoAsync("1-7", Ct)).Should().NotBeEmpty();
+
+        http.Path.Should().Be("/sessions/sess1/photos/7");
+        JsonDocument.Parse(http.Body!).RootElement.GetProperty("chatIds")[0].GetString().Should().Be("49111@s.whatsapp.net");
+    }
+
+    [Theory]
+    [InlineData(true, "2-7")]
+    [InlineData(true, "1-x")]
+    [InlineData(false, "1-7")]
+    public async Task Photo_FromForeignAccountOrSession_IsNotRequested(bool owned, string id)
+    {
+        using var db = new TempSqliteDb();
+        var (search, http) = await BuildAsync(db, ["49111@s.whatsapp.net"], owned);
+
+        await FluentActions.Awaiting(() => search.GetPhotoAsync(id, Ct)).Should().ThrowAsync<ArgumentException>();
+        http.Path.Should().BeNull();
+    }
+
+    [Fact]
     public async Task WithoutReleasedChats_OrForeignSession_DoesNotAskTheSidecar()
     {
         using var db = new TempSqliteDb();

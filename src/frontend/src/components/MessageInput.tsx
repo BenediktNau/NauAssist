@@ -1,8 +1,10 @@
 import { useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
 import { ArrowUp, Square } from "lucide-react";
+import { PhotoButton, PhotoStrip } from "@/components/nau/PhotoAttach";
+import { usePhotos } from "@/hooks/usePhotos";
 
 interface MessageInputProps {
-  onSend: (text: string) => void;
+  onSend: (text: string, photos?: string[]) => void;
   /** Nau arbeitet: Tippen bleibt möglich, Senden wird zum Stopp-Knopf. */
   running: boolean;
   /** Etwas anderes läuft (z. B. /clear): Senden gesperrt, ohne Stopp-Knopf. */
@@ -17,6 +19,7 @@ const SLASH_HINTS = ["/termin", "/verschieben", "/loeschen", "/woche", "/frei", 
 export function MessageInput({ onSend, running, blocked = false, onStop }: MessageInputProps) {
   const disabled = running || blocked;
   const [value, setValue] = useState("");
+  const photos = usePhotos();
   const textareaRef = useRef<HTMLTextAreaElement>(null);
 
   // Das Feld wächst mit dem Text. Die Obergrenze setzt CSS (mobil ~5, Desktop ~10 Zeilen);
@@ -28,11 +31,14 @@ export function MessageInput({ onSend, running, blocked = false, onStop }: Messa
     el.style.height = `${el.scrollHeight}px`;
   }, [value]);
 
+  const hasContent = !photos.busy && (value.trim().length > 0 || photos.photos.length > 0);
+
   const submit = () => {
     const trimmed = value.trim();
-    if (!trimmed || disabled) return;
-    onSend(trimmed);
+    if (!hasContent || disabled) return;
+    onSend(trimmed, photos.photos);
     setValue("");
+    photos.clear();
   };
 
   const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
@@ -41,8 +47,6 @@ export function MessageInput({ onSend, running, blocked = false, onStop }: Messa
       submit();
     }
   };
-
-  const hasContent = value.trim().length > 0;
 
   return (
     <div>
@@ -61,12 +65,15 @@ export function MessageInput({ onSend, running, blocked = false, onStop }: Messa
         ))}
       </div>
 
-      <div className="flex items-end gap-2.5 rounded-[26px] border border-nau-line bg-white/[0.04] py-1.5 pl-[18px] pr-1.5 transition-colors focus-within:border-nau-line-strong">
+      <PhotoStrip draft={photos} className="mb-2.5 px-1 pt-1.5" />
+      <div className="flex items-end gap-1.5 rounded-[26px] border border-nau-line bg-white/[0.04] p-1.5 transition-colors focus-within:border-nau-line-strong">
+        <PhotoButton draft={photos} />
         <textarea
           ref={textareaRef}
           value={value}
           onChange={(e) => setValue(e.target.value)}
           onKeyDown={onKeyDown}
+          onPaste={photos.onPaste}
           rows={1}
           aria-label="Nachricht"
           placeholder="Sag mir, was du planen willst …"

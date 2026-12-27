@@ -1,6 +1,7 @@
 using Mediator;
 using NauAssist.Backend.Features.Chat.SendMessage;
 using NauAssist.Backend.Features.Infrastructure.Auth;
+using NauAssist.Backend.Features.Infrastructure.Llm;
 
 namespace NauAssist.Backend.Features.Chat.Runs;
 
@@ -40,7 +41,8 @@ public sealed class ChatRunRegistry : IHostedService
     }
 
     /// <summary>Startet einen Lauf; <c>null</c>, wenn für den Nutzer schon einer läuft.</summary>
-    public ChatRun? TryStart(string userId, string message, string? runId = null, ChatViewContext? view = null, long? draftAccountId = null)
+    public ChatRun? TryStart(string userId, string message, string? runId = null, ChatViewContext? view = null, long? draftAccountId = null,
+        IReadOnlyList<LlmImage>? images = null)
     {
         ChatRun run;
         lock (_lock)
@@ -55,7 +57,7 @@ public sealed class ChatRunRegistry : IHostedService
             _runs[userId] = run;
         }
 
-        _ = Task.Run(() => ExecuteAsync(run, message, view, draftAccountId));
+        _ = Task.Run(() => ExecuteAsync(run, message, view, draftAccountId, images));
         return run;
     }
 
@@ -128,7 +130,7 @@ public sealed class ChatRunRegistry : IHostedService
         }
     }
 
-    private async Task ExecuteAsync(ChatRun run, string message, ChatViewContext? view, long? draftAccountId)
+    private async Task ExecuteAsync(ChatRun run, string message, ChatViewContext? view, long? draftAccountId, IReadOnlyList<LlmImage>? images)
     {
         var ct = run.Cts.Token;
         try
@@ -138,7 +140,7 @@ public sealed class ChatRunRegistry : IHostedService
             sp.GetRequiredService<IUserContextSetter>().Set(run.UserId);
             var mediator = sp.GetRequiredService<IMediator>();
 
-            await foreach (var ev in mediator.CreateStream(new SendMessageRequest(ChatSessions.Default, message, view, draftAccountId), ct)
+            await foreach (var ev in mediator.CreateStream(new SendMessageRequest(ChatSessions.Default, message, view, draftAccountId, images), ct)
                                .WithCancellation(ct))
             {
                 run.Publish(ev);

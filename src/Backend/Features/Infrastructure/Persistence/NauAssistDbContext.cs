@@ -19,6 +19,7 @@ public abstract class NauAssistDbContext : DbContext
     public DbSet<UserSettingRow> UserSettings => Set<UserSettingRow>();
     public DbSet<UserRow> Users => Set<UserRow>();
     public DbSet<MessageRow> Messages => Set<MessageRow>();
+    public DbSet<MessageImageRow> MessageImages => Set<MessageImageRow>();
     public DbSet<ChatClearMarkerRow> ChatClearMarkers => Set<ChatClearMarkerRow>();
     public DbSet<AuditLogRow> AuditLog => Set<AuditLogRow>();
     public DbSet<RuleRow> Rules => Set<RuleRow>();
@@ -68,6 +69,14 @@ public abstract class NauAssistDbContext : DbContext
         {
             e.ToTable("messages");
             e.HasIndex(x => new { x.UserId, x.SessionId, x.CreatedAt }).HasDatabaseName("idx_messages_session_created");
+        });
+
+        b.Entity<MessageImageRow>(e =>
+        {
+            e.ToTable("message_images");
+            e.HasIndex(x => new { x.UserId, x.MessageId }).HasDatabaseName("idx_message_images_user_message");
+            e.HasIndex(x => x.CreatedAt).HasDatabaseName("idx_message_images_created");
+            e.HasOne<MessageRow>().WithMany().HasForeignKey(x => x.MessageId).OnDelete(DeleteBehavior.Cascade);
         });
 
         b.Entity<ChatClearMarkerRow>(e =>

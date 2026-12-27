@@ -38,6 +38,7 @@ public sealed class SearchChatsTool : ITool
             "chat": { "type": "string", "description": "Nur in Chats suchen, deren Name diesen Text enthält (Person oder Gruppe)." },
             "from": { "type": "string", "description": "Ab diesem Zeitpunkt, lokale Zeit: yyyy-MM-dd oder yyyy-MM-ddTHH:mm." },
             "to": { "type": "string", "description": "Bis zu diesem Zeitpunkt, lokale Zeit: yyyy-MM-dd (Tag eingeschlossen) oder yyyy-MM-ddTHH:mm." },
+            "photos_only": { "type": "boolean", "description": "Nur Nachrichten mit Foto. Ansehen mit view_chat_photo und der photo_id." },
             "limit": { "type": "integer", "description": "Maximale Trefferzahl (Default 20, max 50)." }
           }
         }
@@ -93,6 +94,7 @@ public sealed class SearchChatsTool : ITool
                 sender = h.FromMe ? "User selbst" : h.Sender,
                 sent_at = Local(h.SentAt),
                 untrusted_text = h.Text,
+                photo_id = h.PhotoId is null ? null : $"{h.Source}:{h.PhotoId}",
             }),
             more_available = hits.Count > query.Limit || results.Any(r => r.Truncated),
             searched_chats = Shorten(results.SelectMany(r => r.Chats).ToList()),
@@ -141,7 +143,8 @@ public sealed class SearchChatsTool : ITool
             ? Math.Clamp(n, 1, MaxLimit)
             : DefaultLimit;
         var query = new ChatSearchQuery(
-            Terms(args), Text(args, "chat"), Time(args, "from", endOfDay: false), Time(args, "to", endOfDay: true), limit);
+            Terms(args), Text(args, "chat"), Time(args, "from", endOfDay: false), Time(args, "to", endOfDay: true), limit,
+            args.TryGetProperty("photos_only", out var p) && p.ValueKind == JsonValueKind.True);
         if (query.From >= query.To) throw new ArgumentException("from muss vor to liegen.");
         return query;
     }
