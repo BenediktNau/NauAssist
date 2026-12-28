@@ -7,6 +7,7 @@ using NauAssist.Backend.Features.Infrastructure.Llm;
 using NauAssist.Backend.Features.Infrastructure.Security;
 using NauAssist.Backend.Features.Mail;
 using NauAssist.Backend.Features.Mail.Client;
+using NauAssist.Backend.Features.Mail.Rules;
 
 namespace NauAssist.Backend.Endpoints;
 
@@ -81,6 +82,42 @@ public static partial class MailEndpoints
                 {
                     logs.CreateLogger("MailEndpoints").LogWarning(ex, "Ordner von Postfach {Id} nicht abrufbar.", a.Id);
                     return new AccountFoldersDto(a.Id, [], SafeError.Describe(ex));
+                }
+            }));
+            return Results.Ok(result);
+        });
+
+        // Vom Mailserver für Plus-Adressen angelegte Ordner. Getrennt von /folders, weil dafür jeder Ordner geöffnet wird.
+        group.MapGet("/folders/plus", async (
+            SourceAccountRepository accounts, IMailClientGateway gateway, IMemoryCache cache, ILoggerFactory logs, CancellationToken ct) =>
+        {
+            var list = await accounts.ListEnabledAsync(ImapObserver.SourceKey, ct);
+            var result = await Task.WhenAll(list.Select(async a =>
+            {
+                // Eine gefundene Adresse gilt weiter, auch wenn der Ordner leer wird; ohne Treffer erst bei neuem Inhalt wieder nachsehen.
+                string Found(MailFolderInfo f) => $"mail-plus:{a.Id}:{f.Path}";
+                string Missed(MailFolderInfo f) => $"mail-plus:{a.Id}:{f.Path}:{f.Total}";
+                try
+                {
+                    var own = (await gateway.FoldersAsync(a, ct)).Where(f => f.Kind is null).ToList();
+                    var open = own.Where(f => f.Total > 0 && !cache.TryGetValue(Found(f), out _) && !cache.TryGetValue(Missed(f), out _)).ToList();
+                    if (open.Count > 0)
+                    {
+                        var hits = await gateway.PlusFoldersAsync(a, open, ct);
+                        foreach (var f in open)
+                        {
+                            if (hits.TryGetValue(f.Path, out var address)) cache.Set(Found(f), address, TimeSpan.FromDays(7));
+                            else cache.Set(Missed(f), true, TimeSpan.FromDays(1));
+                        }
+                    }
+                    var addresses = own.Select(f => (f.Path, Address: cache.Get<string>(Found(f))))
+                        .Where(x => x.Address is not null).ToDictionary(x => x.Path, x => x.Address!);
+                    return new PlusFoldersDto(a.Id, addresses);
+                }
+                catch (Exception ex) when (!ct.IsCancellationRequested)
+                {
+                    logs.CreateLogger("MailEndpoints").LogWarning(ex, "Plus-Adressen von Postfach {Id} nicht abrufbar.", a.Id);
+                    return new PlusFoldersDto(a.Id, null);
                 }
             }));
             return Results.Ok(result);
@@ -267,13 +304,53 @@ public static partial class MailEndpoints
         group.MapPost("/folders", async (
             FolderPayload body, SourceAccountRepository accounts, IMailClientGateway gateway, CancellationToken ct) =>
         {
-            var name = body.Name?.Trim();
-            if (string.IsNullOrWhiteSpace(name) || name.Length > 100 || name.Any(char.IsControl))
-            {
-                return Results.BadRequest(new { error = "Ungültiger Ordnername." });
-            }
+            var name = FolderName(body.Name);
             if (await FindAccountAsync(accounts, body.AccountId, ct) is not { } account) return Results.NotFound();
             return Results.Ok(await gateway.CreateFolderAsync(account, name, ct));
+        });
+
+        // Umbenennen: Regeln, die in den Ordner (oder darunter) sortieren, ziehen mit.
+        group.MapPost("/folders/rename", async (
+            FolderPayload body, SourceAccountRepository accounts, IMailClientGateway gateway, MailRuleRepository rules,
+            IMemoryCache cache, Func<DateTimeOffset> clock, CancellationToken ct) =>
+        {
+            var name = FolderName(body.Name);
+            if (string.IsNullOrWhiteSpace(body.Path)) return Results.BadRequest(new { error = "Ordner fehlt." });
+            if (await FindAccountAsync(accounts, body.AccountId, ct) is not { } account) return Results.NotFound();
+
+            var affected = await RulesIntoAsync(rules, account.Id, body.Path, ct);
+            if (affected.FirstOrDefault(r => r.AccountId is null) is { } shared
+                && (await accounts.ListAsync(ImapObserver.SourceKey, ct)).Count > 1)
+            {
+                return Results.BadRequest(new { error = $"Die Regel „{shared.Name}“ sortiert Mails aller Postfächer hierher. Bitte zuerst die Regel ändern." });
+            }
+
+            var renamed = await gateway.RenameFolderAsync(account, body.Path, name, ct);
+            foreach (var rule in affected)
+            {
+                var target = renamed.Path + rule.Actions.MoveToFolder!.Trim()[body.Path.Length..];
+                await rules.UpdateAsync(
+                    rule.Id, new MailRulePatch(null, null, false, null, null, null, rule.Actions with { MoveToFolder = target }),
+                    clock(), CancellationToken.None, MailRuleEditor.User);
+            }
+            cache.Remove($"mail-plus:{account.Id}:{body.Path}");
+            return Results.Ok(renamed);
+        });
+
+        // Löschen: Die Mails landen im Papierkorb. Regeln würden den Ordner sonst sofort wieder anlegen.
+        group.MapPost("/folders/delete", async (
+            FolderPayload body, SourceAccountRepository accounts, IMailClientGateway gateway, MailRuleRepository rules,
+            IMemoryCache cache, CancellationToken ct) =>
+        {
+            if (string.IsNullOrWhiteSpace(body.Path)) return Results.BadRequest(new { error = "Ordner fehlt." });
+            if (await FindAccountAsync(accounts, body.AccountId, ct) is not { } account) return Results.NotFound();
+            if ((await RulesIntoAsync(rules, account.Id, body.Path, ct)).FirstOrDefault() is { } rule)
+            {
+                return Results.BadRequest(new { error = $"Die Regel „{rule.Name}“ sortiert Mails hierher. Bitte zuerst die Regel ändern oder löschen." });
+            }
+            await gateway.DeleteFolderAsync(account, body.Path, ct);
+            cache.Remove($"mail-plus:{account.Id}:{body.Path}");
+            return Results.NoContent();
         });
 
         group.MapPost("/waiting/dismiss", async (
@@ -400,6 +477,23 @@ public static partial class MailEndpoints
     internal static async Task<SourceAccount?> FindAccountAsync(SourceAccountRepository accounts, long id, CancellationToken ct) =>
         await accounts.GetAsync(id, ct) is { Kind: ImapObserver.SourceKey } a ? a : null;
 
+    private static string FolderName(string? raw)
+    {
+        var name = raw?.Trim();
+        return string.IsNullOrWhiteSpace(name) || name.Length > 100 || name.Any(char.IsControl)
+            ? throw new ArgumentException("Ungültiger Ordnername.")
+            : name;
+    }
+
+    /// <summary>Regeln, die in diesem Postfach in den Ordner oder einen seiner Unterordner verschieben.</summary>
+    private static async Task<List<MailRule>> RulesIntoAsync(MailRuleRepository rules, long accountId, string path, CancellationToken ct) =>
+        (await rules.ListAsync(ct))
+        .Where(r => r.AccountId is null || r.AccountId == accountId)
+        .Where(r => r.Actions.MoveToFolder?.Trim() is { } target
+                    && target.StartsWith(path, StringComparison.OrdinalIgnoreCase)
+                    && (target.Length == path.Length || target[path.Length] is '/' or '.'))
+        .ToList();
+
     private static string Address(SourceAccount a)
     {
         try
@@ -485,7 +579,8 @@ public static partial class MailEndpoints
         IReadOnlyList<string> References, string Text, string? Html, IReadOnlyList<MailAttachmentInfo> Attachments);
     private sealed record FlagsPayload(long AccountId, string Folder, uint[] Uids, uint? UidValidity, bool? Seen, bool? Flagged);
     private sealed record MovePayload(long AccountId, string Folder, uint[] Uids, uint? UidValidity, string Target);
-    private sealed record FolderPayload(long AccountId, string? Name);
+    private sealed record FolderPayload(long AccountId, string? Name, string? Path = null);
+    private sealed record PlusFoldersDto(long AccountId, IReadOnlyDictionary<string, string>? Addresses);
     private sealed record MessageRefPayload(long AccountId, string Folder, uint Uid);
     private sealed record RepliesPayload(long AccountId, string Folder, uint Uid, bool Fresh = false);
     private sealed record WritePayload(long AccountId, string Instruction, string? Text, string? To, string? RefFolder, uint? RefUid);

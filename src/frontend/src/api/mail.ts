@@ -211,6 +211,11 @@ export const updateMailAccount = (id: number, body: { name?: string; color?: str
   request<void>(`/accounts/${id}`, { method: "PUT", body });
 export const listMailFolders = () => request<AccountFolders[]>("/folders");
 export const createMailFolder = (accountId: number, name: string) => post<MailFolder>("/folders", { accountId, name });
+export const renameMailFolder = (accountId: number, path: string, name: string) =>
+  post<MailFolder>("/folders/rename", { accountId, path, name });
+export const deleteMailFolder = (accountId: number, path: string) => post<void>("/folders/delete", { accountId, path });
+/** Ordner, die der Mailserver für Plus-Adressen (mail+name@…) angelegt hat; null = gerade nicht abrufbar. */
+export const listPlusFolders = () => request<{ accountId: number; addresses: Record<string, string> | null }[]>("/folders/plus");
 
 export function listMessages(p: {
   accountId: number | null;
