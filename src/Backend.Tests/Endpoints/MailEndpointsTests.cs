@@ -175,6 +175,82 @@ public sealed class MailEndpointsTests : IDisposable
     }
 
     [Fact]
+    public async Task PlusFolders_AreFoundOnce_AndKeptWhenEmptied()
+    {
+        var a = await AccountAsync("a");
+        var bad = await AccountAsync("b");
+        _gateway.BrokenAccounts.Add(bad);
+        _gateway.Folders["Lego"] = [];
+        _gateway.Folders["Privat"] = [];
+        _gateway.Add("Lego", 901, "Bestellung", _now);
+        _gateway.Add("Privat", 902, "Hallo", _now);
+        _gateway.PlusFolders["Lego"] = "mail+lego@example.org";
+
+        async Task<JsonElement> PlusAsync() => (await GetAsync("/api/mail/folders/plus")).EnumerateArray()
+            .Single(x => x.GetProperty("accountId").GetInt64() == a).GetProperty("addresses");
+        (await PlusAsync()).EnumerateObject().Should().ContainSingle().Which.Value.GetString().Should().Be("mail+lego@example.org");
+        var probes = _gateway.PlusProbes.Count;
+        _gateway.Folders["Lego"].Clear();
+        (await PlusAsync()).EnumerateObject().Should().ContainSingle();
+
+        _gateway.PlusProbes.Should().HaveCount(probes).And.Contain(["Lego", "Privat"]).And.NotContain(FakeMailGateway.InboxName);
+        (await GetAsync("/api/mail/folders/plus")).EnumerateArray()
+            .Single(x => x.GetProperty("accountId").GetInt64() == bad).GetProperty("addresses").ValueKind.Should().Be(JsonValueKind.Null);
+    }
+
+    private Task<MailRule> RuleIntoAsync(string folder, long? account) => InScopeAsync(sp => sp.GetRequiredService<MailRuleRepository>().CreateAsync(
+        "Belege", account, null, new MailRuleConditions("shop@example.org", null, null, null),
+        new MailRuleActions(folder, false, null, "steuer@example.org"), _now, Ct));
+
+    [Fact]
+    public async Task RenameFolder_TakesRulesAlong()
+    {
+        var a = await AccountAsync("a");
+        _gateway.Folders["Alt"] = [];
+        var rule = await RuleIntoAsync("Alt/2026", a);
+        var other = await RuleIntoAsync("Altes", a);
+
+        var res = await SendAsync(HttpMethod.Post, "/api/mail/folders/rename", new { accountId = a, path = "Alt", name = " Neu " });
+
+        res.Status.Should().Be(HttpStatusCode.OK);
+        res.Body.GetProperty("path").GetString().Should().Be("Neu");
+        _gateway.Folders.Should().ContainKey("Neu").And.NotContainKey("Alt");
+        var rules = await InScopeAsync(sp => sp.GetRequiredService<MailRuleRepository>().ListAsync(Ct));
+        rules.Single(r => r.Id == rule.Id).Actions.Should().Be(rule.Actions with { MoveToFolder = "Neu/2026" });
+        rules.Single(r => r.Id == other.Id).Actions.MoveToFolder.Should().Be("Altes");
+    }
+
+    [Fact]
+    public async Task RenameFolder_RefusesWhenRuleCoversSeveralAccounts()
+    {
+        var a = await AccountAsync("a");
+        await AccountAsync("b");
+        _gateway.Folders["Alt"] = [];
+        await RuleIntoAsync("Alt", null);
+
+        var res = await SendAsync(HttpMethod.Post, "/api/mail/folders/rename", new { accountId = a, path = "Alt", name = "Neu" });
+
+        res.Status.Should().Be(HttpStatusCode.BadRequest);
+        _gateway.Folders.Should().ContainKey("Alt");
+    }
+
+    [Fact]
+    public async Task DeleteFolder_RefusesWhileRuleSortsIntoIt()
+    {
+        var a = await AccountAsync("a");
+        _gateway.Folders["Alt"] = [];
+        var rule = await RuleIntoAsync("alt", null);
+
+        var refused = await SendAsync(HttpMethod.Post, "/api/mail/folders/delete", new { accountId = a, path = "Alt" });
+        refused.Status.Should().Be(HttpStatusCode.BadRequest);
+        refused.Body.GetProperty("error").GetString().Should().Contain("Belege");
+
+        await InScopeAsync(sp => sp.GetRequiredService<MailRuleRepository>().DeleteAsync(rule.Id, Ct));
+        (await SendAsync(HttpMethod.Post, "/api/mail/folders/delete", new { accountId = a, path = "Alt" })).Status.Should().Be(HttpStatusCode.NoContent);
+        _gateway.Folders.Should().NotContainKey("Alt");
+    }
+
+    [Fact]
     public async Task Attachments_AreAlwaysDownloads()
     {
         var a = await AccountAsync("a");

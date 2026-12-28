@@ -7,6 +7,7 @@ import {
   listMailFolders,
   listMailRules,
   listMessages,
+  listPlusFolders,
   listRuleLog,
   listRuleProposals,
   listWaiting,
@@ -36,6 +37,8 @@ export const mailKeys = {
   rules: ["mail", "rules"] as const,
   ruleLog: ["mail", "rule-log"] as const,
   proposals: ["mail", "proposals"] as const,
+  // Außerhalb von ["mail"]: Dafür öffnet der Server jeden Ordner, das muss nicht nach jeder Änderung sein.
+  plusFolders: ["mail-plus-folders"] as const,
   // Außerhalb von ["mail"]: soll nicht bei jeder Änderung neu ans Sprachmodell gehen.
   replies: (r: MailRef | null) => ["mail-replies", r ? mailKey(r) : ""] as const,
 };
@@ -68,6 +71,37 @@ export function useMailAccounts() {
 
 export function useMailFolders(enabled: boolean) {
   return useQuery({ ...mailFoldersOptions, enabled, refetchInterval: REFRESH_MS });
+}
+
+/** Postfach → Ordnerpfad → Plus-Adresse. */
+export type PlusFolders = Record<number, Record<string, string>>;
+
+const PLUS_KEY = "nau.mail.plusFolders";
+
+function storedPlusFolders(): PlusFolders {
+  try {
+    return JSON.parse(window.localStorage.getItem(PLUS_KEY) ?? "{}") as PlusFolders;
+  } catch {
+    return {};
+  }
+}
+
+async function fetchPlusFolders(): Promise<PlusFolders> {
+  const before = storedPlusFolders();
+  const next = Object.fromEntries((await listPlusFolders()).map((a) => [a.accountId, a.addresses ?? before[a.accountId] ?? {}]));
+  window.localStorage.setItem(PLUS_KEY, JSON.stringify(next));
+  return next;
+}
+
+/** Vom Mailserver für Plus-Adressen angelegte Ordner. Beginnt mit dem letzten Stand, damit die Gruppen nicht springen. */
+export function usePlusFolders(): PlusFolders {
+  return useQuery({
+    queryKey: mailKeys.plusFolders,
+    queryFn: fetchPlusFolders,
+    initialData: storedPlusFolders,
+    initialDataUpdatedAt: 0,
+    staleTime: 10 * 60_000,
+  }).data;
 }
 
 export function useMessages({ enabled, ...p }: MessageList & { enabled: boolean }) {

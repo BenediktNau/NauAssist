@@ -15,6 +15,7 @@ public sealed class ImapMailClientGateway : IMailClientGateway
     private const int MaxInlineImageBytes = 4_000_000;
     private const int MaxSnippetChars = 200;
     private const int MaxPeopleMails = 200;
+    private const int PlusProbeMails = 20;
 
     private const MessageSummaryItems ListItems =
         MessageSummaryItems.UniqueId | MessageSummaryItems.Envelope | MessageSummaryItems.Flags
@@ -203,6 +204,70 @@ public sealed class ImapMailClientGateway : IMailClientGateway
     public Task<MailFolderInfo> CreateFolderAsync(SourceAccount account, string name, CancellationToken ct) =>
         _pool.UseAsync(account, async client => ToInfo(await ImapMailGateway.CreateFolderPathAsync(client, name, ct)), ct);
 
+    public Task<IReadOnlyDictionary<string, string>> PlusFoldersAsync(
+        SourceAccount account, IReadOnlyList<MailFolderInfo> folders, CancellationToken ct) =>
+        _pool.UseAsync<IReadOnlyDictionary<string, string>>(account, async client =>
+        {
+            var wanted = folders.Select(f => f.Path).ToHashSet(StringComparer.Ordinal);
+            var result = new Dictionary<string, string>(StringComparer.Ordinal);
+            foreach (var folder in (await ImapMailGateway.AllFoldersAsync(client, ct)).Where(f => wanted.Contains(f.FullName)))
+            {
+                await OpenAsync(client, folder, FolderAccess.ReadOnly, ct);
+                if (folder.Count == 0) continue;
+                var items = await folder.FetchAsync(
+                    Math.Max(0, folder.Count - PlusProbeMails), -1,
+                    new FetchRequest(MessageSummaryItems.UniqueId, PlusAddress.Headers), ct);
+                var address = PlusAddress.Find(folder.Name, items.SelectMany(i => i.Headers ?? []).Select(h => h.Value));
+                if (address is not null) result[folder.FullName] = address;
+            }
+            return result;
+        }, ct);
+
+    public Task<MailFolderInfo> RenameFolderAsync(SourceAccount account, string folder, string name, CancellationToken ct) =>
+        _pool.UseAsync(account, async client =>
+        {
+            var target = await RequireOwnAsync(client, folder, ct);
+            if (name.Contains(target.DirectorySeparator)) throw new ArgumentException($"Der Name darf kein „{target.DirectorySeparator}“ enthalten.");
+            if (target.Name == name) return ToInfo(target);
+            var parent = target.ParentFolder ?? client.GetFolder(client.PersonalNamespaces[0]);
+            var path = parent.FullName.Length == 0 ? name : parent.FullName + target.DirectorySeparator + name;
+            if ((await ImapMailGateway.AllFoldersAsync(client, ct)).Any(f => f != target && f.FullName.Equals(path, StringComparison.OrdinalIgnoreCase)))
+            {
+                throw new ArgumentException($"Einen Ordner „{name}“ gibt es schon.");
+            }
+            if (target.IsOpen) await target.CloseAsync(false, ct);
+            await target.RenameAsync(parent, name, ct);
+            return ToInfo(target);
+        }, ct);
+
+    public Task DeleteFolderAsync(SourceAccount account, string folder, CancellationToken ct) =>
+        _pool.UseAsync(account, async client =>
+        {
+            var target = await RequireOwnAsync(client, folder, ct);
+            var prefix = target.FullName + target.DirectorySeparator;
+            if ((await ImapMailGateway.AllFoldersAsync(client, ct)).Any(f => f.FullName.StartsWith(prefix, StringComparison.Ordinal)))
+            {
+                throw new ArgumentException("Der Ordner hat Unterordner. Bitte zuerst diese löschen.");
+            }
+
+            await OpenAsync(client, target, FolderAccess.ReadWrite, ct);
+            var uids = await target.SearchAsync(SearchQuery.All, ct);
+            if (uids.Count > 0)
+            {
+                var trash = await ImapMailGateway.ResolveAsync(client, MailFolders.Trash, ct)
+                    ?? await ImapMailGateway.CreateFolderPathAsync(client, "Trash", ct);
+                await target.MoveToAsync(uids, trash, ct);
+                // Nur einen wirklich leeren Ordner löschen: Was noch darin liegt, wäre endgültig weg.
+                if ((await target.SearchAsync(SearchQuery.All, ct)).Count > 0)
+                {
+                    throw new MailPolicyException("Es liegen noch Mails im Ordner. Bitte noch einmal versuchen.");
+                }
+            }
+            await target.CloseAsync(false, ct);
+            await target.DeleteAsync(ct);
+            return true;
+        }, ct);
+
     public Task<MimeMessage?> LoadRawAsync(SourceAccount account, string folder, uint uid, CancellationToken ct) =>
         _pool.UseAsync<MimeMessage?>(account, async client =>
         {
@@ -226,6 +291,14 @@ public sealed class ImapMailClientGateway : IMailClientGateway
     private static async Task<IMailFolder> RequireAsync(MailKitImapClient client, string folder, CancellationToken ct) =>
         await ImapMailGateway.ResolveAsync(client, folder, ct)
         ?? throw new ArgumentException($"Ordner '{folder}' nicht gefunden.");
+
+    private static async Task<IMailFolder> RequireOwnAsync(MailKitImapClient client, string folder, CancellationToken ct)
+    {
+        var target = await RequireAsync(client, folder, ct);
+        return ToInfo(target).Kind is null
+            ? target
+            : throw new MailPolicyException("Diesen Ordner braucht dein Postfach, er lässt sich nicht ändern.");
+    }
 
     /// <summary>Öffnet den Ordner; ist er von der letzten Nutzung noch offen, holt ein NOOP neue Mails.</summary>
     private static async Task OpenAsync(MailKitImapClient client, IMailFolder folder, FolderAccess access, CancellationToken ct)

@@ -207,6 +207,34 @@ public sealed class FakeMailGateway : IMailGateway, IMailClientGateway
         return Task.FromResult(new MailFolderInfo(name, name, null, 0, 0));
     }
 
+    /// <summary>Plus-Adressen je Ordner für <see cref="PlusFoldersAsync"/>.</summary>
+    public Dictionary<string, string> PlusFolders { get; } = [];
+    public List<string> PlusProbes { get; } = [];
+
+    public Task<IReadOnlyDictionary<string, string>> PlusFoldersAsync(
+        SourceAccount account, IReadOnlyList<MailFolderInfo> folders, CancellationToken ct)
+    {
+        Check(account);
+        PlusProbes.AddRange(folders.Select(f => f.Path));
+        return Task.FromResult<IReadOnlyDictionary<string, string>>(
+            PlusFolders.Where(p => folders.Any(f => f.Path == p.Key)).ToDictionary(p => p.Key, p => p.Value));
+    }
+
+    public Task<MailFolderInfo> RenameFolderAsync(SourceAccount account, string folder, string name, CancellationToken ct)
+    {
+        Check(account);
+        Folders.Remove(folder, out var mails);
+        Folders[name] = mails!;
+        return Task.FromResult(new MailFolderInfo(name, name, null, 0, mails!.Count));
+    }
+
+    public Task DeleteFolderAsync(SourceAccount account, string folder, CancellationToken ct)
+    {
+        Check(account);
+        Folders.Remove(folder);
+        return Task.CompletedTask;
+    }
+
     public Task<MimeMessage?> LoadRawAsync(SourceAccount account, string folder, uint uid, CancellationToken ct)
     {
         if (Raw.TryGetValue(uid, out var raw)) return Task.FromResult<MimeMessage?>(raw);

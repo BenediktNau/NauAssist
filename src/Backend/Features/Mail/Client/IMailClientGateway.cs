@@ -40,6 +40,19 @@ public interface IMailClientGateway
 
     Task<MailFolderInfo> CreateFolderAsync(SourceAccount account, string name, CancellationToken ct);
 
+    /// <summary>
+    /// Welche der Ordner der Mailserver selbst für eine Plus-Adresse angelegt hat: Pfad → Adresse
+    /// (siehe <see cref="PlusAddress"/>). Schaut nur in die neuesten Mails jedes Ordners.
+    /// </summary>
+    Task<IReadOnlyDictionary<string, string>> PlusFoldersAsync(
+        SourceAccount account, IReadOnlyList<MailFolderInfo> folders, CancellationToken ct);
+
+    /// <summary>Benennt einen eigenen Ordner um; Systemordner sind tabu.</summary>
+    Task<MailFolderInfo> RenameFolderAsync(SourceAccount account, string folder, string name, CancellationToken ct);
+
+    /// <summary>Löscht einen eigenen Ordner ohne Unterordner. Seine Mails wandern vorher in den Papierkorb.</summary>
+    Task DeleteFolderAsync(SourceAccount account, string folder, CancellationToken ct);
+
     /// <summary>Die vollständige Nachricht (zum Weiterleiten mit Anhängen).</summary>
     Task<MimeMessage?> LoadRawAsync(SourceAccount account, string folder, uint uid, CancellationToken ct);
 
