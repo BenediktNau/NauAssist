@@ -29,9 +29,17 @@ public sealed class ChatRunRegistryTests : IDisposable
 
     private ChatRunRegistry Registry => App.Services.GetRequiredService<ChatRunRegistry>();
 
-    private async Task<IReadOnlyList<Message>> HistoryAsync()
+    private Task<IReadOnlyList<Message>> HistoryAsync() => HistoryAsync(App.Services);
+
+    /// <summary>
+    /// Verlauf wie nach einem Neustart: aus einer zweiten App auf derselben Datenbank, denn die
+    /// heruntergefahrene kann ihre Dienste jederzeit freigeben.
+    /// </summary>
+    private Task<IReadOnlyList<Message>> HistoryAfterRestartAsync() => HistoryAsync(_factory.Services);
+
+    private static async Task<IReadOnlyList<Message>> HistoryAsync(IServiceProvider services)
     {
-        using var scope = App.Services.CreateScope();
+        using var scope = services.CreateScope();
         var repo = scope.ServiceProvider.GetRequiredService<MessageRepository>();
         return (await repo.GetRecentAsync(ChatSessions.Default, 10, CancellationToken.None)).Reverse().ToList();
     }
@@ -152,7 +160,7 @@ public sealed class ChatRunRegistryTests : IDisposable
         var events = await ReadAll(run).WaitAsync(Timeout);
 
         events.Last().Should().BeOfType<SseError>().Which.Code.Should().Be("restart");
-        (await HistoryAsync()).Last().Incomplete.Should().BeTrue();
+        (await HistoryAfterRestartAsync()).Last().Incomplete.Should().BeTrue();
     }
 
     [Fact]
@@ -161,14 +169,15 @@ public sealed class ChatRunRegistryTests : IDisposable
         var gate = new TaskCompletionSource();
         _fakeLlm.QueueResponse(new TextDeltaChunk("Teil"), new GateChunk(gate.Task), new TextDeltaChunk("nie"));
 
-        var run = Registry.TryStart(User, "Hi")!;
+        var registry = Registry;
+        var run = registry.TryStart(User, "Hi")!;
         await run.WaitForEventsAsync(1).WaitAsync(Timeout);
 
         App.Services.GetRequiredService<Microsoft.Extensions.Hosting.IHostApplicationLifetime>().StopApplication();
-        await Registry.StopAsync(CancellationToken.None).WaitAsync(Timeout);
+        await registry.StopAsync(CancellationToken.None).WaitAsync(Timeout);
 
         run.Completion.IsCompleted.Should().BeTrue();
-        (await HistoryAsync()).Last().Content.Should().Be("Teil");
+        (await HistoryAfterRestartAsync()).Last().Content.Should().Be("Teil");
     }
 
     [Fact]
