@@ -1,7 +1,8 @@
 namespace NauAssist.Backend.Features.WatchJobs.Notify;
 
 /// <summary>Was beim Feuern eines Watch-Jobs verschickt wird — kanalneutral.</summary>
-public sealed record WatchNotification(string Title, string Body, string? Url, string? Tag);
+/// <param name="ValidFor">Danach ist die Meldung wertlos (Terminerinnerung): eilig zustellen, später gar nicht mehr.</param>
+public sealed record WatchNotification(string Title, string Body, string? Url, string? Tag, TimeSpan? ValidFor = null);
 
 /// <summary>
 /// Ein Benachrichtigungskanal (webpush, pushover, …). Implementierungen werden über DI

@@ -16,6 +16,7 @@ public sealed class ImapMailClientGateway : IMailClientGateway
     private const int MaxSnippetChars = 200;
     private const int MaxPeopleMails = 200;
     private const int PlusProbeMails = 20;
+    private const int MaxNews = 50;
 
     private const MessageSummaryItems ListItems =
         MessageSummaryItems.UniqueId | MessageSummaryItems.Envelope | MessageSummaryItems.Flags
@@ -90,6 +91,24 @@ public sealed class ImapMailClientGateway : IMailClientGateway
                     .Select(p => new MailContactHit(
                         p.Name, p.Address, sent, i.InternalDate ?? i.Envelope.Date ?? DateTimeOffset.MinValue)))
                 .ToList();
+        }, ct);
+
+    public Task<InboxNews> InboxNewsAsync(SourceAccount account, InboxMark? since, CancellationToken ct) =>
+        _pool.UseAsync(account, async client =>
+        {
+            var inbox = await RequireAsync(client, MailFolders.Inbox, ct);
+            // Immer frisch öffnen: Zu einem schon offenen Ordner nennt der Server womöglich den alten Stand.
+            if (inbox.IsOpen) await inbox.CloseAsync(false, ct);
+            await inbox.OpenAsync(FolderAccess.ReadOnly, ct);
+            var last = inbox.UidNext is { Id: > 0 } next ? next.Id - 1 : 0;
+            var mark = new InboxMark(inbox.UidValidity, last);
+            if (since is null || since.UidValidity != mark.UidValidity) return new InboxNews(mark, []);
+            if (last <= since.LastUid) return new InboxNews(since, []);
+
+            var uids = (await inbox.SearchAsync(
+                    SearchQuery.Uids(new UniqueIdRange(new UniqueId(since.LastUid + 1), new UniqueId(last))), ct))
+                .OrderByDescending(u => u.Id).Take(MaxNews).ToList();
+            return new InboxNews(mark, await ImapMailGateway.FetchSummariesAsync(inbox, uids, ct));
         }, ct);
 
     public Task<MailFull?> OpenAsync(SourceAccount account, string folder, uint uid, CancellationToken ct) =>

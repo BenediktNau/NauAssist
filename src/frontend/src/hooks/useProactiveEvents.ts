@@ -1,6 +1,8 @@
 import { useEffect, useRef } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { fetchEventSource } from "@microsoft/fetch-event-source";
+import type { Notice } from "@/api/notifications";
+import { getCurrentSubscription } from "@/api/push";
 import { queryKeys } from "@/hooks/queries";
 
 /**
@@ -8,11 +10,16 @@ import { queryKeys } from "@/hooks/queries";
  * betroffenen Queries frisch: proaktive Chat-Nachrichten und feuernde Watch-Jobs
  * erscheinen live in der offenen PWA, ohne Polling.
  */
-export function useProactiveEvents(onMailFailedHandler: (subject: string, error: string) => void) {
+export function useProactiveEvents(
+  onMailFailedHandler: (subject: string, error: string) => void,
+  onNoticeHandler: (notice: Notice) => void,
+) {
   const queryClient = useQueryClient();
   const failedRef = useRef(onMailFailedHandler);
+  const noticeRef = useRef(onNoticeHandler);
   useEffect(() => {
     failedRef.current = onMailFailedHandler;
+    noticeRef.current = onNoticeHandler;
   });
 
   useEffect(() => {
@@ -23,6 +30,18 @@ export function useProactiveEvents(onMailFailedHandler: (subject: string, error:
         failedRef.current(data.subject ?? "", data.error ?? "");
       } catch {
         // Unlesbares Ereignis: der Entwurf steht trotzdem in den Benachrichtigungen.
+      }
+    };
+
+    const onNotice = async (kind: Notice["kind"], raw: string) => {
+      try {
+        const data = JSON.parse(raw) as Omit<Notice, "kind">;
+        // Hat das Gerät Push, klingelt es schon dort — nicht noch eine Karte in der App.
+        const allowed = "Notification" in window && Notification.permission === "granted";
+        if (allowed && (await getCurrentSubscription().catch(() => null))) return;
+        if (!ctrl.signal.aborted) noticeRef.current({ ...data, kind });
+      } catch {
+        // Unlesbares Ereignis: Die Listen sind trotzdem aufgefrischt.
       }
     };
 
@@ -38,6 +57,11 @@ export function useProactiveEvents(onMailFailedHandler: (subject: string, error:
           void queryClient.invalidateQueries({ queryKey: queryKeys.chatHistory });
         } else if (ev.event === "suggestion_created") {
           void queryClient.invalidateQueries({ queryKey: queryKeys.suggestionsPrefix });
+        } else if (ev.event === "mail_new") {
+          void queryClient.invalidateQueries({ queryKey: queryKeys.mailPrefix });
+          void onNotice("mail", ev.data);
+        } else if (ev.event === "event_reminder") {
+          void onNotice("event", ev.data);
         } else if (ev.event === "mail_sent" || ev.event === "mail_failed") {
           void queryClient.invalidateQueries({ queryKey: queryKeys.mailPrefix });
           if (ev.event === "mail_failed") onMailFailed(ev.data);

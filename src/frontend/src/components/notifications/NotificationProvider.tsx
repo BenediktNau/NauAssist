@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { dismissWaiting, type MailDraft, type MailItem, type MailRule, type RuleProposal } from "@/api/mail";
 import { listSuggestions, type SuggestionDto } from "@/api/suggestions";
+import type { Notice } from "@/api/notifications";
 import type { AppPage } from "@/App";
 import { ConfirmForwardDialog } from "@/components/mail/RuleDialog";
 import { queryKeys } from "@/hooks/queries";
@@ -13,19 +14,22 @@ import { useNau } from "@/lib/nauContext";
 import { NotificationContext, suggestionKey, type Notifications } from "@/lib/notificationContext";
 import { useToast } from "@/lib/toastContext";
 import { cn } from "@/lib/utils";
-import { FailedCard, ForwardCard, ProposalCard, SuggestionCard, WaitingCard } from "./cards";
+import { FailedCard, ForwardCard, NoticeCard, ProposalCard, SuggestionCard, WaitingCard } from "./cards";
 
 type Item =
   | { key: string; kind: "suggestion"; suggestion: SuggestionDto }
   | { key: string; kind: "waiting"; mail: MailItem }
   | { key: string; kind: "forward"; rule: MailRule }
   | { key: string; kind: "proposal"; proposal: RuleProposal; rule?: MailRule }
-  | { key: string; kind: "failed"; draft: MailDraft };
+  | { key: string; kind: "failed"; draft: MailDraft }
+  | { key: string; kind: "notice"; notice: Notice };
 
 const SEEN_KEY = "nau.notifications.seen";
 const DESKTOP_STACK = 3;
 /** Von selbst erschienene Karten verdecken am Handy sonst dauerhaft den Kopf der Seite. */
 const MOBILE_AUTO_HIDE_MS = 12_000;
+
+const noticeKey = (n: Notice) => `n${n.tag}`;
 
 function loadSeen(): Set<string> {
   try {
@@ -45,7 +49,14 @@ function readDeepLink(): string | null {
  * Benachrichtigungen in der App: alles, wozu Nau eine Entscheidung braucht. Am Handy einzeln von oben,
  * am Desktop bis zu drei unten rechts. Erledigt eine, rückt die nächste nach.
  */
-export function NotificationProvider({ page, children }: { page: AppPage; children: ReactNode }) {
+export function NotificationProvider({ page, notices, onCloseNotice, onOpenNotice, children }: {
+  page: AppPage;
+  /** Neue Mails und Termine: erscheinen von selbst, zählen aber nicht am „N“. */
+  notices: Notice[];
+  onCloseNotice: (tag: string) => void;
+  onOpenNotice: (search: string) => void;
+  children: ReactNode;
+}) {
   const active = page !== "settings" && page !== "setup";
   const panelBeside = page === "mail" || page === "calendar";
   const mobile = useIsMobile();
@@ -83,6 +94,22 @@ export function NotificationProvider({ page, children }: { page: AppPage; childr
     return all.filter((i) => !done.has(i.key));
   }, [drafts.data, suggestions.data, rules.data, proposals.data, waiting.data, done]);
 
+  // Neue Meldungen sofort nach vorn.
+  const [shownNotices, setShownNotices] = useState(notices);
+  if (notices !== shownNotices) {
+    const arrived = notices.filter((n) => !shownNotices.includes(n)).map(noticeKey);
+    setShownNotices(notices);
+    if (arrived.length > 0) {
+      if (queue.length === 0) setAuto(true);
+      // Ein Termin drängt mehr als eine Mail und darf nicht hinter ihr verschwinden.
+      const events = new Set(notices.filter((n) => n.kind === "event").map(noticeKey));
+      setQueue((q) => {
+        const all = [...arrived, ...q.filter((k) => !arrived.includes(k))];
+        return [...all.filter((k) => events.has(k)), ...all.filter((k) => !events.has(k))];
+      });
+    }
+  }
+
   const show = useCallback(
     (first?: string) => {
       setAuto(false);
@@ -115,7 +142,7 @@ export function NotificationProvider({ page, children }: { page: AppPage; childr
     setQueue((q) => [...q, ...fresh.filter((k) => !q.includes(k))]);
   }, [wanted, suggestions.data]);
 
-  const byKey = new Map(items.map((i) => [i.key, i]));
+  const byKey = new Map([...notices.map((n): Item => ({ key: noticeKey(n), kind: "notice", notice: n })), ...items].map((i) => [i.key, i]));
   const open = queue.flatMap((k) => byKey.get(k) ?? []);
   // Beim Schreiben stört nichts; danach geht es an derselben Stelle weiter.
   const suspended = !active || ruleEdit !== null || confirming !== null || (page === "mail" && composer !== null);
@@ -171,6 +198,22 @@ export function NotificationProvider({ page, children }: { page: AppPage; childr
         return <ProposalCard {...base} proposal={item.proposal} rule={item.rule} />;
       case "failed":
         return <FailedCard {...base} draft={item.draft} />;
+      case "notice": {
+        const close = () => {
+          later(item.key);
+          onCloseNotice(item.notice.tag);
+        };
+        return (
+          <NoticeCard
+            {...base}
+            position={null}
+            notice={item.notice}
+            onLater={close}
+            onDone={close}
+            onOpen={() => onOpenNotice(item.notice.url.replace(/^\//, ""))}
+          />
+        );
+      }
     }
   };
 

@@ -278,7 +278,7 @@ const NAV_META: Record<SectionKey, NavMeta> = {
   llm: { label: "Sprachmodell", hint: "Anbieter · Modell · Prompt", Icon: Cpu },
   calendar: { label: "Kalender", hint: "Google oder Mailcow · Arbeitszeiten", Icon: CalendarDays },
   persona: { label: "Persona", hint: "Was Nau über dich weiß", Icon: User },
-  push: { label: "Push", hint: "Benachrichtigungen", Icon: Bell },
+  push: { label: "Benachrichtigungen", hint: "Mails, Termine, Push", Icon: Bell },
   pushover: { label: "Pushover", hint: "Push aufs Handy (extern)", Icon: BellRing },
   imap: { label: "E-Mail", hint: "IMAP / SMTP Postfächer", Icon: Mail },
   whatsapp: { label: "WhatsApp", hint: "Agent-Nummer", Icon: MessageCircle },

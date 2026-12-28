@@ -309,7 +309,7 @@ public sealed partial class ImapMailGateway : IMailGateway
         return summaries.Where(m => m.ReceivedAt >= since).ToList();
     }
 
-    private static async Task<IReadOnlyList<MailSummary>> FetchSummariesAsync(
+    internal static async Task<IReadOnlyList<MailSummary>> FetchSummariesAsync(
         IMailFolder folder, IList<UniqueId> uids, CancellationToken ct)
     {
         if (uids.Count == 0) return Array.Empty<MailSummary>();

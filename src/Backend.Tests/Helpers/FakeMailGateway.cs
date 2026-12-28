@@ -158,6 +158,14 @@ public sealed class FakeMailGateway : IMailGateway, IMailClientGateway
             .Where(p => (p.AccountId is null || p.AccountId == account.Id) && p.Folder == Resolve(folder)).Select(p => p.Hit).ToList());
     }
 
+    public Task<InboxNews> InboxNewsAsync(SourceAccount account, InboxMark? since, CancellationToken ct)
+    {
+        Check(account);
+        var inbox = Folders[InboxName].Where(m => Visible(account, m)).ToList();
+        var mark = new InboxMark(1, Math.Max(since?.LastUid ?? 0, inbox.Select(m => m.Uid).DefaultIfEmpty(0u).Max()));
+        return Task.FromResult(new InboxNews(mark, since is null ? [] : inbox.Where(m => m.Uid > since.LastUid).ToList()));
+    }
+
     public Task<MailFull?> OpenAsync(SourceAccount account, string folder, uint uid, CancellationToken ct)
     {
         Check(account);

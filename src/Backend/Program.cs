@@ -1,3 +1,4 @@
+using NauAssist.Backend.Features.Notifications;
 using NauAssist.Backend.Features.Calendar.Categories;
 using NauAssist.Backend.Features.Calendar.CalDav;
 using Mediator;
@@ -297,6 +298,14 @@ builder.Services.AddHostedService(sp => sp.GetRequiredService<MailOutbox>());
 // Bild-Adressen stammen aus fremden Mails ⇒ SSRF-gehärteter Client.
 builder.Services.AddHttpClient(MailEndpoints.ImageClientName, c => c.Timeout = TimeSpan.FromSeconds(15))
     .ConfigurePrimaryHttpMessageHandler(SsrfGuard.CreateGuardedHandler);
+// Benachrichtigungen: neue Mails und Terminerinnerungen, einstellbar je Nutzer.
+builder.Services.AddScoped<NotificationPreferencesRepository>();
+builder.Services.AddScoped<UserNotifier>();
+builder.Services.AddScoped<NewMailNotifier>();
+builder.Services.AddScoped<EventReminder>();
+builder.Services.AddSingleton<NotificationScheduler>();
+builder.Services.AddHostedService(sp => sp.GetRequiredService<NotificationScheduler>());
+
 if (mailOptions.Enabled)
 {
     builder.Services.AddScoped<ITool, ListUnansweredMailsTool>();

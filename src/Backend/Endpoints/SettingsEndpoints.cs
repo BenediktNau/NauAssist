@@ -1,3 +1,4 @@
+using NauAssist.Backend.Features.Notifications;
 using System.Text.Json;
 using Mediator;
 using Microsoft.Extensions.Logging;
@@ -299,6 +300,17 @@ public static class SettingsEndpoints
             await repo.SetMaxToolIterationsAsync(payload.MaxToolIterations, ct);
             await audit.AppendAsync(new AuditEntry(
                 0, null, "settings.agent.update", JsonSerializer.Serialize(payload), "{\"ok\":true}", null, clock()), ct);
+            return Results.NoContent();
+        });
+
+        app.MapGet("/api/settings/notifications", async (NotificationPreferencesRepository repo, CancellationToken ct) =>
+            Results.Ok(await repo.GetAsync(ct)));
+
+        app.MapPut("/api/settings/notifications", async (
+            NotificationPreferences payload, NotificationPreferencesRepository repo, CancellationToken ct) =>
+        {
+            if (!payload.IsValid) return Results.BadRequest(new { error = "Diese Auswahl gibt es nicht." });
+            await repo.SetAsync(payload, ct);
             return Results.NoContent();
         });
 

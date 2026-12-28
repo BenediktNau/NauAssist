@@ -17,7 +17,9 @@ import { useChat } from "@/hooks/useChat";
 import { useNauDrafts } from "@/hooks/useNauDrafts";
 import { usePreload } from "@/hooks/usePreload";
 import { ChatContext, useChatContext } from "@/lib/chatContext";
-import { useMailState } from "@/lib/mailContext";
+import type { Notice } from "@/api/notifications";
+import { parseDeepLink } from "@/lib/deepLink";
+import { INBOX, useMailState } from "@/lib/mailContext";
 import { NavigationContext, type Navigation } from "@/lib/navigation";
 import { pendingPairing } from "@/lib/pendingPairing";
 import { useToast } from "@/lib/toastContext";
@@ -75,7 +77,12 @@ function Pages() {
   );
   const [calendarFocus, setCalendarFocus] = useState<{ date: Date; seq: number } | null>(null);
   const toast = useToast();
-  useProactiveEvents((subject, error) => toast(`„${subject || "Mail"}“ wurde nicht gesendet: ${error}`));
+  const [notices, setNotices] = useState<Notice[]>([]);
+  useProactiveEvents(
+    (subject, error) => toast(`„${subject || "Mail"}“ wurde nicht gesendet: ${error}`),
+    (notice) => setNotices((all) => [...all.filter((n) => n.tag !== notice.tag), notice]),
+  );
+  const closeNotice = useCallback((tag: string) => setNotices((all) => all.filter((n) => n.tag !== tag)), []);
 
   const capsQuery = useQuery({ queryKey: queryKeys.capabilities, queryFn: getCapabilities });
   const watchersEnabled = capsQuery.data?.watchJobs ?? false;
@@ -90,7 +97,7 @@ function Pages() {
     // URL bleibt überall "/", gesteuert wird nur über den History-State. Den
     // Deep-Link-Param entfernen, damit ein Reload nicht erneut dorthin springt.
     const params = new URLSearchParams(window.location.search);
-    params.delete("suggestion");
+    for (const name of ["suggestion", "mail", "day"]) params.delete(name);
     const search = params.toString();
     const cleanUrl =
       window.location.pathname + (search ? `?${search}` : "") + window.location.hash;
@@ -133,6 +140,27 @@ function Pages() {
     [navigate],
   );
 
+  // Ziel einer Benachrichtigung, beim Start aus der Adresse oder aus einer Karte in der App.
+  const { setFolder, setOpenMail } = useMailState();
+  const openLink = useCallback(
+    (search: string) => {
+      const link = parseDeepLink(search);
+      if (link?.page === "calendar") navigation.showDay(link.day);
+      if (link?.page !== "mail") return;
+      setFolder(INBOX);
+      setOpenMail(link.mail);
+      navigate("mail");
+    },
+    [navigation, navigate, setFolder, setOpenMail],
+  );
+  const [startSearch] = useState(() => window.location.search);
+  const started = useRef(false);
+  useEffect(() => {
+    if (started.current) return;
+    started.current = true;
+    openLink(startSearch);
+  }, [openLink, startSearch]);
+
   useNauDrafts(navigate);
   const preload = usePreload(!useChatContext().historyPending, useMailState().scope, watchersEnabled);
 
@@ -158,7 +186,7 @@ function Pages() {
 
   return (
     <NavigationContext.Provider value={navigation}>
-      <NotificationProvider page={page}>
+      <NotificationProvider page={page} notices={notices} onCloseNotice={closeNotice} onOpenNotice={openLink}>
         <div className="relative h-dvh bg-nau-bg">
           <PageStack
             current={isTab(page) ? "tabs" : page}
