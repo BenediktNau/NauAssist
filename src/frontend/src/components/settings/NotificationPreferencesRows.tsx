@@ -23,14 +23,17 @@ export function NotificationPreferencesRows() {
   const save = useMutation({
     mutationFn: updateNotificationPreferences,
     scope: { id: "notification-preferences" },
-    onError: (e) => {
-      toast(`Nicht gespeichert: ${errorText(e)}`);
-      void queryClient.invalidateQueries({ queryKey: key });
+    mutationKey: key,
+    onError: (e) => toast(`Nicht gespeichert: ${errorText(e)}`),
+    // Erst nach der letzten Änderung nachladen, sonst überschreibt der alte Stand die neuere Auswahl.
+    onSettled: () => {
+      if (queryClient.isMutating({ mutationKey: key }) === 1) void queryClient.invalidateQueries({ queryKey: key });
     },
   });
   const value = query.data;
   const set = (change: Partial<NotificationPreferences>) => {
     const next = { ...queryClient.getQueryData<NotificationPreferences>(key)!, ...change };
+    void queryClient.cancelQueries({ queryKey: key });
     queryClient.setQueryData(key, next);
     save.mutate(next);
   };

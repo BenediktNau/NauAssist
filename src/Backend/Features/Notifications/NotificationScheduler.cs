@@ -73,7 +73,7 @@ public sealed class NotificationScheduler : BackgroundService
             if (!await sp.GetRequiredService<UserNotifier>().CanReachAsync(preferences, ct)) return;
 
             // Termine zuerst: Ein träger Mailserver darf die Erinnerung nicht aufhalten.
-            await sp.GetRequiredService<EventReminder>().RunAsync(preferences, _clock(), ct);
+            await sp.GetRequiredService<EventReminder>().RunAsync(preferences, ct);
             await sp.GetRequiredService<NewMailNotifier>().RunAsync(preferences, _clock(), ct);
         }
         catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)

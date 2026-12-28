@@ -24,6 +24,7 @@ public sealed class EventReminder
     private readonly IUserContext _user;
     private readonly IMemoryCache _cache;
     private readonly TimeZoneInfo _zone;
+    private readonly Func<DateTimeOffset> _clock;
     private readonly ILogger<EventReminder> _logger;
 
     public EventReminder(
@@ -33,6 +34,7 @@ public sealed class EventReminder
         IUserContext user,
         IMemoryCache cache,
         TimeZoneInfo zone,
+        Func<DateTimeOffset> clock,
         ILogger<EventReminder> logger)
     {
         _calendar = calendar;
@@ -41,11 +43,13 @@ public sealed class EventReminder
         _user = user;
         _cache = cache;
         _zone = zone;
+        _clock = clock;
         _logger = logger;
     }
 
-    public async Task RunAsync(NotificationPreferences preferences, DateTimeOffset now, CancellationToken ct)
+    public async Task RunAsync(NotificationPreferences preferences, CancellationToken ct)
     {
+        var now = _clock();
         if (preferences.EventMinutes is null && !preferences.AllDayEvents) return;
 
         var cacheKey = $"event-reminder:{_user.UserId}";
@@ -59,6 +63,7 @@ public sealed class EventReminder
 
         // Vor dem Klingeln noch einmal nachsehen: Der Termin kann gerade verschoben oder abgesagt worden sein.
         if (cached) events = await LoadAsync(cacheKey, now, ct);
+        now = _clock();
         var due = events!.Where(e => IsDue(e, preferences, now) && !sent.ContainsKey(Key(e))).DistinctBy(Key).ToList();
         if (due.Count == 0) return;
 
@@ -68,6 +73,9 @@ public sealed class EventReminder
 
         foreach (var ev in due)
         {
+            // Kalender und Push brauchen Zeit: Was inzwischen begonnen hat, kommt nicht mehr „in …“.
+            now = _clock();
+            if (ev.Start <= now) continue;
             await _notifier.SendAsync("event_reminder", new WatchNotification(
                 ev.Title,
                 Describe(ev, now),

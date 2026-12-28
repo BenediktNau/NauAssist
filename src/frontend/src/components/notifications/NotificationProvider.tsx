@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { dismissWaiting, type MailDraft, type MailItem, type MailRule, type RuleProposal } from "@/api/mail";
 import { listSuggestions, type SuggestionDto } from "@/api/suggestions";
@@ -29,7 +29,8 @@ const DESKTOP_STACK = 3;
 /** Von selbst erschienene Karten verdecken am Handy sonst dauerhaft den Kopf der Seite. */
 const MOBILE_AUTO_HIDE_MS = 12_000;
 
-const noticeKey = (n: Notice) => `n${n.tag}`;
+const NOTICE_PREFIX = "notice:";
+const noticeKey = (n: Notice) => NOTICE_PREFIX + n.tag;
 
 function loadSeen(): Set<string> {
   try {
@@ -79,6 +80,8 @@ export function NotificationProvider({ page, notices, onCloseNotice, onOpenNotic
   const [done, setDone] = useState<Set<string>>(() => new Set());
   const [queue, setQueue] = useState<string[]>([]);
   const [auto, setAuto] = useState(false);
+  /** Karte, die gerade bedient wird. */
+  const [engaged, setEngaged] = useState<string | null>(null);
   const [confirming, setConfirming] = useState<MailRule | null>(null);
   const [wanted, setWanted] = useState(readDeepLink);
 
@@ -101,11 +104,13 @@ export function NotificationProvider({ page, notices, onCloseNotice, onOpenNotic
     setShownNotices(notices);
     if (arrived.length > 0) {
       if (queue.length === 0) setAuto(true);
+      // Eine angefasste Karte bleibt vorn: Am Handy ginge sonst ein angefangener Text verloren.
       // Ein Termin drängt mehr als eine Mail und darf nicht hinter ihr verschwinden.
       const events = new Set(notices.filter((n) => n.kind === "event").map(noticeKey));
       setQueue((q) => {
         const all = [...arrived, ...q.filter((k) => !arrived.includes(k))];
-        return [...all.filter((k) => events.has(k)), ...all.filter((k) => !events.has(k))];
+        const rank = (k: string) => (k === engaged ? 0 : events.has(k) ? 1 : 2);
+        return all.sort((a, b) => rank(a) - rank(b));
       });
     }
   }
@@ -149,13 +154,16 @@ export function NotificationProvider({ page, notices, onCloseNotice, onOpenNotic
   const shown = suspended ? [] : open.slice(0, mobile ? 1 : DESKTOP_STACK);
   const topKey = shown[0]?.key;
 
-  const touched = useRef(false);
   useEffect(() => {
-    touched.current = false;
-    if (!mobile || !auto || !topKey) return;
-    const id = window.setTimeout(() => !touched.current && setQueue([]), MOBILE_AUTO_HIDE_MS);
+    if (!mobile || !auto || !topKey || engaged === topKey) return;
+    // Mails und Termine stehen nicht am „N“: Jede bekommt ihre eigene Zeit, bevor sie verschwindet.
+    const isNotice = (k: string) => k.startsWith(NOTICE_PREFIX);
+    const id = window.setTimeout(
+      () => setQueue((q) => q.filter((k) => k !== topKey && (isNotice(topKey) || isNotice(k)))),
+      MOBILE_AUTO_HIDE_MS,
+    );
     return () => window.clearTimeout(id);
-  }, [mobile, auto, topKey]);
+  }, [mobile, auto, topKey, engaged]);
 
   const later = (key: string) => setQueue((q) => q.filter((k) => k !== key));
   const finish = (key: string) => {
@@ -223,7 +231,6 @@ export function NotificationProvider({ page, notices, onCloseNotice, onOpenNotic
       {visible && (
         <div
           aria-live="polite"
-          onPointerDown={() => (touched.current = true)}
           className={cn(
             "pointer-events-none fixed z-[60] grid gap-2.5",
             mobile ? "inset-x-2 top-[calc(0.5rem+env(safe-area-inset-top))]" : "bottom-6 w-[400px]",
@@ -231,7 +238,12 @@ export function NotificationProvider({ page, notices, onCloseNotice, onOpenNotic
           style={mobile ? undefined : { right: nau.open && panelBeside ? 352 + 24 : 24 }}
         >
           {[...shown].reverse().map((i) => (
-            <div key={i.key} className="pointer-events-auto">
+            <div
+              key={i.key}
+              onPointerDown={() => setEngaged(i.key)}
+              onFocus={() => setEngaged(i.key)}
+              className="pointer-events-auto"
+            >
               {render(i)}
             </div>
           ))}

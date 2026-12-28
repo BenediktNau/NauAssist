@@ -2,7 +2,7 @@ import { useEffect, useRef } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { fetchEventSource } from "@microsoft/fetch-event-source";
 import type { Notice } from "@/api/notifications";
-import { getCurrentSubscription } from "@/api/push";
+import { getCurrentSubscription, postSubscription, subscriptionToPayload } from "@/api/push";
 import { queryKeys } from "@/hooks/queries";
 
 /**
@@ -24,6 +24,17 @@ export function useProactiveEvents(
 
   useEffect(() => {
     const ctrl = new AbortController();
+    // Nur was der Server nachweislich kennt, ersetzt die Karte. Das Melden repariert zugleich eine
+    // Anmeldung, die nur im Browser steht.
+    const pushAllowed = () => "Notification" in window && Notification.permission === "granted";
+    let registered: string | null = null;
+    void (async () => {
+      const sub = pushAllowed() ? await getCurrentSubscription() : null;
+      if (!sub) return;
+      await postSubscription(subscriptionToPayload(sub));
+      registered = sub.endpoint;
+    })().catch(() => undefined);
+
     const onMailFailed = (raw: string) => {
       try {
         const data = JSON.parse(raw) as { subject?: string; error?: string };
@@ -37,8 +48,7 @@ export function useProactiveEvents(
       try {
         const data = JSON.parse(raw) as Omit<Notice, "kind">;
         // Hat das Gerät Push, klingelt es schon dort — nicht noch eine Karte in der App.
-        const allowed = "Notification" in window && Notification.permission === "granted";
-        if (allowed && (await getCurrentSubscription().catch(() => null))) return;
+        if (registered && pushAllowed() && (await getCurrentSubscription().catch(() => null))?.endpoint === registered) return;
         if (!ctrl.signal.aborted) noticeRef.current({ ...data, kind });
       } catch {
         // Unlesbares Ereignis: Die Listen sind trotzdem aufgefrischt.

@@ -200,6 +200,8 @@ public sealed class NotificationTests : IDisposable
     {
         await AccountAsync();
         _live.Dispose();
+        // Pushover gewünscht, aber ohne Zugangsdaten: zählt nicht als erreichbar.
+        await PreferAsync(new { mail = "all", eventMinutes = 15, allDayEvents = true, pushover = true });
         await TickAsync();
         (await InScopeAsync(sp => sp.GetRequiredService<SourceCursorRepository>().GetAsync("mail-notify", 1, Ct))).Should().BeNull();
     }

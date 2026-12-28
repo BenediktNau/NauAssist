@@ -141,17 +141,19 @@ function Pages() {
   );
 
   // Ziel einer Benachrichtigung, beim Start aus der Adresse oder aus einer Karte in der App.
-  const { setFolder, setOpenMail } = useMailState();
+  const { setFolder, setOpenMail, setScope } = useMailState();
   const openLink = useCallback(
     (search: string) => {
       const link = parseDeepLink(search);
       if (link?.page === "calendar") navigation.showDay(link.day);
       if (link?.page !== "mail") return;
+      // Sammelmeldung: Sie kann ein anderes Postfach betreffen als das gerade gewählte.
+      if (!link.mail) setScope(null);
       setFolder(INBOX);
       setOpenMail(link.mail);
       navigate("mail");
     },
-    [navigation, navigate, setFolder, setOpenMail],
+    [navigation, navigate, setFolder, setOpenMail, setScope],
   );
   const [startSearch] = useState(() => window.location.search);
   const started = useRef(false);

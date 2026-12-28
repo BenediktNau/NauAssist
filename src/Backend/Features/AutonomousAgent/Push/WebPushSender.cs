@@ -55,9 +55,9 @@ public sealed class WebPushSender
         var client = new WebPushClient(_httpFactory.CreateClient(HttpClientName));
         var json = JsonSerializer.Serialize(payload, JsonOpts);
         var options = new Dictionary<string, object> { ["vapidDetails"] = details };
-        if (validFor is { } valid)
+        var expiresAt = _clock() + validFor;
+        if (validFor is not null)
         {
-            options["TTL"] = (int)Math.Max(60, valid.TotalSeconds);
             // Weckt ein Android-Gerät auch aus dem Ruhezustand.
             options["headers"] = new Dictionary<string, object> { ["Urgency"] = "high" };
         }
@@ -65,6 +65,12 @@ public sealed class WebPushSender
 
         foreach (var sub in subs)
         {
+            if (expiresAt is { } end)
+            {
+                var left = (int)(end - _clock()).TotalSeconds;
+                if (left <= 0) break;
+                options["TTL"] = left;
+            }
             var target = new WebPush.PushSubscription(sub.Endpoint, sub.P256dh, sub.Auth);
             try
             {
