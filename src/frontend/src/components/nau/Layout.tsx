@@ -78,7 +78,9 @@ export function Layout({ current, onNavigate, watchersEnabled, pages, animate, p
   });
 
   return (
-    <div ref={rootRef} className="relative h-dvh overflow-hidden bg-nau-bg text-nau-fg">
+    // `clip` statt `hidden`: Bekommt der Schnellchat beim Hereingleiten den Fokus, würde der Browser
+    // sonst die ganze Hülle samt Kopfleiste zu ihm hin scrollen.
+    <div ref={rootRef} className="relative h-dvh overflow-clip bg-nau-bg text-nau-fg">
       <main className="absolute inset-0">
         <PageStack
           current={current}
