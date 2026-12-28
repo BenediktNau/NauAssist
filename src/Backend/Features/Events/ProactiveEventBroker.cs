@@ -43,6 +43,9 @@ public sealed class ProactiveEventBroker
         return delivered;
     }
 
+    /// <summary>Hat der Nutzer die App gerade irgendwo offen?</summary>
+    public bool HasSubscribers(string userId) => _subscribers.TryGetValue(userId, out var perUser) && !perUser.IsEmpty;
+
     private void Unsubscribe(string userId, Guid id)
     {
         if (_subscribers.TryGetValue(userId, out var perUser) && perUser.TryRemove(id, out var channel))

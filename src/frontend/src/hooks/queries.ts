@@ -21,6 +21,8 @@ export const queryKeys = {
   ollamaSettings: ["ollama-settings"] as const,
   agentSettings: ["agent-settings"] as const,
   capabilities: ["capabilities"] as const,
+  notificationPreferences: ["notification-preferences"] as const,
+  pushoverSettings: ["pushover-settings"] as const,
   chatHistory: ["chat-history"] as const,
   watchJobs: ["watch-jobs"] as const,
   mailPrefix: ["mail"] as const,

@@ -1,8 +1,9 @@
 import { useRef, useState, type ReactNode, type TouchEvent } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { parseISO } from "date-fns";
-import { CalendarDays, CalendarPlus, Forward, ListFilter, Pencil, Send, TriangleAlert, X } from "lucide-react";
+import { CalendarDays, CalendarPlus, Forward, ListFilter, Mail, Pencil, Send, TriangleAlert, X } from "lucide-react";
 import { deleteMailRule, dismissRuleProposal, type MailDraft, type MailItem, type MailRule, type RuleProposal } from "@/api/mail";
+import type { Notice } from "@/api/notifications";
 import {
   addSuggestionToCalendar, dismissSuggestion, EVENT_CONFIRMATION, pickSuggestionSlot, sendSuggestion, type SuggestionDto,
 } from "@/api/suggestions";
@@ -366,6 +367,21 @@ export function FailedCard({ draft, ...base }: CardProps & { draft: MailDraft })
         }}
       >
         Entwurf öffnen
+      </Btn>
+    ),
+  });
+}
+
+/** Neue Mail oder anstehender Termin. */
+export function NoticeCard({ notice, onOpen, ...base }: CardProps & { notice: Notice; onOpen: () => void }) {
+  const { frame, run, busy } = useCard(base);
+  const mail = notice.kind === "mail";
+  return frame({
+    title: notice.title,
+    meta: notice.body,
+    actions: (
+      <Btn variant="primary" icon={mail ? Mail : CalendarDays} disabled={busy} onClick={() => void run(async () => onOpen())}>
+        {mail ? "Öffnen" : "Im Kalender zeigen"}
       </Btn>
     ),
   });

@@ -1,3 +1,4 @@
+import { NotificationPreferencesRows } from "@/components/settings/NotificationPreferencesRows";
 import { SectionHead } from "@/components/settings/SectionHead";
 import { useEffect, useState } from "react";
 import {
@@ -106,12 +107,12 @@ export function PushSection({ anchor }: PushSectionProps) {
   return (
     <div id={anchor}>
       <SectionHead
-        label="Push-Benachrichtigungen"
+        label="Benachrichtigungen"
         title="Aufs Handy."
         kicker={
           <>
-            Web Push für PWAs &mdash; ein Tipp auf die Benachrichtigung öffnet den Vorschlag direkt
-            in der App. Auf iOS musst du die App vorher per &quot;Zum Home-Bildschirm
+            Neue Mails, Termine und Vorschläge &mdash; ein Tipp auf die Benachrichtigung öffnet sie direkt
+            in der App. Die Auswahl gilt überall, Push schaltest du auf jedem Gerät einzeln ein. Auf iOS musst du die App vorher per &quot;Zum Home-Bildschirm
             hinzufügen&quot; installieren (iOS 16.4+).
           </>
         }
@@ -128,6 +129,9 @@ export function PushSection({ anchor }: PushSectionProps) {
         </div>
       )}
 
+      <NotificationPreferencesRows />
+
+      <h3 className="mb-2 font-sans text-sm font-semibold text-nau-fg">Push auf diesem Gerät</h3>
       {status === "loading" && (
         <div className="font-mono text-[11px] tracking-mono text-nau-fg-dim">// LADE …</div>
       )}

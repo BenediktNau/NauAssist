@@ -3,6 +3,11 @@ using NauAssist.Backend.Features.AutonomousAgent.Sources;
 
 namespace NauAssist.Backend.Features.Mail.Client;
 
+/// <summary>Bis zu welcher Mail der Posteingang schon gesehen wurde.</summary>
+public sealed record InboxMark(uint UidValidity, uint LastUid);
+
+public sealed record InboxNews(InboxMark Mark, IReadOnlyList<MailSummary> Mails);
+
 /// <summary>
 /// Postfach-Zugriff für den Mail-Client. Im Unterschied zu <see cref="IMailGateway"/> (Agent) stehen
 /// hinter jedem Aufruf ein Klick des Nutzers — deshalb ist hier auch der Papierkorb als Ziel erlaubt.
@@ -21,6 +26,12 @@ public interface IMailClientGateway
     /// </summary>
     Task<IReadOnlyList<MailContactHit>> PeopleAsync(
         SourceAccount account, string folder, IReadOnlyList<string> nameParts, CancellationToken ct);
+
+    /// <summary>
+    /// Was seit <paramref name="since"/> im Posteingang ankam. Ohne Merker (oder nach einem Neuaufbau des
+    /// Postfachs) kommt nur der aktuelle Stand zurück, keine Mails.
+    /// </summary>
+    Task<InboxNews> InboxNewsAsync(SourceAccount account, InboxMark? since, CancellationToken ct);
 
     Task<MailFull?> OpenAsync(SourceAccount account, string folder, uint uid, CancellationToken ct);
 

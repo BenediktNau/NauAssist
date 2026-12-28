@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { dismissWaiting, type MailDraft, type MailItem, type MailRule, type RuleProposal } from "@/api/mail";
 import { listSuggestions, type SuggestionDto } from "@/api/suggestions";
+import type { Notice } from "@/api/notifications";
 import type { AppPage } from "@/App";
 import { ConfirmForwardDialog } from "@/components/mail/RuleDialog";
 import { queryKeys } from "@/hooks/queries";
@@ -13,19 +14,23 @@ import { useNau } from "@/lib/nauContext";
 import { NotificationContext, suggestionKey, type Notifications } from "@/lib/notificationContext";
 import { useToast } from "@/lib/toastContext";
 import { cn } from "@/lib/utils";
-import { FailedCard, ForwardCard, ProposalCard, SuggestionCard, WaitingCard } from "./cards";
+import { FailedCard, ForwardCard, NoticeCard, ProposalCard, SuggestionCard, WaitingCard } from "./cards";
 
 type Item =
   | { key: string; kind: "suggestion"; suggestion: SuggestionDto }
   | { key: string; kind: "waiting"; mail: MailItem }
   | { key: string; kind: "forward"; rule: MailRule }
   | { key: string; kind: "proposal"; proposal: RuleProposal; rule?: MailRule }
-  | { key: string; kind: "failed"; draft: MailDraft };
+  | { key: string; kind: "failed"; draft: MailDraft }
+  | { key: string; kind: "notice"; notice: Notice };
 
 const SEEN_KEY = "nau.notifications.seen";
 const DESKTOP_STACK = 3;
 /** Von selbst erschienene Karten verdecken am Handy sonst dauerhaft den Kopf der Seite. */
 const MOBILE_AUTO_HIDE_MS = 12_000;
+
+const NOTICE_PREFIX = "notice:";
+const noticeKey = (n: Notice) => NOTICE_PREFIX + n.tag;
 
 function loadSeen(): Set<string> {
   try {
@@ -45,7 +50,14 @@ function readDeepLink(): string | null {
  * Benachrichtigungen in der App: alles, wozu Nau eine Entscheidung braucht. Am Handy einzeln von oben,
  * am Desktop bis zu drei unten rechts. Erledigt eine, rückt die nächste nach.
  */
-export function NotificationProvider({ page, children }: { page: AppPage; children: ReactNode }) {
+export function NotificationProvider({ page, notices, onCloseNotice, onOpenNotice, children }: {
+  page: AppPage;
+  /** Neue Mails und Termine: erscheinen von selbst, zählen aber nicht am „N“. */
+  notices: Notice[];
+  onCloseNotice: (tag: string) => void;
+  onOpenNotice: (search: string) => void;
+  children: ReactNode;
+}) {
   const active = page !== "settings" && page !== "setup";
   const panelBeside = page === "mail" || page === "calendar";
   const mobile = useIsMobile();
@@ -68,6 +80,8 @@ export function NotificationProvider({ page, children }: { page: AppPage; childr
   const [done, setDone] = useState<Set<string>>(() => new Set());
   const [queue, setQueue] = useState<string[]>([]);
   const [auto, setAuto] = useState(false);
+  /** Karte, die gerade bedient wird. */
+  const [engaged, setEngaged] = useState<string | null>(null);
   const [confirming, setConfirming] = useState<MailRule | null>(null);
   const [wanted, setWanted] = useState(readDeepLink);
 
@@ -82,6 +96,24 @@ export function NotificationProvider({ page, children }: { page: AppPage; childr
     ];
     return all.filter((i) => !done.has(i.key));
   }, [drafts.data, suggestions.data, rules.data, proposals.data, waiting.data, done]);
+
+  // Neue Meldungen sofort nach vorn.
+  const [shownNotices, setShownNotices] = useState(notices);
+  if (notices !== shownNotices) {
+    const arrived = notices.filter((n) => !shownNotices.includes(n)).map(noticeKey);
+    setShownNotices(notices);
+    if (arrived.length > 0) {
+      if (queue.length === 0) setAuto(true);
+      // Eine angefasste Karte bleibt vorn: Am Handy ginge sonst ein angefangener Text verloren.
+      // Ein Termin drängt mehr als eine Mail und darf nicht hinter ihr verschwinden.
+      const events = new Set(notices.filter((n) => n.kind === "event").map(noticeKey));
+      setQueue((q) => {
+        const all = [...arrived, ...q.filter((k) => !arrived.includes(k))];
+        const rank = (k: string) => (k === engaged ? 0 : events.has(k) ? 1 : 2);
+        return all.sort((a, b) => rank(a) - rank(b));
+      });
+    }
+  }
 
   const show = useCallback(
     (first?: string) => {
@@ -115,20 +147,23 @@ export function NotificationProvider({ page, children }: { page: AppPage; childr
     setQueue((q) => [...q, ...fresh.filter((k) => !q.includes(k))]);
   }, [wanted, suggestions.data]);
 
-  const byKey = new Map(items.map((i) => [i.key, i]));
+  const byKey = new Map([...notices.map((n): Item => ({ key: noticeKey(n), kind: "notice", notice: n })), ...items].map((i) => [i.key, i]));
   const open = queue.flatMap((k) => byKey.get(k) ?? []);
   // Beim Schreiben stört nichts; danach geht es an derselben Stelle weiter.
   const suspended = !active || ruleEdit !== null || confirming !== null || (page === "mail" && composer !== null);
   const shown = suspended ? [] : open.slice(0, mobile ? 1 : DESKTOP_STACK);
   const topKey = shown[0]?.key;
 
-  const touched = useRef(false);
   useEffect(() => {
-    touched.current = false;
-    if (!mobile || !auto || !topKey) return;
-    const id = window.setTimeout(() => !touched.current && setQueue([]), MOBILE_AUTO_HIDE_MS);
+    if (!mobile || !auto || !topKey || engaged === topKey) return;
+    // Mails und Termine stehen nicht am „N“: Jede bekommt ihre eigene Zeit, bevor sie verschwindet.
+    const isNotice = (k: string) => k.startsWith(NOTICE_PREFIX);
+    const id = window.setTimeout(
+      () => setQueue((q) => q.filter((k) => k !== topKey && (isNotice(topKey) || isNotice(k)))),
+      MOBILE_AUTO_HIDE_MS,
+    );
     return () => window.clearTimeout(id);
-  }, [mobile, auto, topKey]);
+  }, [mobile, auto, topKey, engaged]);
 
   const later = (key: string) => setQueue((q) => q.filter((k) => k !== key));
   const finish = (key: string) => {
@@ -171,6 +206,22 @@ export function NotificationProvider({ page, children }: { page: AppPage; childr
         return <ProposalCard {...base} proposal={item.proposal} rule={item.rule} />;
       case "failed":
         return <FailedCard {...base} draft={item.draft} />;
+      case "notice": {
+        const close = () => {
+          later(item.key);
+          onCloseNotice(item.notice.tag);
+        };
+        return (
+          <NoticeCard
+            {...base}
+            position={null}
+            notice={item.notice}
+            onLater={close}
+            onDone={close}
+            onOpen={() => onOpenNotice(item.notice.url.replace(/^\//, ""))}
+          />
+        );
+      }
     }
   };
 
@@ -180,7 +231,6 @@ export function NotificationProvider({ page, children }: { page: AppPage; childr
       {visible && (
         <div
           aria-live="polite"
-          onPointerDown={() => (touched.current = true)}
           className={cn(
             "pointer-events-none fixed z-[60] grid gap-2.5",
             mobile ? "inset-x-2 top-[calc(0.5rem+env(safe-area-inset-top))]" : "bottom-6 w-[400px]",
@@ -188,7 +238,12 @@ export function NotificationProvider({ page, children }: { page: AppPage; childr
           style={mobile ? undefined : { right: nau.open && panelBeside ? 352 + 24 : 24 }}
         >
           {[...shown].reverse().map((i) => (
-            <div key={i.key} className="pointer-events-auto">
+            <div
+              key={i.key}
+              onPointerDown={() => setEngaged(i.key)}
+              onFocus={() => setEngaged(i.key)}
+              className="pointer-events-auto"
+            >
               {render(i)}
             </div>
           ))}
