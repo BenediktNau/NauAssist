@@ -320,9 +320,9 @@ public sealed class CalDavCalendarProvider : ICalendarProvider
 
     private static void SetMarker(ICalEvent ev, string name, TagSource source)
     {
-        ev.Properties.Remove(name);
-        if (source == TagSource.Ai) ev.Properties.Set(name, "ai");
-        else if (source == TagSource.User) ev.Properties.Set(name, "user");
+        // Set ersetzt den alten Wert selbst; nach einem Remove ginge der neue verloren (Ical.Net).
+        if (source == TagSource.None) ev.Properties.Remove(name);
+        else ev.Properties.Set(name, source == TagSource.Ai ? "ai" : "user");
     }
 
     private static void CopyMarker(ICalEvent from, ICalEvent to, string name)
@@ -347,7 +347,8 @@ public sealed class CalDavCalendarProvider : ICalendarProvider
 
     private void SetTimes(ICalEvent ev, DateTimeOffset start, DateTimeOffset end, bool allDay)
     {
-        ev.Duration = null;
+        // Ende und Dauer schließen sich aus. Ical.Net wirft schon beim Leeren der Dauer, solange ein Ende steht.
+        if (ev.Duration is not null) ev.Duration = null;
         if (allDay)
         {
             var startDate = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(start, _zone).DateTime);

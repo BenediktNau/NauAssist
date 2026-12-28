@@ -52,6 +52,22 @@ public sealed class CalDavCategoryTagsTests
         "DTEND;TZID=Europe/Berlin:20261215T150000\r\nSUMMARY:Training spät\r\nEND:VEVENT\r\n";
 
     [Fact]
+    public async Task Update_NutzerErsetztKiEinordnung_VermerkBleibt()
+    {
+        var (p, s) = Create();
+        var href = s.Put("e1.ics", Cal(Single(
+            "CATEGORIES:Sport\r\nPRIORITY:1\r\nX-NAUASSIST-CATEGORY-SOURCE:ai\r\nX-NAUASSIST-PRIORITY-SOURCE:ai\r\n")));
+
+        await p.UpdateEventAsync(CalDavCalendarProvider.EncodeId(href, null), new EventUpdate(
+            Category: "Arbeit", CategorySource: TagSource.User, IsImportant: false, ImportanceSource: TagSource.User),
+            EventScope.Instance, CancellationToken.None);
+
+        s.Ics(href).Should().Contain("X-NAUASSIST-CATEGORY-SOURCE:user");
+        var ev = (await p.GetEventsAsync(From, To, CancellationToken.None)).Single();
+        (ev.Category, ev.IsImportant, ev.ImportanceSource).Should().Be(("Arbeit", false, TagSource.User));
+    }
+
+    [Fact]
     public async Task Read_OhneKategorie_None()
     {
         var (p, s) = Create();
