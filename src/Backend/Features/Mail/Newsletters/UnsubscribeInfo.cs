@@ -101,7 +101,8 @@ public sealed partial record UnsubscribeInfo(
     [GeneratedRegex(@"\s+", RegexOptions.CultureInvariant)]
     private static partial Regex WhitespaceRegex();
 
-    [GeneratedRegex(@"\bdmarc=fail\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    // RFC 8601 erlaubt Leerzeichen und Kommentare um das Gleichheitszeichen.
+    [GeneratedRegex(@"\bdmarc\s*(?:\([^()]*\)\s*)*=\s*(?:\([^()]*\)\s*)*fail\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex ForgedRegex();
 }
 

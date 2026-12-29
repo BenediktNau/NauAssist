@@ -98,7 +98,8 @@ public sealed class SendMessageHandler : IStreamCommandHandler<SendMessageReques
                     case NewslettersEvent n:
                         // Mehrere Aufrufe in einem Lauf ergeben eine gemeinsame Karte.
                         newsletters = newsletters.Concat(n.Newsletters)
-                            .DistinctBy(s => (s.AccountId, s.Address.ToLowerInvariant())).ToList();
+                            .GroupBy(s => (s.AccountId, s.Address.ToLowerInvariant()))
+                            .Select(g => g.First() with { Selected = g.Any(s => s.Selected) }).ToList();
                         yield return new SseNewsletters(newsletters);
                         break;
                     case DraftEvent d:
@@ -136,9 +137,9 @@ public sealed class SendMessageHandler : IStreamCommandHandler<SendMessageReques
         }
     }
 
-    /// <summary>Die Karte unter der Antwort: Terminvorschläge als Liste oder <c>{"newsletters": […]}</c>.</summary>
+    /// <summary>Die Karte unter der Antwort: Terminvorschläge als Liste oder <c>{"newsletters": […], "proposals": […]}</c>.</summary>
     private static string? CardJson(IReadOnlyList<SlotInfo>? proposals, IReadOnlyList<NewsletterSender> newsletters) =>
-        newsletters.Count > 0 ? JsonSerializer.Serialize(new { newsletters }, JsonOptions)
+        newsletters.Count > 0 ? JsonSerializer.Serialize(new { newsletters, proposals }, JsonOptions)
         : proposals is null ? null
         : JsonSerializer.Serialize(proposals, JsonOptions);
 

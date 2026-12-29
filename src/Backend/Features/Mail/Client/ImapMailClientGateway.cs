@@ -129,27 +129,34 @@ public sealed class ImapMailClientGateway : IMailClientGateway
                 MessageSummaryItems.UniqueId | MessageSummaryItems.Envelope | MessageSummaryItems.Flags | MessageSummaryItems.InternalDate,
                 [.. UnsubscribeInfo.Headers, .. ImapMailGateway.AutomationHeaders]);
             var result = new List<NewsletterMail>();
-            foreach (var folder in await ImapMailGateway.AllFoldersAsync(client, ct))
+            var folders = (await ImapMailGateway.AllFoldersAsync(client, ct)).Select(f => (Folder: f, ToInfo(f).Kind)).ToList();
+            // Mit „Alle Nachrichten“ (Gmail) taucht dieselbe Mail mehrfach auf: jede nur einmal, möglichst aus ihrem eigentlichen Ordner.
+            var seen = folders.Any(f => f.Kind == MailFolders.All) ? new HashSet<string>() : null;
+            foreach (var (folder, kind) in folders.OrderBy(f => f.Kind == MailFolders.All))
             {
-                var kind = ToInfo(folder).Kind;
-                if (kind is not (null or MailFolders.Inbox or MailFolders.Archive or MailFolders.Junk)
+                if (kind is not (null or MailFolders.Inbox or MailFolders.Archive or MailFolders.All or MailFolders.Junk)
                     || (kind == MailFolders.Junk && senders.Count == 0))
                 {
                     continue;
                 }
                 await OpenAsync(client, folder, FolderAccess.ReadOnly, ct);
                 if (folder.Count == 0) continue;
-                var uids = (await folder.SearchAsync(search, ct)).OrderByDescending(u => u.Id).Take(MaxNewsletterMails).ToList();
-                if (uids.Count == 0) continue;
-
-                foreach (var item in await folder.FetchAsync(uids, request, ct))
+                // Nur die Übersicht ist begrenzt; beim Aufräumen zählen wirklich alle.
+                var uids = (await folder.SearchAsync(search, ct)).OrderByDescending(u => u.Id)
+                    .Take(since is null ? int.MaxValue : MaxNewsletterMails).ToHashSet();
+                foreach (var chunk in uids.Chunk(MaxNewsletterMails))
+                foreach (var item in await folder.FetchAsync(chunk, request, ct))
                 {
+                    // Der Server darf zwischendurch auch Unverlangtes melden.
+                    if (!uids.Contains(item.UniqueId)) continue;
                     if (item.Envelope?.From.Mailboxes.FirstOrDefault() is not { } sender) continue;
                     var info = UnsubscribeInfo.Read(item.Headers, kind == MailFolders.Junk);
                     if (info.Method == UnsubscribeMethods.None && !ImapMailGateway.LooksAutomated(item.Headers, sender.Address)) continue;
+                    var id = ImapMailGateway.NormalizeId(item.Envelope.MessageId);
+                    if (seen is not null && (id is null ? kind == MailFolders.All : !seen.Add(id))) continue;
                     var flags = item.Flags ?? MessageFlags.None;
                     result.Add(new NewsletterMail(
-                        folder.FullName, folder.UidValidity, item.UniqueId.Id, ImapMailGateway.NormalizeId(item.Envelope.MessageId),
+                        folder.FullName, folder.UidValidity, item.UniqueId.Id, id,
                         sender.Address, sender.Name ?? "",
                         (item.InternalDate ?? item.Envelope.Date ?? DateTimeOffset.MinValue).ToUniversalTime(),
                         (flags & MessageFlags.Seen) != 0, (flags & MessageFlags.Flagged) != 0, info));

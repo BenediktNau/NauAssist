@@ -128,7 +128,7 @@ public sealed class NewMailNotifier
         {
             var mail = mails.FirstOrDefault(m =>
                 m.Newsletter && sender.Matches(account.Id, m.FromAddress) && sender.IgnoredBy(m.ReceivedAt)
-                && MailRuleMatcher.Evaluate(rules, ToMessage(m, account.Id), account.CreatedAt).MoveRule is null);
+                && !Settled(MailRuleMatcher.Evaluate(rules, ToMessage(m, account.Id), account.CreatedAt)));
             if (mail is null) continue;
             await _unsubscribed.MarkReportedAsync(sender, ct);
             result.Add(mail);
@@ -148,11 +148,15 @@ public sealed class NewMailNotifier
         MailSummary mail, SourceAccount account, IReadOnlyList<MailRule> rules, NotificationPreferences preferences)
     {
         var outcome = MailRuleMatcher.Evaluate(rules, ToMessage(mail, account.Id), account.CreatedAt);
-        if (outcome.MoveRule is not null || outcome.MarkSeen || outcome.Importance == MailImportance.Low) return false;
+        if (Settled(outcome)) return false;
         return preferences.Mail == NotificationPreferences.MailAll
             || !mail.Automated
             || outcome.Importance == MailImportance.High;
     }
+
+    /// <summary>Der Nutzer hat für solche Mails schon geregelt, dass sie ihn nicht stören.</summary>
+    private static bool Settled(MailRuleOutcome outcome) =>
+        outcome.MoveRule is not null || outcome.MarkSeen || outcome.Importance == MailImportance.Low;
 
     private static MailMessage ToMessage(MailSummary m, long accountId) => MailRepository.Map(new()
     {

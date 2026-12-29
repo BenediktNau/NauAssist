@@ -248,7 +248,7 @@ public sealed partial class ImapMailGateway : IMailGateway
         if ((attributes & FolderAttributes.Archive) != 0) return MailFolders.Archive;
         if ((attributes & FolderAttributes.Junk) != 0) return MailFolders.Junk;
         if ((attributes & FolderAttributes.Trash) != 0) return MailFolders.Trash;
-        if ((attributes & FolderAttributes.All) != 0) return "all";
+        if ((attributes & FolderAttributes.All) != 0) return MailFolders.All;
         if ((attributes & FolderAttributes.Flagged) != 0) return "flagged";
 
         bool Is(string[] names) => names.Contains(name, StringComparer.OrdinalIgnoreCase);

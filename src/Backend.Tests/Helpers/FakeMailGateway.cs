@@ -26,6 +26,9 @@ public sealed class FakeMailGateway : IMailGateway, IMailClientGateway
 
     public bool FailFetch { get; set; }
     public bool FailMove { get; set; }
+
+    /// <summary>Nur aus diesem Ordner scheitert das Verschieben.</summary>
+    public string? FailMoveFrom { get; set; }
     public int MoveCalls { get; private set; }
     public List<(string Folder, uint Uid, bool Seen)> SeenCalls { get; } = [];
 
@@ -86,7 +89,7 @@ public sealed class FakeMailGateway : IMailGateway, IMailClientGateway
         bool createTargetIfMissing, bool allowTrashTarget, CancellationToken ct, MailIdentity? expected = null)
     {
         MoveCalls++;
-        if (FailMove) throw new InvalidOperationException("IMAP-Move fehlgeschlagen");
+        if (FailMove || (FailMoveFrom is not null && folder == FailMoveFrom)) throw new InvalidOperationException("IMAP-Move fehlgeschlagen");
         var source = Resolve(folder) ?? throw new ArgumentException($"Ordner '{folder}' nicht gefunden.");
         var target = Resolve(targetFolder);
         if (target is null)

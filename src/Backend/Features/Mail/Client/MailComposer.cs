@@ -87,7 +87,7 @@ public static class MailComposer
         message.Body = new TextPart("plain") { Text = target.Body.Length > 0 ? target.Body : "unsubscribe" };
 
         var own = message.From.Mailboxes.First();
-        if (receivedAt.FirstOrDefault(a => IsAddress(a) && WithoutTag(a) == own.Address.ToLowerInvariant()
+        if (receivedAt.FirstOrDefault(a => IsAddress(a) && WithoutTag(a) == WithoutTag(own.Address)
                 && !a.Equals(own.Address, StringComparison.OrdinalIgnoreCase)) is { } plus)
         {
             // Als Absender gegenüber dem Mailserver bleibt die eigentliche Adresse stehen.

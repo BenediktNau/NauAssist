@@ -299,7 +299,7 @@ builder.Services.AddHostedService(sp => sp.GetRequiredService<MailOutbox>());
 // Bild-Adressen stammen aus fremden Mails ⇒ SSRF-gehärteter Client.
 builder.Services.AddHttpClient(MailEndpoints.ImageClientName, c => c.Timeout = TimeSpan.FromSeconds(15))
     .ConfigurePrimaryHttpMessageHandler(SsrfGuard.CreateGuardedHandler);
-// Newsletter abbestellen: Adressen aus fremden Mails ⇒ SSRF-gehärtet; RFC 8058 sieht keine Weiterleitungen vor.
+// Newsletter abbestellen: Adressen aus fremden Mails ⇒ SSRF-gehärtet; RFC 8058 sieht weder Weiterleitungen noch Cookies vor.
 builder.Services.AddScoped<UnsubscribedSenders>();
 builder.Services.AddScoped<NewsletterService>();
 builder.Services.AddHttpClient(NewsletterService.HttpClientName, c =>
@@ -307,7 +307,7 @@ builder.Services.AddHttpClient(NewsletterService.HttpClientName, c =>
         c.Timeout = TimeSpan.FromSeconds(20);
         c.DefaultRequestHeaders.UserAgent.ParseAdd("Mozilla/5.0 (compatible; List-Unsubscribe)");
     })
-    .ConfigurePrimaryHttpMessageHandler(() => SsrfGuard.CreateGuardedHandler(followRedirects: false));
+    .ConfigurePrimaryHttpMessageHandler(() => SsrfGuard.CreateGuardedHandler(followRedirects: false, useCookies: false));
 // Benachrichtigungen: neue Mails und Terminerinnerungen, einstellbar je Nutzer.
 builder.Services.AddScoped<NotificationPreferencesRepository>();
 builder.Services.AddScoped<UserNotifier>();

@@ -14,7 +14,7 @@ export interface MessageDto {
   sessionId: string;
   role: MessageRole;
   content: string;
-  /** Karte unter der Antwort: `SlotInfo[]` oder `{ newsletters: NewsletterSender[] }`. */
+  /** Karte unter der Antwort: `SlotInfo[]` oder `{ newsletters: NewsletterSender[], proposals: SlotInfo[] | null }`. */
   proposalsJson: string | null;
   incomplete: boolean;
   createdAt: string;

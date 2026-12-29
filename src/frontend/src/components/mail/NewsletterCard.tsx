@@ -46,6 +46,7 @@ export function NewsletterCard({ senders, shownAt, disabled }: { senders: Newsle
     });
 
   const run = async (list: NewsletterSender[]) => {
+    if (locked) return;
     setOld(null);
     const done: NewsletterSender[] = [];
     for (const s of list) {
@@ -116,8 +117,19 @@ export function NewsletterCard({ senders, shownAt, disabled }: { senders: Newsle
                 </LinkBtn>
               )}
               {!done && !s.suspicious && s.method === "web" && s.url && (
-                <LinkBtn icon={ExternalLink} href={s.url} onClick={() => void run([s])}>
+                <LinkBtn
+                  icon={ExternalLink}
+                  href={s.url}
+                  aria-disabled={locked}
+                  className={cn(locked && "cursor-default opacity-40")}
+                  onClick={(e) => (locked ? e.preventDefault() : void run([s]))}
+                >
                   Abbestellen
+                </LinkBtn>
+              )}
+              {done && s.method === "web" && s.url && (
+                <LinkBtn icon={ExternalLink} href={s.url}>
+                  Seite öffnen
                 </LinkBtn>
               )}
               {!done && (s.suspicious || s.method === "none") && (

@@ -210,7 +210,7 @@ export function useMailActions() {
       patch(items, () => null);
       const groups = group(items);
       try {
-        const moved = await Promise.all(groups.map(async (g) => ({ from: g, to: await moveMails(g, target) })));
+        const { done: moved, error } = await settle(groups.map(async (g) => ({ from: g, to: await moveMails(g, target) })));
         const undo = async () => {
           try {
             await Promise.all(moved.map(({ from, to }) =>
@@ -220,10 +220,11 @@ export function useMailActions() {
           }
           refresh();
         };
-        const what = items.length === 1 ? "Mail" : `${items.length} Mails`;
+        const count = moved.reduce((sum, m) => sum + m.from.uids.length, 0);
+        const what = count === 1 ? "Mail" : `${count} Mails`;
         // Ohne neue UIDs (Server ohne UIDPLUS) wäre nicht klar, welche Mail zurück soll.
         const undoable = moved.every(({ from, to }) => to.uids.length === from.uids.length);
-        toast(`${what} ${label}`, undoable ? { label: "Rückgängig", run: () => void undo() } : undefined);
+        toast(`${what} ${label}${error ? PARTLY : ""}`, undoable ? { label: "Rückgängig", run: () => void undo() } : undefined);
       } catch (e) {
         toast(errorText(e));
       }
@@ -236,6 +237,18 @@ export function useMailActions() {
   const trash = useCallback((items: MailItem[]) => move(items, "trash", "in den Papierkorb gelegt"), [move]);
 
   return { setFlags, move, archive, trash, refresh };
+}
+
+/** Zusatz zur Meldung, wenn nur ein Teil geklappt hat. */
+export const PARTLY = ", beim Rest hat es nicht geklappt";
+
+/** Wartet auf alle. Was geklappt hat, bleibt erhalten, damit es sich zurücknehmen lässt; klappt nichts, fliegt der Fehler. */
+export async function settle<T>(tasks: Promise<T>[]): Promise<{ done: T[]; error: unknown }> {
+  const results = await Promise.allSettled(tasks);
+  const done = results.flatMap((r) => (r.status === "fulfilled" ? [r.value] : []));
+  const error: unknown = results.find((r) => r.status === "rejected")?.reason;
+  if (error && done.length === 0) throw error;
+  return { done, error };
 }
 
 /** So viele Mails nimmt der Server je Anfrage an. */

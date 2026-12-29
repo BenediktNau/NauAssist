@@ -117,9 +117,9 @@ const freshTempId = () => nextTempId--;
 
 function parseCard(json: string | null): Pick<MessageBubble, "proposals" | "newsletters"> {
   try {
-    const card = json ? (JSON.parse(json) as SlotInfo[] | { newsletters?: NewsletterSender[] }) : null;
+    const card = json ? (JSON.parse(json) as SlotInfo[] | { newsletters?: NewsletterSender[]; proposals?: SlotInfo[] | null }) : null;
     if (Array.isArray(card)) return { proposals: card, newsletters: null };
-    return { proposals: null, newsletters: card?.newsletters ?? null };
+    return { proposals: card?.proposals ?? null, newsletters: card?.newsletters ?? null };
   } catch {
     return { proposals: null, newsletters: null };
   }

@@ -295,7 +295,7 @@ export const unsubscribeNewsletter = (m: MailRef & { uidValidity: number }, desp
 export const countOldNewsletters = (accountId: number, addresses: string[]) =>
   post<{ count: number }>("/newsletters/old", { accountId, addresses });
 export const trashOldNewsletters = (accountId: number, addresses: string[]) =>
-  post<{ folder: string; targetFolder: string; from: number[]; to: number[] }[]>("/newsletters/trash", { accountId, addresses });
+  post<{ moved: { folder: string; targetFolder: string; from: number[]; to: number[] }[]; complete: boolean }>("/newsletters/trash", { accountId, addresses });
 
 export const listDrafts = () => request<MailDraft[]>("/drafts");
 export const saveDraft = (id: number | null, content: DraftContent) => post<MailDraft>("/drafts", { id, content });

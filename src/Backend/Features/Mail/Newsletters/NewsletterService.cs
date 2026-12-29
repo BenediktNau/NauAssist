@@ -20,6 +20,9 @@ public sealed record NewsletterOverview(IReadOnlyList<NewsletterSender> Senders,
 /// <param name="Url">Seite zum Abbestellen im Browser, falls es eine gibt.</param>
 public sealed record UnsubscribeResult(string Status, string? Url);
 
+/// <param name="Complete">false: Unterwegs ging etwas schief, der Rest liegt noch am alten Ort.</param>
+public sealed record TrashResult(IReadOnlyList<MovedMails> Moved, bool Complete);
+
 public sealed record MovedMails(string Folder, string TargetFolder, IReadOnlyList<uint> From, IReadOnlyList<uint> To);
 
 /// <summary>
@@ -178,20 +181,30 @@ public sealed class NewsletterService
             .ToList();
     }
 
-    public async Task<IReadOnlyList<MovedMails>> TrashAsync(
+    public async Task<TrashResult> TrashAsync(
         SourceAccount account, IReadOnlyList<string> addresses, CancellationToken ct)
     {
         var moved = new List<MovedMails>();
-        foreach (var group in (await OldMailsAsync(account, addresses, ct)).GroupBy(m => (m.Folder, m.UidValidity)))
+        var mails = await OldMailsAsync(account, addresses, ct);
+        try
         {
-            foreach (var chunk in group.Select(m => m.Uid).Chunk(MaxMoveBatch))
+            foreach (var group in mails.GroupBy(m => (m.Folder, m.UidValidity)))
             {
-                var move = await _gateway.MoveAsync(account, group.Key.Folder, chunk, group.Key.UidValidity, MailFolders.Trash, ct);
-                moved.Add(new MovedMails(group.Key.Folder, move.TargetFolder, chunk, move.Uids));
-                foreach (var uid in chunk) await _mirror.RemoveAsync(account.Id, group.Key.Folder, uid, CancellationToken.None);
+                foreach (var chunk in group.Select(m => m.Uid).Chunk(MaxMoveBatch))
+                {
+                    var move = await _gateway.MoveAsync(account, group.Key.Folder, chunk, group.Key.UidValidity, MailFolders.Trash, ct);
+                    moved.Add(new MovedMails(group.Key.Folder, move.TargetFolder, chunk, move.Uids));
+                    foreach (var uid in chunk) await _mirror.RemoveAsync(account.Id, group.Key.Folder, uid, CancellationToken.None);
+                }
             }
         }
-        return moved;
+        catch (Exception ex) when (moved.Count > 0)
+        {
+            // Was schon verschoben ist, muss der Nutzer zurückholen können.
+            _logger.LogWarning(ex, "Alte Newsletter in Postfach {Id} nur teilweise verschoben.", account.Id);
+            return new TrashResult(moved, Complete: false);
+        }
+        return new TrashResult(moved, Complete: true);
     }
 
     private static NewsletterSender ToSender(long accountId, List<NewsletterMail> all, bool selectable)

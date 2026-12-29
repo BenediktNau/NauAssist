@@ -45,6 +45,10 @@ export function UnsubscribeBar({ mail, info, onTrashed }: { mail: MailItem; info
     : "Newsletter";
   const warning = step.kind === "failed" || ignored || (info.suspicious && !known);
   const offer = !unsubscribed.isPending && ((step.kind === "idle" && (!known || ignored)) || (step.kind === "failed" && !step.url));
+  // Ob der letzte Klick auf der Seite kam, weiß Nau nicht: Der Weg dorthin bleibt offen.
+  const page = step.kind === "failed" ? step.url
+    : info.method === "web" && !ignored && (step.kind === "page" || (step.kind === "idle" && known)) ? info.url
+    : null;
   const label = ignored ? "Erneut abbestellen" : "Abbestellen";
 
   return (
@@ -53,8 +57,8 @@ export function UnsubscribeBar({ mail, info, onTrashed }: { mail: MailItem; info
         {warning ? <TriangleAlert size={17} className="shrink-0 text-nau-accent" /> : <MailX size={17} className="shrink-0 text-nau-fg-dim" />}
         <span role="status" className="min-w-0 flex-1 basis-40 text-sm text-[#c9c9c4]">{text}</span>
         <div className="ml-auto flex flex-wrap justify-end gap-2">
-          {step.kind === "failed" && step.url && (
-            <LinkBtn icon={ExternalLink} href={step.url}>
+          {page && (
+            <LinkBtn icon={ExternalLink} href={page}>
               Seite öffnen
             </LinkBtn>
           )}

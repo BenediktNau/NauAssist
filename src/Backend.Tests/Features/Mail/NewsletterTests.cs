@@ -110,6 +110,7 @@ public sealed class NewsletterTests : IDisposable
         Read(true, link).Suspicious.Should().BeTrue();
         Read(false, link, ("X-Spam-Flag", "YES")).Suspicious.Should().BeTrue();
         Read(false, link, ("Authentication-Results", "mx.example.org; dkim=pass; dmarc=fail header.from=bank.example")).Suspicious.Should().BeTrue();
+        Read(false, link, ("Authentication-Results", "mx.example.org; dmarc (policy) = fail header.from=bank.example")).Suspicious.Should().BeTrue();
         Read(false, link, ("Authentication-Results", "mx.example.org; dmarc=pass")).Suspicious.Should().BeFalse();
     }
 
@@ -230,6 +231,8 @@ public sealed class NewsletterTests : IDisposable
         (await PostAsync("/api/mail/newsletters/old", target)).Body.GetProperty("count").GetInt32().Should().Be(2);
         var (_, moved) = await PostAsync("/api/mail/newsletters/trash", target);
 
+        moved.GetProperty("complete").GetBoolean().Should().BeTrue();
+        moved = moved.GetProperty("moved");
         moved.EnumerateArray().Select(m => m.GetProperty("folder").GetString()).Should().BeEquivalentTo("INBOX", "Shops");
         moved[0].GetProperty("to").GetArrayLength().Should().Be(1);
         _gateway.Folders["Trash"].Should().HaveCount(2);
@@ -237,6 +240,23 @@ public sealed class NewsletterTests : IDisposable
 
         using var all = await _client.PostAsJsonAsync("/api/mail/newsletters/trash", new { accountId = account, addresses = Array.Empty<string>() });
         all.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+    }
+
+    [Fact]
+    public async Task OldMails_FailingHalfway_StillReportsWhatWasMoved()
+    {
+        var account = await AccountAsync();
+        _gateway.Folders["Shops"] = [];
+        Add(1, "news@example.com", OneClick);
+        Add(2, "news@example.com", OneClick, folder: "Shops");
+        var target = new { accountId = account, addresses = new[] { "news@example.com" } };
+
+        _gateway.FailMoveFrom = "Shops";
+        var (status, body) = await PostAsync("/api/mail/newsletters/trash", target);
+
+        status.Should().Be(HttpStatusCode.OK);
+        body.GetProperty("complete").GetBoolean().Should().BeFalse();
+        body.GetProperty("moved").EnumerateArray().Should().ContainSingle().Which.GetProperty("folder").GetString().Should().Be("INBOX");
     }
 
     // --- Chat ---
@@ -276,6 +296,18 @@ public sealed class NewsletterTests : IDisposable
         // Die Karte steht auch nach dem Neuladen noch im Verlauf.
         var history = await _client.GetFromJsonAsync<JsonElement>("/api/chat/history");
         history.GetRawText().Should().Contain("newsletters").And.Contain("zalando@example.com");
+    }
+
+    [Fact]
+    public async Task Chat_NamingASenderLater_StillPreselectsIt()
+    {
+        await AccountAsync();
+        Add(1, "zalando@example.com", OneClick);
+        _llm.QueueResponse(new ToolCallChunk(new LlmToolCall("c0", "show_newsletters", JsonDocument.Parse("{}").RootElement)));
+
+        var card = await AskAsync("""{"senders":["zalando"]}""");
+
+        card.EnumerateArray().Should().ContainSingle().Which.GetProperty("selected").GetBoolean().Should().BeTrue();
     }
 
     [Fact]
