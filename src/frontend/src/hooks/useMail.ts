@@ -238,6 +238,9 @@ export function useMailActions() {
   return { setFlags, move, archive, trash, refresh };
 }
 
+/** So viele Mails nimmt der Server je Anfrage an. */
+const MAX_BATCH = 500;
+
 function group(items: MailItem[]) {
   const groups = new Map<string, { accountId: number; folder: string; uids: number[]; uidValidity?: number }>();
   for (const m of items) {
@@ -246,7 +249,8 @@ function group(items: MailItem[]) {
     if (g) g.uids.push(m.uid);
     else groups.set(key, { accountId: m.accountId, folder: m.folder, uids: [m.uid], uidValidity: m.uidValidity || undefined });
   }
-  return [...groups.values()];
+  return [...groups.values()].flatMap((g) =>
+    Array.from({ length: Math.ceil(g.uids.length / MAX_BATCH) }, (_, i) => ({ ...g, uids: g.uids.slice(i * MAX_BATCH, (i + 1) * MAX_BATCH) })));
 }
 
 /** Nachbar in der Liste (nach dem Archivieren weiterlesen, J/K). */
