@@ -1,4 +1,4 @@
-import { useEffect, useRef, type RefObject } from "react";
+import { useEffect, useRef, type ButtonHTMLAttributes, type RefObject } from "react";
 import { useDraggable } from "@dnd-kit/core";
 import {
   Archive, Check, ChevronDown, Clock, FilePen, FolderInput, Inbox, Mail, MailOpen, Paperclip, Reply, Search, Sparkles, Star, Trash2, TriangleAlert, X,
@@ -27,6 +27,8 @@ interface MailListProps {
   showAccount: boolean;
   openKey: string | null;
   selected: Set<string>;
+  /** Auswahl läuft: Ein Klick auf eine Mail wählt sie aus, statt sie zu öffnen. */
+  selecting: boolean;
   search: string;
   searchRef: RefObject<HTMLInputElement | null>;
   filter: MailFilter;
@@ -41,6 +43,8 @@ interface MailListProps {
   onOpen: (m: MailItem) => void;
   onOpenDraft: (d: MailDraft) => void;
   onToggle: (m: MailItem) => void;
+  onStartSelection: () => void;
+  onSelectAll: () => void;
   onClearSelection: () => void;
   onArchive: (items: MailItem[]) => void;
   onTrash: (items: MailItem[]) => void;
@@ -70,38 +74,40 @@ export function MailList({ searchRef, ...p }: MailListProps) {
     return () => io.disconnect();
   }, [p.hasMore, p.items.length]);
 
-  const selectionBar = selected.length > 0 && (
-    <div className={cn("flex items-center gap-0.5 bg-[#1d1a0c]", p.mobile ? "rounded-xl pl-1" : "border-b border-nau-line px-2 py-1.5")}>
-      <b className="min-w-0 flex-1 truncate px-2 text-sm">{selected.length} ausgewählt</b>
-      <IconButton icon={Archive} label="Archivieren" onClick={() => p.onArchive(selected)} />
-      <IconButton icon={Trash2} label="Löschen" onClick={() => p.onTrash(selected)} />
-      <IconButton icon={FolderInput} label="Verschieben" onClick={(e) => p.onMove(selected, e.currentTarget.getBoundingClientRect())} />
-      <IconButton
-        icon={selected.some((m) => !m.seen) ? MailOpen : Mail}
-        label={selected.some((m) => !m.seen) ? "Als gelesen markieren" : "Als ungelesen markieren"}
-        onClick={() => p.onToggleRead(selected)}
-      />
-      <IconButton icon={X} label="Auswahl aufheben" onClick={p.onClearSelection} />
-    </div>
-  );
+  const anyUnread = selected.some((m) => !m.seen);
+  const allSelected = selected.length === p.items.length;
+  const none = selected.length === 0;
 
   return (
     <div className="flex h-full min-h-0 flex-col font-sans">
       <div className="grid gap-2.5 border-b border-nau-line px-3.5 pb-2.5 pt-2.5 lg:pt-3.5">
-        {/* Am Handy ersetzt die Auswahl den Titel: So springt die Liste nicht unter dem Finger. */}
-        {p.mobile ? selectionBar || (
-          <button
-            type="button"
-            onClick={p.onOpenFolders}
-            aria-label={`Ordner wechseln, aktuell ${p.folder.label}`}
-            className="flex min-h-11 cursor-pointer items-center gap-1.5 text-left"
-          >
-            <h1 className="truncate text-[19px] font-semibold">{p.search ? "Suche" : p.folder.label}</h1>
-            <ChevronDown size={18} className="shrink-0 text-nau-fg-dim" />
-          </button>
-        ) : (
-          <h1 className="truncate text-lg font-semibold">{p.search ? `Suche in ${p.folder.label}` : p.folder.label}</h1>
-        )}
+        {/* Die Auswahl ersetzt Titel und Filter in gleicher Höhe: So springt die Liste nicht unter dem Finger. */}
+        <div className="flex min-h-11 items-center gap-1.5 lg:min-h-8">
+          {p.selecting ? (
+            <>
+              <IconButton icon={X} label="Auswahl beenden" className="-ml-2 lg:h-8 lg:w-8" onClick={p.onClearSelection} />
+              <b className="min-w-0 flex-1 truncate text-[15px]" role="status">{none ? "Mails auswählen" : `${selected.length} ausgewählt`}</b>
+              <TextButton onClick={p.onSelectAll} disabled={allSelected}>Alle auswählen</TextButton>
+            </>
+          ) : (
+            <>
+              {p.mobile ? (
+                <button
+                  type="button"
+                  onClick={p.onOpenFolders}
+                  aria-label={`Ordner wechseln, aktuell ${p.folder.label}`}
+                  className="flex min-h-11 min-w-0 flex-1 cursor-pointer items-center gap-1.5 text-left"
+                >
+                  <h1 className="truncate text-[19px] font-semibold">{p.search ? "Suche" : p.folder.label}</h1>
+                  <ChevronDown size={18} className="shrink-0 text-nau-fg-dim" />
+                </button>
+              ) : (
+                <h1 className="min-w-0 flex-1 truncate text-lg font-semibold">{p.search ? `Suche in ${p.folder.label}` : p.folder.label}</h1>
+              )}
+              {p.items.length > 0 && <TextButton onClick={p.onStartSelection}>Auswählen</TextButton>}
+            </>
+          )}
+        </div>
         {!waiting && (
           <>
             <label className="flex h-11 items-center gap-2 rounded-xl border border-transparent bg-white/[0.05] px-3 text-nau-fg-dim focus-within:border-nau-line-strong lg:h-10">
@@ -116,18 +122,30 @@ export function MailList({ searchRef, ...p }: MailListProps) {
                 className="min-w-0 flex-1 rounded-none bg-transparent text-base text-nau-fg placeholder:text-nau-fg-dim focus:outline-none lg:text-sm"
               />
             </label>
-            <ChipRow>
-              {FILTERS.map((f) => (
-                <Chip key={f.id} active={p.filter === f.id} onClick={() => p.onFilter(f.id)}>
-                  {f.label}
-                </Chip>
-              ))}
-            </ChipRow>
+            {!p.selecting && (
+              <ChipRow>
+                {FILTERS.map((f) => (
+                  <Chip key={f.id} active={p.filter === f.id} onClick={() => p.onFilter(f.id)}>
+                    {f.label}
+                  </Chip>
+                ))}
+              </ChipRow>
+            )}
           </>
         )}
+        {p.selecting && (
+          <div className="flex h-[38px] items-center gap-1 lg:h-8">
+            <Chip active disabled={none} onClick={() => p.onToggleRead(selected)}>
+              {anyUnread || none ? <MailOpen size={15} /> : <Mail size={15} />}
+              {anyUnread || none ? "Als gelesen" : "Als ungelesen"}
+            </Chip>
+            <span className="flex-1" />
+            <IconButton icon={Archive} label="Archivieren" className="h-[38px] lg:h-8" disabled={none} onClick={() => p.onArchive(selected)} />
+            <IconButton icon={Trash2} label="Löschen" className="h-[38px] lg:h-8" disabled={none} onClick={() => p.onTrash(selected)} />
+            <IconButton icon={FolderInput} label="Verschieben" className="h-[38px] lg:h-8" disabled={none} onClick={(e) => p.onMove(selected, e.currentTarget.getBoundingClientRect())} />
+          </div>
+        )}
       </div>
-
-      {!p.mobile && selectionBar}
 
       <div
         className={cn(
@@ -156,7 +174,7 @@ export function MailList({ searchRef, ...p }: MailListProps) {
             active={!p.mobile && p.openKey === mailKey(m)}
             checked={p.selected.has(mailKey(m))}
             mobile={p.mobile}
-            selecting={p.mobile && selected.length > 0}
+            selecting={p.selecting}
             onOpen={() => p.onOpen(m)}
             onToggle={() => p.onToggle(m)}
             onArchive={() => p.onArchive([m])}
@@ -185,6 +203,16 @@ export function MailList({ searchRef, ...p }: MailListProps) {
         )}
       </div>
     </div>
+  );
+}
+
+function TextButton(props: ButtonHTMLAttributes<HTMLButtonElement>) {
+  return (
+    <button
+      type="button"
+      className="min-h-11 shrink-0 cursor-pointer px-1 text-sm font-medium text-nau-accent hover:underline disabled:cursor-default disabled:no-underline disabled:opacity-40 lg:min-h-8 lg:text-[13px]"
+      {...props}
+    />
   );
 }
 
@@ -226,7 +254,6 @@ interface MailRowProps {
   active: boolean;
   checked: boolean;
   mobile: boolean;
-  /** Handy, schon etwas ausgewählt: Antippen wählt weiter aus, statt zu öffnen. */
   selecting: boolean;
   onOpen: () => void;
   onToggle: () => void;
@@ -252,7 +279,7 @@ function MailRow({ mail: m, account, outgoing, active, checked, mobile, selectin
         aria-label={`${m.seen ? "" : "Ungelesen: "}${name}, ${m.subject || "ohne Betreff"}`}
         aria-current={active ? "true" : undefined}
         onClick={selecting ? onToggle : onOpen}
-        onKeyDown={(e) => e.key === "Enter" && e.target === e.currentTarget && onOpen()}
+        onKeyDown={(e) => e.key === "Enter" && e.target === e.currentTarget && (selecting ? onToggle() : onOpen())}
         className={cn(
           "relative grid cursor-pointer touch-pan-y select-none [-webkit-touch-callout:none] grid-cols-[36px_minmax(0,1fr)] gap-3 bg-nau-bg px-4 py-[13px] outline-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-nau-accent lg:px-3.5 lg:py-3",
           checked ? "bg-[#1d1a0c]" : active ? "bg-[#1c1c1e]" : "lg:hover:bg-[#121213]",
@@ -268,10 +295,10 @@ function MailRow({ mail: m, account, outgoing, active, checked, mobile, selectin
           aria-pressed={checked}
           className={cn(
             "grid h-9 w-9 cursor-pointer place-items-center rounded-[11px] text-[13px] font-semibold",
-            checked ? "bg-nau-accent text-nau-bg" : "bg-[#2a2a2d] text-[#e6e6e2] hover:bg-white/20",
+            checked ? "bg-nau-accent text-nau-bg" : selecting ? "border border-nau-line-strong hover:bg-white/10" : "bg-[#2a2a2d] text-[#e6e6e2] hover:bg-white/20",
           )}
         >
-          {checked ? <Check size={18} /> : initials(outgoing ? m.toAddresses : senderName(m))}
+          {checked ? <Check size={18} /> : !selecting && initials(outgoing ? m.toAddresses : senderName(m))}
         </button>
         <div className="min-w-0">
           <div className="flex items-center gap-2">
@@ -293,7 +320,7 @@ function MailRow({ mail: m, account, outgoing, active, checked, mobile, selectin
             </span>
           ) : null}
         </div>
-        {!mobile && (
+        {!mobile && !selecting && (
           <div className="absolute right-2 top-1.5 hidden rounded-[10px] border border-nau-line bg-[#1c1c1e] group-hover:flex">
             <IconButton icon={Archive} size={16} label="Archivieren" className="lg:h-8 lg:w-[34px]" onClick={(e) => { e.stopPropagation(); onArchive(); }} />
             <IconButton icon={Trash2} size={16} label="Löschen" className="lg:h-8 lg:w-[34px]" onClick={(e) => { e.stopPropagation(); onTrash(); }} />

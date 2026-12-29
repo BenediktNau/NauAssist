@@ -8,6 +8,7 @@ using NauAssist.Backend.Features.Calendar.CalendarContext;
 using NauAssist.Backend.Features.Infrastructure.Llm;
 using NauAssist.Backend.Features.Infrastructure.Time;
 using NauAssist.Backend.Features.Mail.Client;
+using NauAssist.Backend.Features.Mail.Newsletters;
 using NauAssist.Backend.Features.Settings;
 
 namespace NauAssist.Backend.Features.Agent;
@@ -182,12 +183,17 @@ public sealed class AgentRunner
 
                 JsonElement result;
                 bool ok;
+                IReadOnlyList<NewsletterSender> newsletters = [];
                 try
                 {
                     if (tool is IImageTool imageTool)
                     {
                         (result, var shown) = await imageTool.ExecuteWithImagesAsync(call.Arguments, ct);
                         images.AddRange(shown);
+                    }
+                    else if (tool is INewsletterTool newsletterTool)
+                    {
+                        (result, newsletters) = await newsletterTool.ExecuteWithNewslettersAsync(call.Arguments, ct);
                     }
                     else
                     {
@@ -206,6 +212,7 @@ public sealed class AgentRunner
 
                 if (_turn is not null && !ChatTurnContext.IsTrustedTool(call.Name)) _turn.MarkUntrustedContentSeen();
 
+                if (newsletters.Count > 0) yield return new NewslettersEvent(newsletters);
                 yield return new ToolFinishedEvent(call.Name, ok);
                 conversation.Add(new LlmMessage(
                     Role: "tool",

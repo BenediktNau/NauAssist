@@ -111,8 +111,12 @@ internal static class SsrfGuard
     }
 
     /// <summary>HTTP-Handler, der Verbindungen zu internen/privaten Adressen verweigert (auch bei Redirects).</summary>
-    public static HttpMessageHandler CreateGuardedHandler() => new SocketsHttpHandler
+    public static HttpMessageHandler CreateGuardedHandler() => CreateGuardedHandler(followRedirects: true);
+
+    public static HttpMessageHandler CreateGuardedHandler(bool followRedirects, bool useCookies = true) => new SocketsHttpHandler
     {
+        AllowAutoRedirect = followRedirects,
+        UseCookies = useCookies,
         // Redirect-Ketten kurz halten; jeder Hop läuft erneut durch den ConnectCallback.
         MaxAutomaticRedirections = 5,
         ConnectCallback = async (context, ct) =>

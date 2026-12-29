@@ -1,5 +1,6 @@
 using MimeKit;
 using NauAssist.Backend.Features.AutonomousAgent.Sources;
+using NauAssist.Backend.Features.Mail.Newsletters;
 
 namespace NauAssist.Backend.Features.Mail.Client;
 
@@ -32,6 +33,13 @@ public interface IMailClientGateway
     /// Postfachs) kommt nur der aktuelle Stand zurück, keine Mails.
     /// </summary>
     Task<InboxNews> InboxNewsAsync(SourceAccount account, InboxMark? since, CancellationToken ct);
+
+    /// <summary>
+    /// Newsletter-Mails aus allen Ordnern außer Gesendet, Entwürfe und Papierkorb. Mit <paramref name="senders"/>
+    /// (Teile von Name oder Adresse) auch automatische Mails ohne Abbestell-Angabe und solche aus dem Spam-Ordner.
+    /// </summary>
+    Task<IReadOnlyList<NewsletterMail>> NewslettersAsync(
+        SourceAccount account, IReadOnlyList<string> senders, DateTimeOffset? since, CancellationToken ct);
 
     Task<MailFull?> OpenAsync(SourceAccount account, string folder, uint uid, CancellationToken ct);
 

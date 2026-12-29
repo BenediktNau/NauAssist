@@ -49,6 +49,7 @@ const KNOWN_EVENTS: ReadonlySet<SseEventName> = new Set([
   "tool_started",
   "tool_finished",
   "proposals",
+  "newsletters",
   "draft",
   "done",
   "error",

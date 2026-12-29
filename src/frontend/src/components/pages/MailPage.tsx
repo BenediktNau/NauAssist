@@ -71,6 +71,8 @@ function MailClient({ onOpenSettings, onShowInCalendar }: MailPageProps) {
   const [search, setSearch] = useState("");
   const [query, setQuery] = useState("");
   const [selected, setSelected] = useState<Set<string>>(() => new Set());
+  /** Auswahl über „Auswählen“ begonnen: bleibt an, auch wenn gerade nichts angehakt ist. */
+  const [picking, setPicking] = useState(false);
   const [foldersOpen, setFoldersOpen] = useState(false);
   const [moveMenu, setMoveMenu] = useState<{ items: MailItem[]; anchor: DOMRect } | null>(null);
   const [dragging, setDragging] = useState<MailItem[] | null>(null);
@@ -87,6 +89,7 @@ function MailClient({ onOpenSettings, onShowInCalendar }: MailPageProps) {
   if (place !== lastPlace) {
     setLastPlace(place);
     setSelected(new Set());
+    setPicking(false);
     setFilter("all");
   }
 
@@ -126,7 +129,11 @@ function MailClient({ onOpenSettings, onShowInCalendar }: MailPageProps) {
   const openLayer = mobile && openMail !== null;
   useBackLayer(openLayer, () => setOpenMail(null));
   useBackLayer(mobile && foldersOpen, () => setFoldersOpen(false));
-  useBackLayer(mobile && selected.size > 0, () => setSelected(new Set()));
+  const clearSelection = () => {
+    setSelected(new Set());
+    setPicking(false);
+  };
+  useBackLayer(mobile && (picking || selected.size > 0), clearSelection);
 
   // Geöffnete Mails gelten als gelesen, egal wie sie geöffnet wurden.
   const { setFlags } = actions;
@@ -194,7 +201,6 @@ function MailClient({ onOpenSettings, onShowInCalendar }: MailPageProps) {
     }
   };
 
-  const clearSelection = () => setSelected(new Set());
   const toggle = (m: MailItem) =>
     setSelected((prev) => {
       const next = new Set(prev);
@@ -329,6 +335,7 @@ function MailClient({ onOpenSettings, onShowInCalendar }: MailPageProps) {
       showAccount={scope === null && accounts.length > 1}
       openKey={openMail && mailKey(openMail)}
       selected={selected}
+      selecting={picking || selected.size > 0}
       search={search}
       searchRef={searchRef}
       filter={filter}
@@ -343,6 +350,8 @@ function MailClient({ onOpenSettings, onShowInCalendar }: MailPageProps) {
       onOpen={(m) => void open(m)}
       onOpenDraft={(d) => void openDraft(d)}
       onToggle={toggle}
+      onStartSelection={() => setPicking(true)}
+      onSelectAll={() => setSelected(new Set(list.map(mailKey)))}
       onClearSelection={clearSelection}
       onArchive={archive}
       onTrash={trash}

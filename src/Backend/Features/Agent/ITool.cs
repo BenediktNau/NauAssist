@@ -1,5 +1,6 @@
 using System.Text.Json;
 using NauAssist.Backend.Features.Infrastructure.Llm;
+using NauAssist.Backend.Features.Mail.Newsletters;
 
 namespace NauAssist.Backend.Features.Agent;
 
@@ -26,5 +27,16 @@ public interface IImageTool : ITool
     async Task<JsonElement> ITool.ExecuteAsync(JsonElement args, CancellationToken ct) =>
         (await ExecuteWithImagesAsync(args, ct)).Result;
 }
+
+/// <summary>Ein Tool, das zusätzlich zum Ergebnis eine Auswahlkarte mit Newslettern in den Chat stellt.</summary>
+public interface INewsletterTool : ITool
+{
+    Task<NewsletterToolResult> ExecuteWithNewslettersAsync(JsonElement args, CancellationToken ct);
+
+    async Task<JsonElement> ITool.ExecuteAsync(JsonElement args, CancellationToken ct) =>
+        (await ExecuteWithNewslettersAsync(args, ct)).Result;
+}
+
+public sealed record NewsletterToolResult(JsonElement Result, IReadOnlyList<NewsletterSender> Newsletters);
 
 public sealed record ImageToolResult(JsonElement Result, IReadOnlyList<LlmImage> Images);

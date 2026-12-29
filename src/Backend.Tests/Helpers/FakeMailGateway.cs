@@ -2,6 +2,7 @@ using NauAssist.Backend.Features.AutonomousAgent.Sources;
 using MimeKit;
 using NauAssist.Backend.Features.Mail;
 using NauAssist.Backend.Features.Mail.Client;
+using NauAssist.Backend.Features.Mail.Newsletters;
 
 namespace NauAssist.Backend.Tests.Helpers;
 
@@ -25,6 +26,9 @@ public sealed class FakeMailGateway : IMailGateway, IMailClientGateway
 
     public bool FailFetch { get; set; }
     public bool FailMove { get; set; }
+
+    /// <summary>Nur aus diesem Ordner scheitert das Verschieben.</summary>
+    public string? FailMoveFrom { get; set; }
     public int MoveCalls { get; private set; }
     public List<(string Folder, uint Uid, bool Seen)> SeenCalls { get; } = [];
 
@@ -85,7 +89,7 @@ public sealed class FakeMailGateway : IMailGateway, IMailClientGateway
         bool createTargetIfMissing, bool allowTrashTarget, CancellationToken ct, MailIdentity? expected = null)
     {
         MoveCalls++;
-        if (FailMove) throw new InvalidOperationException("IMAP-Move fehlgeschlagen");
+        if (FailMove || (FailMoveFrom is not null && folder == FailMoveFrom)) throw new InvalidOperationException("IMAP-Move fehlgeschlagen");
         var source = Resolve(folder) ?? throw new ArgumentException($"Ordner '{folder}' nicht gefunden.");
         var target = Resolve(targetFolder);
         if (target is null)
@@ -172,7 +176,29 @@ public sealed class FakeMailGateway : IMailGateway, IMailClientGateway
         var mail = Folders[Resolve(folder)!].FirstOrDefault(m => m.Uid == uid);
         return Task.FromResult(mail is null
             ? null
-            : new MailFull(Entry(mail), [new("", "me@example.org")], [], [], mail.References, $"Body {mail.Subject}", null, []));
+            : new MailFull(
+                Entry(mail), [new("", mail.ToAddresses)], [], [], mail.References, $"Body {mail.Subject}", null, [],
+                Unsubscribe.GetValueOrDefault(uid)));
+    }
+
+    /// <summary>Abbestell-Angaben je UID.</summary>
+    public Dictionary<uint, UnsubscribeInfo> Unsubscribe { get; } = [];
+
+    public Task<IReadOnlyList<NewsletterMail>> NewslettersAsync(
+        SourceAccount account, IReadOnlyList<string> senders, DateTimeOffset? since, CancellationToken ct)
+    {
+        Check(account);
+        return Task.FromResult<IReadOnlyList<NewsletterMail>>(Folders
+            .Where(f => f.Key is not (SentName or TrashName)).SelectMany(f => f.Value)
+            .Where(m => Visible(account, m) && (since is null || m.ReceivedAt >= since))
+            .Where(m => senders.Count == 0
+                ? Unsubscribe.ContainsKey(m.Uid)
+                : (Unsubscribe.ContainsKey(m.Uid) || m.Automated)
+                  && senders.Any(s => $"{m.FromName} {m.FromAddress}".Contains(s, StringComparison.OrdinalIgnoreCase)))
+            .Select(m => new NewsletterMail(
+                m.Folder, m.UidValidity, m.Uid, m.MessageId, m.FromAddress, m.FromName, m.ReceivedAt, m.Seen, false,
+                Unsubscribe.GetValueOrDefault(m.Uid) ?? UnsubscribeInfo.None))
+            .ToList());
     }
 
     public Task<MailAttachmentContent?> AttachmentAsync(

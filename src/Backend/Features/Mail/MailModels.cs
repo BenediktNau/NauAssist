@@ -9,6 +9,9 @@ public static class MailFolders
     public const string Archive = "archive";
     public const string Drafts = "drafts";
     public const string Junk = "junk";
+
+    /// <summary>„Alle Nachrichten“ bei Gmail: enthält auch, was in anderen Ordnern liegt.</summary>
+    public const string All = "all";
 }
 
 /// <summary>Kopfdaten einer Mail, wie sie der Server liefert (ohne vollen Body).</summary>
@@ -27,7 +30,8 @@ public sealed record MailSummary(
     DateTimeOffset ReceivedAt,
     bool Seen,
     bool Answered,
-    bool Automated);
+    bool Automated,
+    bool Newsletter = false);
 
 /// <summary>Ergebnis eines Abgleichs: jüngste Mails aus Posteingang und Gesendet.</summary>
 public sealed record MailFetchResult(

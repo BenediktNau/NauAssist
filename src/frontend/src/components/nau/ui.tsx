@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type ButtonHTMLAttributes, type ComponentType, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type AnchorHTMLAttributes, type ButtonHTMLAttributes, type ComponentType, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { X } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -36,22 +36,36 @@ interface BtnProps extends ButtonHTMLAttributes<HTMLButtonElement> {
   variant?: "primary" | "line" | "quiet";
 }
 
+const btnClass = (variant: BtnProps["variant"], className?: string) =>
+  cn(
+    "inline-flex min-h-11 shrink-0 cursor-pointer items-center justify-center gap-2 whitespace-nowrap rounded-[11px] border px-4 font-sans text-sm font-semibold transition-colors disabled:cursor-default disabled:opacity-40 lg:min-h-[38px]",
+    variant === "primary" && "border-nau-accent bg-nau-accent text-nau-bg not-disabled:hover:bg-yellow-300",
+    variant === "line" && "border-nau-line text-nau-fg not-disabled:hover:border-nau-line-strong not-disabled:hover:bg-white/[0.04]",
+    variant === "quiet" && "border-transparent px-2.5 font-medium text-nau-fg-dim not-disabled:hover:text-nau-fg",
+    className,
+  );
+
 export function Btn({ icon: Icon, variant = "line", className, children, ...rest }: BtnProps) {
   return (
-    <button
-      type="button"
-      className={cn(
-        "inline-flex min-h-11 shrink-0 cursor-pointer items-center justify-center gap-2 whitespace-nowrap rounded-[11px] border px-4 font-sans text-sm font-semibold transition-colors disabled:cursor-default disabled:opacity-40 lg:min-h-[38px]",
-        variant === "primary" && "border-nau-accent bg-nau-accent text-nau-bg enabled:hover:bg-yellow-300",
-        variant === "line" && "border-nau-line text-nau-fg enabled:hover:border-nau-line-strong enabled:hover:bg-white/[0.04]",
-        variant === "quiet" && "border-transparent px-2.5 font-medium text-nau-fg-dim enabled:hover:text-nau-fg",
-        className,
-      )}
-      {...rest}
-    >
+    <button type="button" className={btnClass(variant, className)} {...rest}>
       {Icon && <Icon size={16} strokeWidth={2} />}
       {children}
     </button>
+  );
+}
+
+interface LinkBtnProps extends AnchorHTMLAttributes<HTMLAnchorElement> {
+  icon?: IconType;
+  variant?: BtnProps["variant"];
+}
+
+/** Sieht aus wie ein Knopf, öffnet aber eine fremde Seite in einem neuen Tab. */
+export function LinkBtn({ icon: Icon, variant = "line", className, children, ...rest }: LinkBtnProps) {
+  return (
+    <a target="_blank" rel="noopener noreferrer" className={btnClass(variant, className)} {...rest}>
+      {Icon && <Icon size={16} strokeWidth={2} />}
+      {children}
+    </a>
   );
 }
 

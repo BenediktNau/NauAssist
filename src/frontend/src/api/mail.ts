@@ -75,6 +75,42 @@ export interface FullMail {
   text: string;
   html: string | null;
   attachments: MailAttachment[];
+  /** Nur bei Newslettern, die sich abbestellen lassen. */
+  unsubscribe: Unsubscribe | null;
+}
+
+/** oneclick/mail erledigt Nau nach dem Klick, bei web bestätigt der Nutzer auf der Seite des Absenders. */
+export type UnsubscribeMethod = "oneclick" | "mail" | "web" | "none";
+
+export interface Unsubscribe {
+  method: UnsubscribeMethod;
+  url: string | null;
+  suspicious: boolean;
+}
+
+/** Ein Absender auf der Karte im Chat; folder/uid zeigen auf seine neueste Mail. */
+export interface NewsletterSender extends MailRef, Unsubscribe {
+  uidValidity: number;
+  address: string;
+  name: string;
+  count: number;
+  read: number;
+  lastAt: string;
+  selected: boolean;
+}
+
+export interface UnsubscribedSender {
+  accountId: number;
+  address: string;
+  method: UnsubscribeMethod;
+  at: string;
+  /** Was danach noch kommt, kommt trotz Abbestellen. */
+  ignoredFrom: string;
+}
+
+export interface UnsubscribeResult {
+  status: "done" | "mailed" | "page" | "failed";
+  url: string | null;
 }
 
 export interface DraftAttachment {
@@ -252,6 +288,14 @@ export const setMailFlags = (b: Batch, flags: { seen?: boolean; flagged?: boolea
   post<void>("/flags", { ...b, ...flags });
 export const moveMails = (b: Batch, target: string) =>
   post<{ targetFolder: string; uids: number[] }>("/move", { ...b, target });
+
+export const listUnsubscribed = () => request<UnsubscribedSender[]>("/unsubscribed");
+export const unsubscribeNewsletter = (m: MailRef & { uidValidity: number }, despiteWarning: boolean) =>
+  post<UnsubscribeResult>("/unsubscribe", { accountId: m.accountId, folder: m.folder, uid: m.uid, uidValidity: m.uidValidity, despiteWarning });
+export const countOldNewsletters = (accountId: number, addresses: string[]) =>
+  post<{ count: number }>("/newsletters/old", { accountId, addresses });
+export const trashOldNewsletters = (accountId: number, addresses: string[]) =>
+  post<{ moved: { folder: string; targetFolder: string; from: number[]; to: number[] }[]; complete: boolean }>("/newsletters/trash", { accountId, addresses });
 
 export const listDrafts = () => request<MailDraft[]>("/drafts");
 export const saveDraft = (id: number | null, content: DraftContent) => post<MailDraft>("/drafts", { id, content });

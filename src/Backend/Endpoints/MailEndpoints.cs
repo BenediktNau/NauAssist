@@ -7,6 +7,7 @@ using NauAssist.Backend.Features.Infrastructure.Llm;
 using NauAssist.Backend.Features.Infrastructure.Security;
 using NauAssist.Backend.Features.Mail;
 using NauAssist.Backend.Features.Mail.Client;
+using NauAssist.Backend.Features.Mail.Newsletters;
 using NauAssist.Backend.Features.Mail.Rules;
 
 namespace NauAssist.Backend.Endpoints;
@@ -36,6 +37,7 @@ public static partial class MailEndpoints
 
         MapReading(group);
         MapActions(group);
+        MapNewsletters(group);
         MapDrafts(group);
         MapAi(group);
         return app;
@@ -202,7 +204,8 @@ public static partial class MailEndpoints
             if (mail is null) return Results.NotFound(new { error = "Diese Mail gibt es hier nicht mehr." });
             return Results.Ok(new FullMessageDto(
                 ToDto(accountId, mail.Entry, await mirror.ListTriageAsync(ct)),
-                mail.To, mail.Cc, mail.ReplyTo, mail.References, mail.Text, mail.Html, mail.Attachments));
+                mail.To, mail.Cc, mail.ReplyTo, mail.References, mail.Text, mail.Html, mail.Attachments,
+                mail.Unsubscribe is { Method: not UnsubscribeMethods.None } u ? new UnsubscribeDto(u.Method, u.Page?.AbsoluteUri, u.Suspicious) : null));
         });
 
         // Sprung zu einer Mail, von der nur die Message-ID bekannt ist (z.B. aus einem Terminvorschlag).
@@ -356,6 +359,40 @@ public static partial class MailEndpoints
         group.MapPost("/waiting/dismiss", async (
             MessageRefPayload body, MailRepository mirror, Func<DateTimeOffset> clock, CancellationToken ct) =>
             await mirror.DismissAsync(body.AccountId, body.Folder, body.Uid, clock(), ct) ? Results.NoContent() : Results.NotFound());
+    }
+
+    /// <summary>Newsletter abbestellen. Hinter jedem Aufruf steht ein Klick des Nutzers; der Agent erreicht diese Endpunkte nicht.</summary>
+    private static void MapNewsletters(RouteGroupBuilder group)
+    {
+        group.MapGet("/unsubscribed", async (UnsubscribedSenders senders, CancellationToken ct) =>
+            Results.Ok((await senders.ListAsync(ct)).Select(s => new
+            {
+                s.AccountId, s.Address, s.Method, s.At, IgnoredFrom = s.At + UnsubscribedSender.Grace,
+            })));
+
+        group.MapPost("/unsubscribe", async (
+            UnsubscribePayload body, SourceAccountRepository accounts, NewsletterService newsletters, CancellationToken ct) =>
+            await FindAccountAsync(accounts, body.AccountId, ct) is { } account
+                ? Results.Ok(await newsletters.UnsubscribeAsync(account, body.Folder, body.Uid, body.UidValidity, body.DespiteWarning, ct))
+                : Results.NotFound());
+
+        group.MapPost("/newsletters/old", async (
+            OldMailsPayload body, SourceAccountRepository accounts, NewsletterService newsletters, CancellationToken ct) =>
+            await FindAccountAsync(accounts, body.AccountId, ct) is { } account
+                ? Results.Ok(new { Count = (await newsletters.OldMailsAsync(account, Senders(body), ct)).Count })
+                : Results.NotFound());
+
+        group.MapPost("/newsletters/trash", async (
+            OldMailsPayload body, SourceAccountRepository accounts, NewsletterService newsletters, CancellationToken ct) =>
+            await FindAccountAsync(accounts, body.AccountId, ct) is { } account
+                ? Results.Ok(await newsletters.TrashAsync(account, Senders(body), ct))
+                : Results.NotFound());
+
+        // Ohne Absender ginge es um alle Newsletter.
+        static string[] Senders(OldMailsPayload body) =>
+            body.Addresses is { Length: > 0 and <= 50 } && body.Addresses.All(MailComposer.IsAddress)
+                ? body.Addresses
+                : throw new ArgumentException("Absender fehlt.");
     }
 
     private static void MapDrafts(RouteGroupBuilder group)
@@ -576,7 +613,12 @@ public static partial class MailEndpoints
     private sealed record MessagesDto(IReadOnlyList<MessageDto> Items, string? NextCursor, IReadOnlyList<AccountErrorDto> Errors);
     private sealed record FullMessageDto(
         MessageDto Message, IReadOnlyList<MailPerson> To, IReadOnlyList<MailPerson> Cc, IReadOnlyList<MailPerson> ReplyTo,
-        IReadOnlyList<string> References, string Text, string? Html, IReadOnlyList<MailAttachmentInfo> Attachments);
+        IReadOnlyList<string> References, string Text, string? Html, IReadOnlyList<MailAttachmentInfo> Attachments,
+        UnsubscribeDto? Unsubscribe);
+    /// <param name="Url">Seite zum Abbestellen im Browser, falls es eine gibt.</param>
+    private sealed record UnsubscribeDto(string Method, string? Url, bool Suspicious);
+    private sealed record UnsubscribePayload(long AccountId, string Folder, uint Uid, uint UidValidity, bool DespiteWarning = false);
+    private sealed record OldMailsPayload(long AccountId, string[] Addresses);
     private sealed record FlagsPayload(long AccountId, string Folder, uint[] Uids, uint? UidValidity, bool? Seen, bool? Flagged);
     private sealed record MovePayload(long AccountId, string Folder, uint[] Uids, uint? UidValidity, string Target);
     private sealed record FolderPayload(long AccountId, string? Name, string? Path = null);

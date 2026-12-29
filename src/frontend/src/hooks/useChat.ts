@@ -3,7 +3,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { clearSession, getHistory } from "@/api/client";
 import { RateLimitedError, RunActiveError, cancelRun, openRun, type RunSource } from "@/api/chatStream";
 import { LlmNotConfiguredError } from "@/api/setup";
-import type { ChatView, NauDraft } from "@/api/mail";
+import type { ChatView, NauDraft, NewsletterSender } from "@/api/mail";
 import type { ClearMarkerDto, MessageDto, SlotInfo } from "@/api/types";
 import { queryKeys, useInvalidateCalendar } from "@/hooks/queries";
 
@@ -18,6 +18,8 @@ export interface MessageBubble {
   /** Bildquellen der mitgeschickten Fotos. */
   photos: string[];
   proposals: SlotInfo[] | null;
+  /** Newsletter zum Abbestellen. */
+  newsletters: NewsletterSender[] | null;
   incomplete: boolean;
   /** true, solange die Antwort live reinkommt. */
   streaming: boolean;
@@ -102,6 +104,7 @@ function newAgentBubble(): MessageBubble {
     content: "",
     photos: [],
     proposals: null,
+    newsletters: null,
     incomplete: false,
     streaming: true,
     createdAt: new Date().toISOString(),
@@ -112,12 +115,13 @@ const TEMP_ID_OFFSET = -1; // temporäre IDs sind negativ, dann gibt es keine Ko
 let nextTempId = TEMP_ID_OFFSET;
 const freshTempId = () => nextTempId--;
 
-function parseProposals(json: string | null): SlotInfo[] | null {
-  if (!json) return null;
+function parseCard(json: string | null): Pick<MessageBubble, "proposals" | "newsletters"> {
   try {
-    return JSON.parse(json) as SlotInfo[];
+    const card = json ? (JSON.parse(json) as SlotInfo[] | { newsletters?: NewsletterSender[]; proposals?: SlotInfo[] | null }) : null;
+    if (Array.isArray(card)) return { proposals: card, newsletters: null };
+    return { proposals: card?.proposals ?? null, newsletters: card?.newsletters ?? null };
   } catch {
-    return null;
+    return { proposals: null, newsletters: null };
   }
 }
 
@@ -170,7 +174,7 @@ function mapHistory(msgs: MessageDto[], markers: ClearMarkerDto[]): ChatBubble[]
       role: m.role,
       content: m.content,
       photos: (m.imageIds ?? []).map((id) => `/api/chat/images/${id}`),
-      proposals: parseProposals(m.proposalsJson),
+      ...parseCard(m.proposalsJson),
       incomplete: m.incomplete,
       streaming: false,
       createdAt: m.createdAt,
@@ -392,7 +396,7 @@ export function useChat(): ChatState & {
             setActivity({ startedAt: Date.now(), phase: "thinking", tool: null, lastEventAt: Date.now() });
           } else {
             // Der Server wiederholt alle Ereignisse des Laufs — Antwort neu aufbauen.
-            patchAgent((b) => ({ ...b, content: "", proposals: null }));
+            patchAgent((b) => ({ ...b, content: "", proposals: null, newsletters: null }));
           }
         },
         onEvent: (ev) => {
@@ -409,6 +413,9 @@ export function useChat(): ChatState & {
               break;
             case "proposals":
               patchAgent((b) => ({ ...b, proposals: ev.data }));
+              break;
+            case "newsletters":
+              patchAgent((b) => ({ ...b, newsletters: ev.data }));
               break;
             case "draft":
               draftsSeenRef.current += 1;
@@ -619,6 +626,7 @@ export function useChat(): ChatState & {
         content: text,
         photos,
         proposals: null,
+        newsletters: null,
         incomplete: false,
         streaming: false,
         createdAt: new Date().toISOString(),

@@ -1,4 +1,5 @@
 using NauAssist.Backend.Features.Mail.Client;
+using NauAssist.Backend.Features.Mail.Newsletters;
 using System.Runtime.CompilerServices;
 using System.Text;
 using System.Text.Json;
@@ -71,6 +72,7 @@ public sealed class SendMessageHandler : IStreamCommandHandler<SendMessageReques
 
         var accumulated = new StringBuilder();
         IReadOnlyList<SlotInfo>? lastProposals = null;
+        List<NewsletterSender> newsletters = [];
         var terminated = false;
 
         try
@@ -93,13 +95,20 @@ public sealed class SendMessageHandler : IStreamCommandHandler<SendMessageReques
                         lastProposals = p.Slots;
                         yield return new SseProposals(p.Slots);
                         break;
+                    case NewslettersEvent n:
+                        // Mehrere Aufrufe in einem Lauf ergeben eine gemeinsame Karte.
+                        newsletters = newsletters.Concat(n.Newsletters)
+                            .GroupBy(s => (s.AccountId, s.Address.ToLowerInvariant()))
+                            .Select(g => g.First() with { Selected = g.Any(s => s.Selected) }).ToList();
+                        yield return new SseNewsletters(newsletters);
+                        break;
                     case DraftEvent d:
                         yield return new SseDraft(d.Text, d.Subject, d.Recipient, d.IsNew);
                         break;
                     case DoneEvent:
                     {
                         var id = await PersistAssistantAsync(
-                            request.SessionId, accumulated.ToString(), lastProposals, incomplete: false, ct);
+                            request.SessionId, accumulated.ToString(), CardJson(lastProposals, newsletters), incomplete: false, ct);
                         terminated = true;
                         yield return new SseDone(id);
                         yield break;
@@ -107,7 +116,7 @@ public sealed class SendMessageHandler : IStreamCommandHandler<SendMessageReques
                     case ErrorEvent e:
                     {
                         var id = await PersistAssistantAsync(
-                            request.SessionId, accumulated.ToString(), lastProposals, incomplete: true, ct);
+                            request.SessionId, accumulated.ToString(), CardJson(lastProposals, newsletters), incomplete: true, ct);
                         _logger.LogWarning("AgentRunner Error: {Message} (msg-id {Id})", e.Message, id);
                         terminated = true;
                         yield return new SseError(e.Message, e.CorrelationId);
@@ -123,24 +132,26 @@ public sealed class SendMessageHandler : IStreamCommandHandler<SendMessageReques
                 // Abbruch (Stopp, Herunterfahren) oder Ausnahme: Teiltext trotzdem sichern.
                 // Das Lauf-Token ist dann schon ausgelöst, deshalb CancellationToken.None.
                 await PersistAssistantAsync(
-                    request.SessionId, accumulated.ToString(), lastProposals, incomplete: true, CancellationToken.None);
+                    request.SessionId, accumulated.ToString(), CardJson(lastProposals, newsletters), incomplete: true, CancellationToken.None);
             }
         }
     }
 
+    /// <summary>Die Karte unter der Antwort: Terminvorschläge als Liste oder <c>{"newsletters": […], "proposals": […]}</c>.</summary>
+    private static string? CardJson(IReadOnlyList<SlotInfo>? proposals, IReadOnlyList<NewsletterSender> newsletters) =>
+        newsletters.Count > 0 ? JsonSerializer.Serialize(new { newsletters, proposals }, JsonOptions)
+        : proposals is null ? null
+        : JsonSerializer.Serialize(proposals, JsonOptions);
+
     private async Task<long> PersistAssistantAsync(
         string sessionId,
         string content,
-        IReadOnlyList<SlotInfo>? proposals,
+        string? cardJson,
         bool incomplete,
         CancellationToken ct)
     {
-        var proposalsJson = proposals is null
-            ? null
-            : JsonSerializer.Serialize(proposals, JsonOptions);
-
         var saved = await _messages.AddAsync(
-            new Message(0, sessionId, MessageRole.Assistant, content, proposalsJson, incomplete, _clock()),
+            new Message(0, sessionId, MessageRole.Assistant, content, cardJson, incomplete, _clock()),
             ct);
         return saved.Id;
     }

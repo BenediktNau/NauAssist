@@ -25,7 +25,7 @@ public sealed partial class ImapMailGateway : IMailGateway
     private static readonly string[] DraftNames = ["Drafts", "Entwürfe", "Draft"];
     private static readonly string[] JunkNames = ["Junk", "Spam", "Junk E-Mail", "Junk Email", "Bulk Mail"];
 
-    private static readonly HashSet<string> AutomationHeaders = new(StringComparer.OrdinalIgnoreCase)
+    internal static readonly HashSet<string> AutomationHeaders = new(StringComparer.OrdinalIgnoreCase)
     {
         "List-Unsubscribe", "List-Id", "Precedence", "Auto-Submitted",
     };
@@ -248,7 +248,7 @@ public sealed partial class ImapMailGateway : IMailGateway
         if ((attributes & FolderAttributes.Archive) != 0) return MailFolders.Archive;
         if ((attributes & FolderAttributes.Junk) != 0) return MailFolders.Junk;
         if ((attributes & FolderAttributes.Trash) != 0) return MailFolders.Trash;
-        if ((attributes & FolderAttributes.All) != 0) return "all";
+        if ((attributes & FolderAttributes.All) != 0) return MailFolders.All;
         if ((attributes & FolderAttributes.Flagged) != 0) return "flagged";
 
         bool Is(string[] names) => names.Contains(name, StringComparer.OrdinalIgnoreCase);
@@ -357,7 +357,8 @@ public sealed partial class ImapMailGateway : IMailGateway
                 ReceivedAt: date.ToUniversalTime(),
                 Seen: (flags & MessageFlags.Seen) != 0,
                 Answered: (flags & MessageFlags.Answered) != 0,
-                Automated: LooksAutomated(item.Headers, from?.Address)));
+                Automated: LooksAutomated(item.Headers, from?.Address),
+                Newsletter: item.Headers?.Contains("List-Unsubscribe") == true));
         }
         return result;
     }

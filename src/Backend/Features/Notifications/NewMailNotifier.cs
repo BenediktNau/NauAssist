@@ -4,6 +4,7 @@ using NauAssist.Backend.Features.AutonomousAgent.Sources;
 using NauAssist.Backend.Features.AutonomousAgent.Sources.Imap;
 using NauAssist.Backend.Features.Mail;
 using NauAssist.Backend.Features.Mail.Client;
+using NauAssist.Backend.Features.Mail.Newsletters;
 using NauAssist.Backend.Features.Mail.Rules;
 using NauAssist.Backend.Features.WatchJobs.Notify;
 
@@ -30,6 +31,7 @@ public sealed class NewMailNotifier
     private readonly SourceCursorRepository _cursors;
     private readonly IMailClientGateway _gateway;
     private readonly MailRuleRepository _rules;
+    private readonly UnsubscribedSenders _unsubscribed;
     private readonly UserNotifier _notifier;
     private readonly IMemoryCache _cache;
     private readonly ILogger<NewMailNotifier> _logger;
@@ -39,6 +41,7 @@ public sealed class NewMailNotifier
         SourceCursorRepository cursors,
         IMailClientGateway gateway,
         MailRuleRepository rules,
+        UnsubscribedSenders unsubscribed,
         UserNotifier notifier,
         IMemoryCache cache,
         ILogger<NewMailNotifier> logger)
@@ -47,6 +50,7 @@ public sealed class NewMailNotifier
         _cursors = cursors;
         _gateway = gateway;
         _rules = rules;
+        _unsubscribed = unsubscribed;
         _notifier = notifier;
         _cache = cache;
         _logger = logger;
@@ -85,8 +89,10 @@ public sealed class NewMailNotifier
         if (news.Mails.Count == 0) return;
 
         var rules = await _rules.ListAsync(ct);
-        var mails = news.Mails
-            .Where(m => !m.Seen && m.ReceivedAt > now - MaxAge && Wanted(m, account, rules, preferences))
+        var fresh = news.Mails.Where(m => !m.Seen && m.ReceivedAt > now - MaxAge).ToList();
+        var stubborn = await ReportStubbornAsync(account, fresh, rules, preferences, ct);
+        var mails = fresh
+            .Where(m => !stubborn.Contains(m) && Wanted(m, account, rules, preferences))
             .OrderBy(m => m.ReceivedAt)
             .ToList();
         if (mails.Count == 0) return;
@@ -107,20 +113,50 @@ public sealed class NewMailNotifier
             await _notifier.SendAsync("mail_new", new WatchNotification(
                 Sender(mail),
                 string.IsNullOrWhiteSpace(mail.Subject) ? "(ohne Betreff)" : mail.Subject,
-                $"/?mail={Uri.EscapeDataString($"{account.Id}|{mail.Folder}|{mail.Uid}")}",
+                MailUrl(account, mail),
                 $"mail-{account.Id}-{mail.Uid}"), preferences, ct);
         }
     }
+
+    /// <summary>Abbestellte Newsletter, die trotzdem noch kommen: je Absender einmal melden. In der Mail steht dann der Vorschlag, sie auszusortieren.</summary>
+    private async Task<IReadOnlyList<MailSummary>> ReportStubbornAsync(
+        SourceAccount account, List<MailSummary> mails, IReadOnlyList<MailRule> rules, NotificationPreferences preferences, CancellationToken ct)
+    {
+        if (!mails.Any(m => m.Newsletter)) return [];
+        var result = new List<MailSummary>();
+        foreach (var sender in (await _unsubscribed.ListAsync(ct)).Where(s => !s.Reported))
+        {
+            var mail = mails.FirstOrDefault(m =>
+                m.Newsletter && sender.Matches(account.Id, m.FromAddress) && sender.IgnoredBy(m.ReceivedAt)
+                && !Settled(MailRuleMatcher.Evaluate(rules, ToMessage(m, account.Id), account.CreatedAt)));
+            if (mail is null) continue;
+            await _unsubscribed.MarkReportedAsync(sender, ct);
+            result.Add(mail);
+            await _notifier.SendAsync("mail_new", new WatchNotification(
+                $"{sender.Name} schreibt trotz Abbestellung",
+                "Öffne die Mail, dann kann Nau den Absender künftig aussortieren.",
+                MailUrl(account, mail),
+                $"mail-{account.Id}-{mail.Uid}"), preferences, ct);
+        }
+        return result;
+    }
+
+    private static string MailUrl(SourceAccount account, MailSummary mail) =>
+        $"/?mail={Uri.EscapeDataString($"{account.Id}|{mail.Folder}|{mail.Uid}")}";
 
     private static bool Wanted(
         MailSummary mail, SourceAccount account, IReadOnlyList<MailRule> rules, NotificationPreferences preferences)
     {
         var outcome = MailRuleMatcher.Evaluate(rules, ToMessage(mail, account.Id), account.CreatedAt);
-        if (outcome.MoveRule is not null || outcome.MarkSeen || outcome.Importance == MailImportance.Low) return false;
+        if (Settled(outcome)) return false;
         return preferences.Mail == NotificationPreferences.MailAll
             || !mail.Automated
             || outcome.Importance == MailImportance.High;
     }
+
+    /// <summary>Der Nutzer hat für solche Mails schon geregelt, dass sie ihn nicht stören.</summary>
+    private static bool Settled(MailRuleOutcome outcome) =>
+        outcome.MoveRule is not null || outcome.MarkSeen || outcome.Importance == MailImportance.Low;
 
     private static MailMessage ToMessage(MailSummary m, long accountId) => MailRepository.Map(new()
     {

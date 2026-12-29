@@ -103,7 +103,7 @@ public sealed class MailDispatcher
     }
 
     /// <summary>Diese Anbieter legen per SMTP Gesendetes selbst ab — eine eigene Kopie wäre doppelt.</summary>
-    private static bool SavesSentItself(SourceAccount account)
+    internal static bool SavesSentItself(SourceAccount account)
     {
         var host = ImapCredentials.Parse(account.CredentialsJson).SmtpHost.Trim().ToLowerInvariant();
         return host.EndsWith("gmail.com", StringComparison.Ordinal)
