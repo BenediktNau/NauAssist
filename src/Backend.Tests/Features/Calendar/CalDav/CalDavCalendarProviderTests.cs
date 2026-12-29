@@ -144,6 +144,57 @@ public sealed class CalDavCalendarProviderTests
         s.Ics(href).Should().Contain("SUMMARY:Mittag").And.Contain("LOCATION:Kantine");
     }
 
+    [Theory]
+    [InlineData("DTEND:20261217T130000Z")]
+    [InlineData("DURATION:PT1H")]
+    public async Task Update_Zeit_Verschiebt_AuchMehrfach(string end)
+    {
+        var (p, s) = Create();
+        var href = s.Put("e1.ics", Cal(Single.Replace("DTEND:20261217T130000Z", end)));
+        var id = CalDavCalendarProvider.EncodeId(href, null);
+
+        foreach (var hour in new[] { 15, 17 })
+        {
+            var start = new DateTimeOffset(2026, 12, 18, hour, 0, 0, TimeSpan.FromHours(1));
+            await p.UpdateEventAsync(id, new EventUpdate(Start: start, End: start.AddHours(2), IsAllDay: false),
+                EventScope.Instance, CancellationToken.None);
+
+            var ev = (await p.GetEventsAsync(From, To, CancellationToken.None)).Single();
+            (ev.Start, ev.End, ev.Title).Should().Be((start, start.AddHours(2), "Essen"));
+        }
+        s.Ics(href).Should().NotContain("DURATION");
+    }
+
+    [Fact]
+    public async Task Update_Ganztaegig_HinUndZurueck()
+    {
+        var (p, s) = Create();
+        var id = CalDavCalendarProvider.EncodeId(s.Put("e1.ics", Cal(Single)), null);
+        var day = DateTimeOffset.Parse("2026-12-19T00:00:00+01:00");
+
+        await p.UpdateEventAsync(id, new EventUpdate(Start: day, End: day.AddDays(1), IsAllDay: true), EventScope.Instance, CancellationToken.None);
+        var allDay = (await p.GetEventsAsync(From, To, CancellationToken.None)).Single();
+        (allDay.Start, allDay.End, allDay.IsAllDay).Should().Be((day, day.AddDays(1), true));
+
+        await p.UpdateEventAsync(id, new EventUpdate(Start: day.AddHours(9), End: day.AddHours(10), IsAllDay: false), EventScope.Instance, CancellationToken.None);
+        var timed = (await p.GetEventsAsync(From, To, CancellationToken.None)).Single();
+        (timed.Start, timed.End, timed.IsAllDay).Should().Be((day.AddHours(9), day.AddHours(10), false));
+    }
+
+    [Fact]
+    public async Task Update_InstanzEinerSerie_VerschiebtNurDiese()
+    {
+        var (p, s) = Create();
+        var href = s.Put("s1.ics", Cal(Series));
+        var start = DateTimeOffset.Parse("2026-12-17T16:00:00+01:00");
+
+        await p.UpdateEventAsync(CalDavCalendarProvider.EncodeId(href, "20261217T080000Z"),
+            new EventUpdate(Start: start, End: start.AddHours(1), IsAllDay: false), EventScope.Instance, CancellationToken.None);
+
+        (await p.GetEventsAsync(From, To, CancellationToken.None)).Select(e => e.Start.ToString("dd HH:mm"))
+            .Should().Equal("14 09:00", "16 14:00", "17 16:00", "18 09:00");
+    }
+
     [Fact]
     public async Task Update_Instanz_LegtAusnahmeAn()
     {
