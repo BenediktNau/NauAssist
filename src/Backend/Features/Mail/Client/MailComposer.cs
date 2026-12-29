@@ -3,6 +3,7 @@ using MimeKit;
 using MimeKit.Utils;
 using NauAssist.Backend.Features.AutonomousAgent.Sources;
 using NauAssist.Backend.Features.AutonomousAgent.Sources.Imap;
+using NauAssist.Backend.Features.Mail.Newsletters;
 
 namespace NauAssist.Backend.Features.Mail.Client;
 
@@ -75,6 +76,32 @@ public static class MailComposer
         CopyAttachments(original, body);
         message.Body = body.ToMessageBody();
         return message;
+    }
+
+    /// <summary>Abbestell-Mail. Kam der Newsletter an eine Plus-Adresse, geht sie auch von dieser aus.</summary>
+    public static MimeMessage BuildUnsubscribe(SourceAccount account, UnsubscribeMail target, IEnumerable<string> receivedAt)
+    {
+        var message = NewMessage(account);
+        message.To.Add(MailboxAddress.Parse(target.Address));
+        message.Subject = OneLine(target.Subject);
+        message.Body = new TextPart("plain") { Text = target.Body.Length > 0 ? target.Body : "unsubscribe" };
+
+        var own = message.From.Mailboxes.First();
+        if (receivedAt.FirstOrDefault(a => IsAddress(a) && WithoutTag(a) == own.Address.ToLowerInvariant()
+                && !a.Equals(own.Address, StringComparison.OrdinalIgnoreCase)) is { } plus)
+        {
+            // Als Absender gegenüber dem Mailserver bleibt die eigentliche Adresse stehen.
+            message.Sender = own;
+            message.From.Clear();
+            message.From.Add(new MailboxAddress(own.Name, plus));
+        }
+        return message;
+    }
+
+    private static string WithoutTag(string address)
+    {
+        var at = address.LastIndexOf('@');
+        return (address[..at].Split('+')[0] + address[at..]).ToLowerInvariant();
     }
 
     /// <summary>Prüft eine einzelne Adresse („name@host.tld“).</summary>

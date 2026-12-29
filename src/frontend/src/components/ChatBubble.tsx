@@ -2,6 +2,7 @@ import ReactMarkdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import type { SlotInfo } from "@/api/types";
 import type { MessageBubble } from "@/hooks/useChat";
+import { NewsletterCard } from "@/components/mail/NewsletterCard";
 import { cn } from "@/lib/utils";
 import { SlotSuggestions, formatSlot } from "./SlotCard";
 
@@ -77,7 +78,7 @@ export function ChatBubble({ bubble, onPickSlot, pickDisabled, showIncomplete = 
   }
 
   // Leere Antwort (z. B. sofort gestoppt): nichts zeigen, wenn darunter schon die Fehlerzeile steht.
-  const empty = !bubble.content && !(bubble.proposals && bubble.proposals.length > 0);
+  const empty = !bubble.content && !bubble.proposals?.length && !bubble.newsletters?.length;
   if (!isUser && empty && !(bubble.incomplete && showIncomplete)) {
     return null;
   }
@@ -108,7 +109,7 @@ export function ChatBubble({ bubble, onPickSlot, pickDisabled, showIncomplete = 
   }
 
   return (
-    <div className="mb-6 max-w-[88%]">
+    <div className={cn("mb-6", !bubble.newsletters?.length && "max-w-[88%]")}>
       <div className="mb-2 flex items-center gap-2">
         <span className="font-mono text-[11px] tracking-mono text-nau-accent">
           NAU · {stamp}
@@ -133,6 +134,12 @@ export function ChatBubble({ bubble, onPickSlot, pickDisabled, showIncomplete = 
             onPick={onPickSlot}
             disabled={pickDisabled}
           />
+        </div>
+      )}
+      {bubble.newsletters && bubble.newsletters.length > 0 && (
+        <div className="mt-4">
+          {/* Mit dem Ende des Laufs bekommt die Nachricht ihre Nummer und wird neu aufgebaut: erst dann auswählen. */}
+          <NewsletterCard senders={bubble.newsletters} shownAt={bubble.createdAt} disabled={bubble.streaming} />
         </div>
       )}
     </div>

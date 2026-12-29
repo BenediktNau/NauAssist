@@ -19,6 +19,7 @@ import { formatSlotRange } from "@/lib/slotFormat";
 import { Composer } from "./Composer";
 import { MailBody } from "./MailBody";
 import { ReplyCard } from "./ReplyCard";
+import { UnsubscribeBar } from "./UnsubscribeBar";
 
 interface MailReaderProps {
   mailRef: MailRef | null;
@@ -191,6 +192,8 @@ function Loaded({ mail, accounts, suggestions, mobile, onBack, onMove, onLeave, 
             </button>
             <time title={longDate(m.receivedAt)} className="shrink-0 text-[13px] text-nau-fg-dim">{shortDate(m.receivedAt)}</time>
           </div>
+
+          {mail.unsubscribe && !outgoing && <UnsubscribeBar mail={m} info={mail.unsubscribe} onTrashed={() => onLeave(m)} />}
 
           <MailBody text={mail.text} html={mail.html} subject={m.subject} plain={plain} />
 

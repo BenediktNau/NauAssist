@@ -25,6 +25,7 @@ public sealed class SseWriter
             SseToolStarted ts => JsonSerializer.Serialize(new { name = ts.Name }, JsonOptions),
             SseToolFinished tf => JsonSerializer.Serialize(new { name = tf.Name, ok = tf.Ok }, JsonOptions),
             SseProposals p => JsonSerializer.Serialize(p.Slots, JsonOptions),
+            SseNewsletters n => JsonSerializer.Serialize(n.Newsletters, JsonOptions),
             SseDraft d => JsonSerializer.Serialize(new { text = d.Text, subject = d.Subject, recipient = d.Recipient, isNew = d.IsNew }, JsonOptions),
             SseDone d => JsonSerializer.Serialize(new { messageId = d.MessageId }, JsonOptions),
             SseError e => JsonSerializer.Serialize(new { message = e.Message, correlationId = e.CorrelationId, code = e.Code }, JsonOptions),

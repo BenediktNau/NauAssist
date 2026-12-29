@@ -23,6 +23,8 @@ export function shortDate(iso: string, now = new Date()): string {
   return format(d, d.getFullYear() === now.getFullYear() ? "d.M." : "d.M.yy");
 }
 
+export const dayDate = (iso: string) => format(parseISO(iso), "d. MMMM", { locale: de });
+
 export const longDate = (iso: string) => format(parseISO(iso), "EEEE, d. MMMM yyyy, HH:mm", { locale: de });
 
 export function fileSize(bytes: number): string {
@@ -125,6 +127,9 @@ export function forwardContent(mail: FullMail): ComposerContent {
     forwardAttachments: mail.attachments.length > 0,
   };
 }
+
+export const sameSender = (a: { accountId: number; address: string }, b: { accountId: number; address: string }) =>
+  a.accountId === b.accountId && a.address.toLowerCase() === b.address.toLowerCase();
 
 export const emptyRule = (accountId: number | null = null): RuleFields => ({
   name: "",

@@ -1,3 +1,5 @@
+using NauAssist.Backend.Features.Mail.Newsletters;
+
 namespace NauAssist.Backend.Features.Mail.Client;
 
 /// <summary>
@@ -40,7 +42,8 @@ public sealed record MailFull(
     IReadOnlyList<string> References,
     string Text,
     string? Html,
-    IReadOnlyList<MailAttachmentInfo> Attachments);
+    IReadOnlyList<MailAttachmentInfo> Attachments,
+    UnsubscribeInfo? Unsubscribe = null);
 
 public sealed record MailAttachmentContent(string FileName, string ContentType, byte[] Data);
 

@@ -4,6 +4,7 @@ using MimeKit;
 using MimeKit.Utils;
 using NauAssist.Backend.Features.AutonomousAgent.Sources;
 using MailKitImapClient = MailKit.Net.Imap.ImapClient;
+using NauAssist.Backend.Features.Mail.Newsletters;
 
 namespace NauAssist.Backend.Features.Mail.Client;
 
@@ -21,6 +22,9 @@ public sealed class ImapMailClientGateway : IMailClientGateway
     private const MessageSummaryItems ListItems =
         MessageSummaryItems.UniqueId | MessageSummaryItems.Envelope | MessageSummaryItems.Flags
         | MessageSummaryItems.InternalDate | MessageSummaryItems.BodyStructure | MessageSummaryItems.References;
+
+    /// <summary>Höchstens so viele Mails je Ordner für die Newsletter-Übersicht.</summary>
+    private const int MaxNewsletterMails = 2000;
 
     private readonly ImapConnectionPool _pool;
 
@@ -111,13 +115,57 @@ public sealed class ImapMailClientGateway : IMailClientGateway
             return new InboxNews(mark, await ImapMailGateway.FetchSummariesAsync(inbox, uids, ct));
         }, ct);
 
+    public Task<IReadOnlyList<NewsletterMail>> NewslettersAsync(
+        SourceAccount account, IReadOnlyList<string> senders, DateTimeOffset? since, CancellationToken ct) =>
+        _pool.UseAsync<IReadOnlyList<NewsletterMail>>(account, async client =>
+        {
+            var search = senders.Count == 0
+                ? SearchQuery.HeaderContains("List-Unsubscribe", "")
+                : senders.Select(s => (SearchQuery)SearchQuery.FromContains(s)).Aggregate((a, b) => a.Or(b));
+            // IMAP SINCE arbeitet tagesgenau.
+            if (since is { } from) search = search.And(SearchQuery.DeliveredAfter(from.UtcDateTime.Date));
+
+            var request = new FetchRequest(
+                MessageSummaryItems.UniqueId | MessageSummaryItems.Envelope | MessageSummaryItems.Flags | MessageSummaryItems.InternalDate,
+                [.. UnsubscribeInfo.Headers, .. ImapMailGateway.AutomationHeaders]);
+            var result = new List<NewsletterMail>();
+            foreach (var folder in await ImapMailGateway.AllFoldersAsync(client, ct))
+            {
+                var kind = ToInfo(folder).Kind;
+                if (kind is not (null or MailFolders.Inbox or MailFolders.Archive or MailFolders.Junk)
+                    || (kind == MailFolders.Junk && senders.Count == 0))
+                {
+                    continue;
+                }
+                await OpenAsync(client, folder, FolderAccess.ReadOnly, ct);
+                if (folder.Count == 0) continue;
+                var uids = (await folder.SearchAsync(search, ct)).OrderByDescending(u => u.Id).Take(MaxNewsletterMails).ToList();
+                if (uids.Count == 0) continue;
+
+                foreach (var item in await folder.FetchAsync(uids, request, ct))
+                {
+                    if (item.Envelope?.From.Mailboxes.FirstOrDefault() is not { } sender) continue;
+                    var info = UnsubscribeInfo.Read(item.Headers, kind == MailFolders.Junk);
+                    if (info.Method == UnsubscribeMethods.None && !ImapMailGateway.LooksAutomated(item.Headers, sender.Address)) continue;
+                    var flags = item.Flags ?? MessageFlags.None;
+                    result.Add(new NewsletterMail(
+                        folder.FullName, folder.UidValidity, item.UniqueId.Id, ImapMailGateway.NormalizeId(item.Envelope.MessageId),
+                        sender.Address, sender.Name ?? "",
+                        (item.InternalDate ?? item.Envelope.Date ?? DateTimeOffset.MinValue).ToUniversalTime(),
+                        (flags & MessageFlags.Seen) != 0, (flags & MessageFlags.Flagged) != 0, info));
+                }
+            }
+            return result;
+        }, ct);
+
     public Task<MailFull?> OpenAsync(SourceAccount account, string folder, uint uid, CancellationToken ct) =>
         _pool.UseAsync<MailFull?>(account, async client =>
         {
             var target = await RequireAsync(client, folder, ct);
             await OpenAsync(client, target, FolderAccess.ReadOnly, ct);
             var id = new UniqueId(uid);
-            var item = (await target.FetchAsync([id], ListItems, ct)).FirstOrDefault(i => i.UniqueId == id);
+            var request = new FetchRequest(ListItems, UnsubscribeInfo.Headers);
+            var item = (await target.FetchAsync([id], request, ct)).FirstOrDefault(i => i.UniqueId == id);
             if (item?.Envelope is null) return null;
 
             var text = await PartTextAsync(target, id, item.TextBody, ct);
@@ -140,7 +188,8 @@ public sealed class ImapMailClientGateway : IMailClientGateway
                 item.References?.Select(r => ImapMailGateway.NormalizeId(r)!).Where(r => r is not null).ToList() ?? [],
                 text,
                 html,
-                item.Attachments.Select(ToAttachment).ToList());
+                item.Attachments.Select(ToAttachment).ToList(),
+                UnsubscribeInfo.Read(item.Headers, ToInfo(target).Kind == MailFolders.Junk));
         }, ct);
 
     public Task<MailAttachmentContent?> AttachmentAsync(

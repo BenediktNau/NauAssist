@@ -29,6 +29,7 @@ using NauAssist.Backend.Features.Infrastructure.Security;
 using NauAssist.Backend.Features.Infrastructure.Time;
 using NauAssist.Backend.Features.Mail;
 using NauAssist.Backend.Features.Mail.Client;
+using NauAssist.Backend.Features.Mail.Newsletters;
 using NauAssist.Backend.Features.Mail.Rules;
 using NauAssist.Backend.Features.Mail.Rules.Tools;
 using NauAssist.Backend.Features.Mail.Tools;
@@ -298,6 +299,15 @@ builder.Services.AddHostedService(sp => sp.GetRequiredService<MailOutbox>());
 // Bild-Adressen stammen aus fremden Mails ⇒ SSRF-gehärteter Client.
 builder.Services.AddHttpClient(MailEndpoints.ImageClientName, c => c.Timeout = TimeSpan.FromSeconds(15))
     .ConfigurePrimaryHttpMessageHandler(SsrfGuard.CreateGuardedHandler);
+// Newsletter abbestellen: Adressen aus fremden Mails ⇒ SSRF-gehärtet; RFC 8058 sieht keine Weiterleitungen vor.
+builder.Services.AddScoped<UnsubscribedSenders>();
+builder.Services.AddScoped<NewsletterService>();
+builder.Services.AddHttpClient(NewsletterService.HttpClientName, c =>
+    {
+        c.Timeout = TimeSpan.FromSeconds(20);
+        c.DefaultRequestHeaders.UserAgent.ParseAdd("Mozilla/5.0 (compatible; List-Unsubscribe)");
+    })
+    .ConfigurePrimaryHttpMessageHandler(() => SsrfGuard.CreateGuardedHandler(followRedirects: false));
 // Benachrichtigungen: neue Mails und Terminerinnerungen, einstellbar je Nutzer.
 builder.Services.AddScoped<NotificationPreferencesRepository>();
 builder.Services.AddScoped<UserNotifier>();
@@ -317,6 +327,7 @@ if (mailOptions.Enabled)
     builder.Services.AddScoped<ITool, ProposeMailDeletionTool>();
     builder.Services.AddScoped<ITool, ExecuteMailDeletionTool>();
     builder.Services.AddScoped<ITool, RestoreMailTool>();
+    builder.Services.AddScoped<ITool, ShowNewslettersTool>();
     builder.Services.AddScoped<ITool, ListMailRulesTool>();
     builder.Services.AddScoped<ITool, CreateMailRuleTool>();
     builder.Services.AddScoped<ITool, UpdateMailRuleTool>();

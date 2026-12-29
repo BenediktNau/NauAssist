@@ -31,6 +31,7 @@ const TOOL_LABEL: Record<string, string> = {
   dismiss_mail_reminder: "Blendet eine Erinnerung aus",
   propose_mail_deletion: "Bereitet das Löschen vor",
   execute_mail_deletion: "Löscht Mails",
+  show_newsletters: "Sucht Newsletter",
   set_mail_draft: "Schreibt am Entwurf",
   list_mail_rules: "Prüft Mail-Regeln",
   create_mail_rule: "Legt eine Mail-Regel an",

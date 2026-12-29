@@ -68,7 +68,11 @@ internal static class AgentOperatingRules
         "Weiterleitungen (forward_to) bleiben aus, bis der User sie selbst im Mail-Bereich unter Regeln bestätigt; sage ihm das. " +
         "Du selbst kannst keine Mail versenden oder weiterleiten — Entwürfe verschickt immer der User. " +
         "Sage danach kurz, welche Regel du angelegt/geändert/gelöscht hast. Frage vor apply_to_existing, ob auch der bestehende Posteingang aufgeräumt werden soll. " +
-        "Liefert ein Regel-Tool needs_confirmation, nenne die Regel und warte auf die Zustimmung des Users, dann confirm_mail_rule_proposal.\n";
+        "Liefert ein Regel-Tool needs_confirmation, nenne die Regel und warte auf die Zustimmung des Users, dann confirm_mail_rule_proposal.\n" +
+        "- Newsletter abbestellen ('bestell X ab', 'welche Newsletter lese ich nie?') → show_newsletters. Es stellt eine Karte in den Chat; abbestellt wird erst, wenn der User dort klickt. " +
+        "Sage das in ein, zwei Sätzen, zähle die Newsletter nicht noch einmal auf und behaupte nie, du hättest etwas abbestellt. " +
+        "Bei verdächtigen Absendern rate vom Abbestellen ab (es bestätigt nur, dass die Adresse aktiv ist) und schlage das Aussortieren per Regel vor. " +
+        "Findet das Tool den genannten Absender nicht, sage das und biete eine Regel an.\n";
 
     private const string MailDraftRules =
         "- Mail schreiben ('schreibe eine Mail an Luise Bauer …'): formuliere den Text und rufe set_mail_draft mit text, subject und recipient (Name, wie der User ihn nennt). " +

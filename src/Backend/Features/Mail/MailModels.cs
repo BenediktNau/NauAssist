@@ -27,7 +27,8 @@ public sealed record MailSummary(
     DateTimeOffset ReceivedAt,
     bool Seen,
     bool Answered,
-    bool Automated);
+    bool Automated,
+    bool Newsletter = false);
 
 /// <summary>Ergebnis eines Abgleichs: jüngste Mails aus Posteingang und Gesendet.</summary>
 public sealed record MailFetchResult(

@@ -90,6 +90,7 @@ public sealed class CapabilitiesEndpointTests : IClassFixture<TestAppFactory>
         tools.Should().Contain([
             "list_unanswered_mails", "search_mail", "read_mail", "list_mail_folders", "move_mail",
             "dismiss_mail_reminder", "propose_mail_deletion", "execute_mail_deletion", "restore_mail",
+            "show_newsletters",
         ]);
         scope.ServiceProvider.GetRequiredService<MailAssistant>().Should().NotBeNull();
     }

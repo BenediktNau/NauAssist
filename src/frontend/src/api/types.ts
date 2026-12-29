@@ -1,4 +1,4 @@
-import type { NauDraft } from "./mail";
+import type { NauDraft, NewsletterSender } from "./mail";
 // Spiegelt die Backend-DTOs aus ChatEndpoints.cs und RulesEndpoints.cs.
 
 export interface SlotInfo {
@@ -14,6 +14,7 @@ export interface MessageDto {
   sessionId: string;
   role: MessageRole;
   content: string;
+  /** Karte unter der Antwort: `SlotInfo[]` oder `{ newsletters: NewsletterSender[] }`. */
   proposalsJson: string | null;
   incomplete: boolean;
   createdAt: string;
@@ -48,6 +49,7 @@ export type SseEventName =
   | "tool_started"
   | "tool_finished"
   | "proposals"
+  | "newsletters"
   | "draft"
   | "done"
   | "error"
@@ -58,6 +60,7 @@ export type SseEventData =
   | { event: "tool_started"; data: { name: string } }
   | { event: "tool_finished"; data: { name: string; ok: boolean } }
   | { event: "proposals"; data: SlotInfo[] }
+  | { event: "newsletters"; data: NewsletterSender[] }
   | { event: "draft"; data: NauDraft }
   | { event: "done"; data: { messageId: number } }
   | {

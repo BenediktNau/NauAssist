@@ -1,5 +1,6 @@
 using NauAssist.Backend.Features.Agent;
 using NauAssist.Backend.Features.Mail.Client;
+using NauAssist.Backend.Features.Mail.Newsletters;
 
 namespace NauAssist.Backend.Features.Chat;
 
@@ -9,6 +10,8 @@ public sealed record SseToken(string Text) : SseEvent("token");
 public sealed record SseToolStarted(string Name) : SseEvent("tool_started");
 public sealed record SseToolFinished(string Name, bool Ok) : SseEvent("tool_finished");
 public sealed record SseProposals(IReadOnlyList<SlotInfo> Slots) : SseEvent("proposals");
+/// <summary>Alle Newsletter, die dieser Lauf bisher zur Auswahl stellt.</summary>
+public sealed record SseNewsletters(IReadOnlyList<NewsletterSender> Newsletters) : SseEvent("newsletters");
 /// <summary>Neuer Text für den offenen Mail-Entwurf bzw. (IsNew) für einen neuen, ggf. mit gefundenem Empfänger.</summary>
 public sealed record SseDraft(string Text, string? Subject, MailRecipient? Recipient = null, bool IsNew = false) : SseEvent("draft");
 public sealed record SseDone(long MessageId) : SseEvent("done");

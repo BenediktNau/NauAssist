@@ -37,6 +37,7 @@ export const mailKeys = {
   rules: ["mail", "rules"] as const,
   ruleLog: ["mail", "rule-log"] as const,
   proposals: ["mail", "proposals"] as const,
+  unsubscribed: ["mail", "unsubscribed"] as const,
   // Außerhalb von ["mail"]: Dafür öffnet der Server jeden Ordner, das muss nicht nach jeder Änderung sein.
   plusFolders: ["mail-plus-folders"] as const,
   // Außerhalb von ["mail"]: soll nicht bei jeder Änderung neu ans Sprachmodell gehen.
