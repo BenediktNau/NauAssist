@@ -20,17 +20,20 @@ public sealed class ImapObserver : ISourceObserver
 
     private readonly SourceAccountRepository _accounts;
     private readonly SourceCursorRepository _cursors;
+    private readonly MailLogin _login;
     private readonly Func<DateTimeOffset> _clock;
     private readonly ILogger<ImapObserver> _logger;
 
     public ImapObserver(
         SourceAccountRepository accounts,
         SourceCursorRepository cursors,
+        MailLogin login,
         Func<DateTimeOffset> clock,
         ILogger<ImapObserver> logger)
     {
         _accounts = accounts;
         _cursors = cursors;
+        _login = login;
         _clock = clock;
         _logger = logger;
     }
@@ -62,7 +65,7 @@ public sealed class ImapObserver : ISourceObserver
                     creds.ImapPort,
                     creds.ImapSsl ? SecureSocketOptions.SslOnConnect : SecureSocketOptions.StartTlsWhenAvailable,
                     ct);
-                await client.AuthenticateAsync(creds.Username, creds.Password, ct);
+                await _login.AuthenticateAsync(client, creds, account.Id, ct);
 
                 foreach (var folderName in account.Allowlist)
                 {

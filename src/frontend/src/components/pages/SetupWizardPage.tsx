@@ -14,6 +14,7 @@ import {
 import type { CalendarSettings } from "@/api/calendar-settings";
 import { getCapabilities } from "@/api/capabilities";
 import { CalendarSection, LlmSection } from "@/components/pages/SettingsPage";
+import { microsoftReturn } from "@/lib/microsoftReturn";
 import { ImapSection } from "@/components/settings/ImapSection";
 import { WhatsAppSection } from "@/components/settings/WhatsAppSection";
 
@@ -46,7 +47,7 @@ export function SetupWizardPage({ onNavigate }: SetupWizardPageProps) {
   const capsQuery = useQuery({ queryKey: queryKeys.capabilities, queryFn: getCapabilities });
 
   // Start beim ersten offenen Pflichtschritt: ohne Modell immer ①.
-  const [step, setStep] = useState<StepKey>("model");
+  const [step, setStep] = useState<StepKey>(() => (microsoftReturn.get() ? "mail" : "model"));
 
   const refetchStatus = status.refetch;
   useEffect(() => {
@@ -125,7 +126,7 @@ export function SetupWizardPage({ onNavigate }: SetupWizardPageProps) {
               HIER ERGÄNZEN.
             </div>
           )}
-          <ImapSection anchor="setup-imap" />
+          <ImapSection anchor="setup-imap" inSetup />
         </div>
       );
       break;

@@ -1,5 +1,6 @@
 using System.Net.Sockets;
 using System.Security.Authentication;
+using NauAssist.Backend.Features.AutonomousAgent.Sources.Imap;
 
 namespace NauAssist.Backend.Features.Infrastructure.Security;
 
@@ -13,6 +14,7 @@ public static class SafeError
     public static string Describe(Exception ex) => ex switch
     {
         OperationCanceledException or TimeoutException => "Zeitüberschreitung — der Server hat nicht rechtzeitig geantwortet.",
+        MailLoginException => ex.Message,
         AuthenticationException or MailKit.Security.AuthenticationException =>
             "Anmeldung fehlgeschlagen — bitte Benutzername und Passwort prüfen.",
         MailKit.Security.SslHandshakeException => "TLS-Verbindung fehlgeschlagen — bitte Port und SSL/StartTLS-Einstellung prüfen.",

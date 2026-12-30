@@ -24,6 +24,8 @@ Ein .NET-Container liefert API und Frontend, die Daten liegen in einer SQLite-Da
   Vorschlag im Entwurf, und der Schnellchat kennt die offene Mail. Bei „Schreibe eine Mail an …“ sucht Nau
   die Adresse in den bisherigen Mails. Gesendet wird nur auf Klick. Newsletter
   lassen sich mit einem Klick abbestellen, in der Mail oder über eine Auswahl im Chat.
+  Outlook- und Microsoft-365-Postfächer verbindet man über „Mit Microsoft anmelden“. Dafür trägt der Admin
+  NauAssist einmal bei Microsoft ein; die Anleitung steht unter Einstellungen → E-Mail.
 - **Terminvorschläge:** Liest E-Mail (IMAP) und WhatsApp auf Terminanfragen, schlägt freie Zeiten vor
   und schreibt einen Antwortentwurf. Bestätigte Termine trägst du mit einem Klick ein.
   Vorschläge stehen gestrichelt im Kalender und melden sich als Hinweis in der App.

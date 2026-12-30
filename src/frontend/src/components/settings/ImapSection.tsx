@@ -1,4 +1,8 @@
+import { FormRow, Input } from "@/components/settings/formFields";
+import { AdminConsentLink, MicrosoftLogin } from "@/components/settings/MicrosoftLogin";
 import { SectionHead } from "@/components/settings/SectionHead";
+import { startMicrosoftLogin } from "@/api/microsoft-mail";
+import { microsoftReturn } from "@/lib/microsoftReturn";
 import { useQueryClient } from "@tanstack/react-query";
 import { queryKeys } from "@/hooks/queries";
 import { useEffect, useState } from "react";
@@ -17,15 +21,20 @@ import {
 
 interface ImapSectionProps {
   anchor: string;
+  /** Im Einrichtungs-Assistenten: Von Microsoft geht es dorthin zurück. */
+  inSetup?: boolean;
 }
 
-export function ImapSection({ anchor }: ImapSectionProps) {
+export function ImapSection({ anchor, inSetup = false }: ImapSectionProps) {
   const queryClient = useQueryClient();
   const mailAccounts = useMailAccounts();
   const [accounts, setAccounts] = useState<SourceAccountDto[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
+
+  const [returned] = useState(microsoftReturn.get);
+  useEffect(() => microsoftReturn.clear, []);
 
   const reload = async () => {
     setLoading(true);
@@ -56,12 +65,21 @@ export function ImapSection({ anchor }: ImapSectionProps) {
         title="Postfächer."
         kicker={
           <>
-            IMAP fürs Lesen, SMTP für Antworten. Für Gmail braucht's ein App-Passwort (2FA →
-            Sicherheit → App-Passwörter). Du wählst pro Account, welche Ordner der Agent beobachten
-            darf.
+            Outlook, Gmail oder jedes andere Postfach mit IMAP. Du wählst pro Postfach, welche Ordner
+            der Agent beobachten darf.
           </>
         }
       />
+
+      {returned && (
+        <div
+          role="status"
+          className={`mb-4 rounded-xl border bg-white/[0.02] px-4 py-3 text-sm leading-relaxed ${returned.ok ? "border-nau-accent text-nau-fg" : "border-nau-danger text-nau-danger"}`}
+        >
+          {returned.text}
+          {returned.needsConsent && <AdminConsentLink />}
+        </div>
+      )}
 
       {error && (
         <div className="mb-4 rounded-xl border border-nau-danger bg-white/[0.02] px-4 py-3 font-mono text-[11px] tracking-mono text-nau-danger">
@@ -79,6 +97,7 @@ export function ImapSection({ anchor }: ImapSectionProps) {
             <ImapAccountCard
               key={a.id}
               account={a}
+              inSetup={inSetup}
               color={mailAccounts.all.find((m) => m.id === a.id)?.color ?? "#888885"}
               onChanged={reload}
             />
@@ -88,7 +107,8 @@ export function ImapSection({ anchor }: ImapSectionProps) {
 
       <div className="mt-5">
         {adding ? (
-          <AddImapForm
+          <AddAccount
+            inSetup={inSetup}
             onCreated={async () => {
               setAdding(false);
               await reload();
@@ -122,12 +142,13 @@ const COLORS: [string, string][] = [
 
 interface AccountCardProps {
   account: SourceAccountDto;
+  inSetup: boolean;
   /** Erkennungsfarbe im Mail-Bereich. */
   color: string;
   onChanged: () => Promise<void>;
 }
 
-function ImapAccountCard({ account, color, onChanged }: AccountCardProps) {
+function ImapAccountCard({ account, inSetup, color, onChanged }: AccountCardProps) {
   const [folders, setFolders] = useState<string[] | null>(null);
   const [draftAllowlist, setDraftAllowlist] = useState<string[]>(account.allowlist);
   const [loadingFolders, setLoadingFolders] = useState(false);
@@ -170,6 +191,16 @@ function ImapAccountCard({ account, color, onChanged }: AccountCardProps) {
     try {
       await updateSourceAccount(account.id, { enabled: !account.enabled });
       await onChanged();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    }
+  };
+
+  const signInAgain = async () => {
+    setError(null);
+    try {
+      microsoftReturn.leave(inSetup);
+      await startMicrosoftLogin(account.credentials.username ?? "");
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     }
@@ -249,6 +280,15 @@ function ImapAccountCard({ account, color, onChanged }: AccountCardProps) {
         >
           {expanded ? "SCHLIESSEN" : "ORDNER VERWALTEN"}
         </button>
+        {account.credentials.login === "microsoft" && (
+          <button
+            type="button"
+            onClick={() => void signInAgain()}
+            className="min-h-10 cursor-pointer rounded-xl border border-nau-line bg-transparent px-3 py-2 font-mono text-[11px] tracking-mono-wide text-nau-fg-dim transition-colors hover:border-nau-accent hover:text-nau-accent"
+          >
+            NEU ANMELDEN
+          </button>
+        )}
         <button
           type="button"
           onClick={toggleEnabled}
@@ -329,12 +369,59 @@ interface AddFormProps {
   onCancel: () => void;
 }
 
-function AddImapForm({ onCreated, onCancel }: AddFormProps) {
+type Provider = "microsoft" | "gmail" | "other";
+
+const PROVIDERS: { key: Provider; label: string }[] = [
+  { key: "microsoft", label: "Outlook / Microsoft 365" },
+  { key: "gmail", label: "Gmail" },
+  { key: "other", label: "Anderes" },
+];
+
+/** Der Anbieter entscheidet, was man überhaupt eingeben muss. */
+function AddAccount({ inSetup, onCreated, onCancel }: AddFormProps & { inSetup: boolean }) {
+  const [provider, setProvider] = useState<Provider | null>(null);
+
+  return (
+    <div className="rounded-xl border border-nau-line bg-white/[0.02] p-4">
+      <div className="mb-3 font-mono text-[11px] tracking-mono-wide text-nau-fg-dim">// NEUES POSTFACH</div>
+      <div className="grid grid-cols-1 gap-2 sm:grid-cols-3" role="group" aria-label="Anbieter">
+        {PROVIDERS.map((p) => (
+          <button
+            key={p.key}
+            type="button"
+            aria-pressed={provider === p.key}
+            onClick={() => setProvider(p.key)}
+            className={`min-h-11 cursor-pointer rounded-xl border bg-transparent px-3 py-2.5 font-sans text-sm transition-colors hover:border-nau-accent ${provider === p.key ? "border-nau-accent text-nau-accent" : "border-nau-line text-nau-fg"}`}
+          >
+            {p.label}
+          </button>
+        ))}
+      </div>
+      <div className="mt-4">
+        {provider === "microsoft" ? (
+          <MicrosoftLogin inSetup={inSetup} onCancel={onCancel} />
+        ) : provider ? (
+          <AddImapForm key={provider} gmail={provider === "gmail"} onCreated={onCreated} onCancel={onCancel} />
+        ) : (
+          <button
+            type="button"
+            onClick={onCancel}
+            className="min-h-11 cursor-pointer rounded-xl border border-nau-line bg-transparent px-4 py-2.5 font-mono text-[11px] tracking-mono-wide text-nau-fg-dim transition-colors hover:text-nau-fg"
+          >
+            ABBRECHEN
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function AddImapForm({ gmail, onCreated, onCancel }: AddFormProps & { gmail: boolean }) {
   const [displayName, setDisplayName] = useState("");
-  const [imapHost, setImapHost] = useState("imap.gmail.com");
+  const [imapHost, setImapHost] = useState(gmail ? "imap.gmail.com" : "");
   const [imapPort, setImapPort] = useState("993");
   const [imapSsl, setImapSsl] = useState(true);
-  const [smtpHost, setSmtpHost] = useState("smtp.gmail.com");
+  const [smtpHost, setSmtpHost] = useState(gmail ? "smtp.gmail.com" : "");
   const [smtpPort, setSmtpPort] = useState("587");
   const [smtpStartTls, setSmtpStartTls] = useState(true);
   const [username, setUsername] = useState("");
@@ -354,7 +441,8 @@ function AddImapForm({ onCreated, onCancel }: AddFormProps) {
     smtpPort: parseInt(smtpPort, 10),
     smtpStartTls,
     username: username.trim(),
-    password,
+    // Google zeigt App-Passwörter in Vierergruppen; die Leerzeichen gehören nicht dazu.
+    password: gmail ? password.replace(/\s/g, "") : password,
     fromName: fromName.trim() || undefined,
   });
 
@@ -391,62 +479,78 @@ function AddImapForm({ onCreated, onCancel }: AddFormProps) {
     setAllowlist((prev) => (prev.includes(f) ? prev.filter((x) => x !== f) : [...prev, f]));
 
   return (
-    <div className="rounded-xl border border-nau-line bg-white/[0.02] p-4">
-      <div className="mb-3 font-mono text-[11px] tracking-mono-wide text-nau-fg-dim">
-        // NEUES POSTFACH
-      </div>
+    <div>
+      {gmail && (
+        <p className="mb-3 text-sm leading-relaxed text-nau-fg">
+          Dein normales Google-Passwort geht hier nicht. Erstelle unter{" "}
+          <a
+            href="https://myaccount.google.com/apppasswords"
+            target="_blank"
+            rel="noreferrer"
+            className="text-nau-accent underline"
+          >
+            myaccount.google.com/apppasswords
+          </a>{" "}
+          ein App-Passwort und trag es unten ein. Dafür muss in deinem Google-Konto die Bestätigung in zwei Schritten an
+          sein.
+        </p>
+      )}
       <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
         <FormRow label="Anzeigename">
-          <Input value={displayName} onChange={setDisplayName} placeholder="z.B. Privat-Gmail" />
+          <Input value={displayName} onChange={setDisplayName} placeholder="z.B. Privat" />
         </FormRow>
         <FormRow label="E-Mail / Username">
           <Input value={username} onChange={setUsername} placeholder="you@example.com" />
         </FormRow>
-        <FormRow label="Passwort / App-Passwort">
+        <FormRow label={gmail ? "App-Passwort" : "Passwort"}>
           <Input value={password} onChange={setPassword} type="password" placeholder="••••" />
         </FormRow>
         <FormRow label="Absender-Name (optional)">
           <Input value={fromName} onChange={setFromName} placeholder="z.B. Benedikt Nau" />
         </FormRow>
-        <FormRow label="IMAP-Host">
-          <Input value={imapHost} onChange={setImapHost} />
-        </FormRow>
-        <FormRow label="IMAP-Port">
-          <div className="flex items-center gap-3">
-            <Input value={imapPort} onChange={setImapPort} className="max-w-[120px]" />
-            <label className="flex items-center gap-2 font-mono text-[11px] text-nau-fg-dim">
-              <input
-                type="checkbox"
-                checked={imapSsl}
-                onChange={(e) => setImapSsl(e.target.checked)}
-              />
-              SSL
-            </label>
-          </div>
-        </FormRow>
-        <FormRow label="SMTP-Host">
-          <Input value={smtpHost} onChange={setSmtpHost} />
-        </FormRow>
-        <FormRow label="SMTP-Port">
-          <div className="flex items-center gap-3">
-            <Input value={smtpPort} onChange={setSmtpPort} className="max-w-[120px]" />
-            <label className="flex items-center gap-2 font-mono text-[11px] text-nau-fg-dim">
-              <input
-                type="checkbox"
-                checked={smtpStartTls}
-                onChange={(e) => setSmtpStartTls(e.target.checked)}
-              />
-              STARTTLS
-            </label>
-          </div>
-        </FormRow>
+        {!gmail && (
+          <>
+            <FormRow label="IMAP-Host">
+              <Input value={imapHost} onChange={setImapHost} />
+            </FormRow>
+            <FormRow label="IMAP-Port">
+              <div className="flex items-center gap-3">
+                <Input value={imapPort} onChange={setImapPort} className="max-w-[120px]" />
+                <label className="flex items-center gap-2 font-mono text-[11px] text-nau-fg-dim">
+                  <input
+                    type="checkbox"
+                    checked={imapSsl}
+                    onChange={(e) => setImapSsl(e.target.checked)}
+                  />
+                  SSL
+                </label>
+              </div>
+            </FormRow>
+            <FormRow label="SMTP-Host">
+              <Input value={smtpHost} onChange={setSmtpHost} />
+            </FormRow>
+            <FormRow label="SMTP-Port">
+              <div className="flex items-center gap-3">
+                <Input value={smtpPort} onChange={setSmtpPort} className="max-w-[120px]" />
+                <label className="flex items-center gap-2 font-mono text-[11px] text-nau-fg-dim">
+                  <input
+                    type="checkbox"
+                    checked={smtpStartTls}
+                    onChange={(e) => setSmtpStartTls(e.target.checked)}
+                  />
+                  STARTTLS
+                </label>
+              </div>
+            </FormRow>
+          </>
+        )}
       </div>
 
       <div className="mt-4 flex flex-wrap gap-2">
         <button
           type="button"
           onClick={connect}
-          disabled={busy || !imapHost || !username || !password}
+          disabled={busy || !imapHost || !smtpHost || !username || !password}
           className="min-h-11 cursor-pointer rounded-xl border border-nau-line bg-transparent px-4 py-2.5 font-mono text-[11px] tracking-mono-wide text-nau-fg transition-colors hover:border-nau-accent hover:text-nau-accent disabled:opacity-40"
         >
           {busy && folders === null ? "VERBINDE …" : "VERBINDEN & ORDNER LADEN"}
@@ -503,38 +607,5 @@ function AddImapForm({ onCreated, onCancel }: AddFormProps) {
         </div>
       )}
     </div>
-  );
-}
-
-function FormRow({ label, children }: { label: string; children: React.ReactNode }) {
-  return (
-    <label className="flex flex-col gap-1">
-      <span className="font-mono text-[11px] tracking-mono text-nau-fg-dim">{label}</span>
-      {children}
-    </label>
-  );
-}
-
-function Input({
-  value,
-  onChange,
-  placeholder,
-  type = "text",
-  className = "",
-}: {
-  value: string;
-  onChange: (v: string) => void;
-  placeholder?: string;
-  type?: "text" | "password";
-  className?: string;
-}) {
-  return (
-    <input
-      type={type}
-      value={value}
-      onChange={(e) => onChange(e.target.value)}
-      placeholder={placeholder}
-      className={`min-h-11 w-full border border-nau-line bg-white/[0.03] px-3.5 py-3 font-sans text-sm text-nau-fg ${className}`}
-    />
   );
 }

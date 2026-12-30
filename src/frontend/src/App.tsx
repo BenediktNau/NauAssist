@@ -21,6 +21,7 @@ import type { Notice } from "@/api/notifications";
 import { parseDeepLink } from "@/lib/deepLink";
 import { INBOX, useMailState } from "@/lib/mailContext";
 import { NavigationContext, type Navigation } from "@/lib/navigation";
+import { microsoftReturn } from "@/lib/microsoftReturn";
 import { pendingPairing } from "@/lib/pendingPairing";
 import { useToast } from "@/lib/toastContext";
 import { useProactiveEvents } from "@/hooks/useProactiveEvents";
@@ -97,7 +98,7 @@ function Pages() {
     // URL bleibt überall "/", gesteuert wird nur über den History-State. Den
     // Deep-Link-Param entfernen, damit ein Reload nicht erneut dorthin springt.
     const params = new URLSearchParams(window.location.search);
-    for (const name of ["suggestion", "mail", "day"]) params.delete(name);
+    for (const name of ["suggestion", "mail", "day", "microsoft"]) params.delete(name);
     const search = params.toString();
     const cleanUrl =
       window.location.pathname + (search ? `?${search}` : "") + window.location.hash;
@@ -124,9 +125,11 @@ function Pages() {
     showPage(next);
   }, [showPage]);
 
-  // Mitten in der WhatsApp-Kopplung neu geladen: dorthin zurück.
+  // Mitten in der WhatsApp-Kopplung neu geladen oder von der Microsoft-Anmeldung zurück: dorthin.
   useEffect(() => {
-    if (pendingPairing.get()) navigate("settings");
+    const microsoft = microsoftReturn.get();
+    if (microsoft?.inSetup) navigate("setup");
+    else if (microsoft || pendingPairing.get()) navigate("settings");
   }, [navigate]);
 
   const navigation = useMemo<Navigation>(
