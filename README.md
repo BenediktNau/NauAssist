@@ -27,7 +27,8 @@ Ein .NET-Container liefert API und Frontend, die Daten liegen in einer SQLite-Da
   Outlook- und Microsoft-365-Postfächer verbindet man über „Mit Microsoft anmelden“. Dafür trägt der Admin
   NauAssist einmal bei Microsoft ein; die Anleitung steht unter Einstellungen → E-Mail.
 - **Terminvorschläge:** Liest E-Mail (IMAP) und WhatsApp auf Terminanfragen, schlägt freie Zeiten vor
-  und schreibt einen Antwortentwurf. Bestätigte Termine trägst du mit einem Klick ein.
+  und schreibt einen Antwortentwurf. Vorher schlägt Nau in Kalender, freigegebenen Chats und Mails nach,
+  ob es um etwas geht, das schon feststeht. Bestätigte Termine trägst du mit einem Klick ein.
   Vorschläge stehen gestrichelt im Kalender und melden sich als Hinweis in der App.
 - **Chat-Suche:** Findet Absprachen in deinen WhatsApp-Chats („Wann war der Arzttermin?“).
 - **Fotos:** Liest Fotos, die du im Chat mitschickst, und auf Nachfrage Fotos aus freigegebenen

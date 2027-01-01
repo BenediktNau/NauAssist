@@ -36,7 +36,7 @@ public sealed class LookupFreeSlotsHandler : IRequestHandler<LookupFreeSlotsRequ
 
         var rules = await _ruleRepo.ListAllAsync(cancellationToken);
         var events = await _calendar.GetEventsAsync(request.From, request.To, cancellationToken);
-        var candidates = _calculator.Calculate(request.From, request.To, events, request.DurationMinutes);
+        var candidates = _calculator.Calculate(request.From, request.To, events, request.DurationMinutes, request.Window);
         var annotations = _applicator.Annotate(candidates, rules);
 
         return new LookupFreeSlotsResponse(annotations);

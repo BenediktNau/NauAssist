@@ -5,7 +5,9 @@ using System.Globalization;
 using Mediator;
 using Microsoft.Extensions.Logging;
 using NauAssist.Backend.Features.AutonomousAgent.Classification;
+using NauAssist.Backend.Features.AutonomousAgent.Context;
 using NauAssist.Backend.Features.AutonomousAgent.Push;
+using NauAssist.Backend.Features.Calendar;
 using NauAssist.Backend.Features.Calendar.GetCalendarRange;
 using NauAssist.Backend.Features.Calendar.LookupFreeSlots;
 using NauAssist.Backend.Features.Infrastructure.Time;
@@ -15,7 +17,8 @@ using NauAssist.Backend.Features.Settings;
 namespace NauAssist.Backend.Features.AutonomousAgent;
 
 /// <summary>
-/// Verarbeitet pro Tick die Rohsignale: Cheap-Filter → Classifier → Slot-Suche → Suggestion.
+/// Verarbeitet pro Tick die Rohsignale: Cheap-Filter → Classifier → Zusammenhang nachschlagen und
+/// damit erneut einstufen → Slot-Suche → Suggestion.
 /// Thread-Awareness: existiert für die gleiche Quelle+SourceRef eine offene Suggestion
 /// (< 24 h), wird sie aktualisiert statt eine neue angelegt.
 /// </summary>
@@ -27,6 +30,7 @@ public sealed class AutonomousReasoner
     private const int MaxSlotsPerSuggestion = 3;
 
     private readonly IntentClassifier _classifier;
+    private readonly MessageContextFinder _context;
     private readonly IMediator _mediator;
     private readonly SuggestionRepository _suggestions;
     private readonly IAppSettingsRepository _settings;
@@ -41,6 +45,7 @@ public sealed class AutonomousReasoner
 
     public AutonomousReasoner(
         IntentClassifier classifier,
+        MessageContextFinder context,
         IMediator mediator,
         SuggestionRepository suggestions,
         IAppSettingsRepository settings,
@@ -55,6 +60,7 @@ public sealed class AutonomousReasoner
         _broker = broker;
         _user = user;
         _classifier = classifier;
+        _context = context;
         _mediator = mediator;
         _suggestions = suggestions;
         _settings = settings;
@@ -117,11 +123,18 @@ public sealed class AutonomousReasoner
 
             if (result.Confidence < ConfidenceThreshold) continue;
 
+            CalendarEvent? related = null;
+            if (result.Intent == Intents.ScheduleRequest)
+            {
+                (result, related) = await ReconsiderAsync(signal, result, persona, ct);
+                if (result.Confidence < ConfidenceThreshold) continue;
+            }
+
             try
             {
                 bool? didCreate = result.Intent switch
                 {
-                    Intents.ScheduleRequest => await CreateOrUpdateSuggestionAsync(signal, result, ct),
+                    Intents.ScheduleRequest => await CreateOrUpdateSuggestionAsync(signal, result, related, ct),
                     Intents.EventConfirmation => await CreateOrUpdateEventSuggestionAsync(signal, result, ct),
                     _ => null,
                 };
@@ -137,36 +150,46 @@ public sealed class AutonomousReasoner
         return new Outcome(classified, created, updated, personaUpdates);
     }
 
+    /// <summary>
+    /// Zweiter Blick auf eine Anfrage, jetzt mit Kalender, Chatverlauf und Mails: Oft steht der Anlass schon
+    /// fest, und geratene Zeiten wären Unsinn. Klappt das nicht, gilt die erste Einstufung.
+    /// </summary>
+    private async Task<(ClassificationResult Result, CalendarEvent? Related)> ReconsiderAsync(
+        RawSignal signal, ClassificationResult first, string persona, CancellationToken ct)
+    {
+        try
+        {
+            if (await _context.FindAsync(signal, first.SearchTerms ?? [], ct) is not { } context) return (first, null);
+            if (await _classifier.ClassifyAsync(signal, persona, ct, context.Text) is not { } second) return (first, null);
+            // Nur ein Termin, der wirklich im Kalender steht, darf genannt werden.
+            return (second, context.Events.GetValueOrDefault(second.RelatedEvent?.Trim().ToUpperInvariant() ?? ""));
+        }
+        catch (Exception ex) when (!ct.IsCancellationRequested)
+        {
+            _logger.LogWarning(ex, "Zusammenhang für {Source}/{Ref} nicht ermittelt.", signal.Source, signal.SourceRef);
+            return (first, null);
+        }
+    }
+
     /// <summary>Liefert true wenn eine neue Suggestion angelegt wurde, false wenn eine bestehende aktualisiert wurde.</summary>
     private async Task<bool> CreateOrUpdateSuggestionAsync(
         RawSignal signal,
         ClassificationResult cls,
+        CalendarEvent? related,
         CancellationToken ct)
     {
-        var snap = _clockContext.Build();
-        var (from, to) = MapDateHint(cls.DateHint, snap);
-
-        // Slot-Suche darf nicht in der Vergangenheit starten.
-        var now = _clock();
-        if (from < now) from = now;
-        if (to <= from)
+        IReadOnlyList<SuggestionSlot> slots = [];
+        if (cls.NeedsSlots && related is null)
         {
-            _logger.LogDebug("Date-Hint '{Hint}' ergibt leeren Zeitraum — übersprungen.", cls.DateHint);
-            return false;
+            slots = await FindSlotsAsync(cls, ct);
+            if (slots.Count == 0) return false;
         }
 
-        var duration = cls.DurationMinutes is > 0 ? cls.DurationMinutes.Value : DefaultDurationMinutes;
-        var response = await _mediator.Send(new LookupFreeSlotsRequest(from, to, duration), ct);
-        var slots = PickSpreadSlots(response.Annotations, MaxSlotsPerSuggestion);
-        if (slots.Count == 0)
-        {
-            _logger.LogInformation(
-                "Keine freien Slots im Bereich {From:o}…{To:o} ({Duration} min) — keine Suggestion erstellt.",
-                from, to, duration);
-            return false;
-        }
-
-        var draft = cls.DraftReply ?? "Hey, [SLOT] passt mir gut.";
+        // Ohne Zeitvorschläge bleibt der Platzhalter sonst im Text stehen.
+        var draft = slots.Count > 0
+            ? cls.DraftReply ?? "Hey, [SLOT] passt mir gut."
+            : cls.DraftReply is { } text && !text.Contains("[SLOT]") ? text : string.Empty;
+        var metadata = WithContext(signal.Metadata, cls, related);
         var now2 = _clock();
 
         var existing = await _suggestions.FindOpenByThreadAsync(
@@ -182,7 +205,7 @@ public sealed class AutonomousReasoner
                 quotedText: TruncateQuote(signal.Text),
                 slots: slots,
                 draftReply: draft,
-                replyMetadata: signal.Metadata,
+                replyMetadata: metadata,
                 now: now2,
                 ct: ct);
             _logger.LogInformation("Suggestion {Id} im Thread {Source}/{Ref} aktualisiert.",
@@ -199,7 +222,7 @@ public sealed class AutonomousReasoner
             quotedText: TruncateQuote(signal.Text),
             slots: slots,
             draftReply: draft,
-            replyMetadata: signal.Metadata,
+            replyMetadata: metadata,
             now: now2,
             ct: ct);
         _logger.LogInformation("Neue Suggestion {Id} aus {Source}/{Ref}: \"{Topic}\".",
@@ -208,6 +231,76 @@ public sealed class AutonomousReasoner
         // Push nur bei *neuer* Suggestion — Thread-Updates pingen nicht erneut.
         await TryPushAsync(created, ct);
         return true;
+    }
+
+    private async Task<IReadOnlyList<SuggestionSlot>> FindSlotsAsync(ClassificationResult cls, CancellationToken ct)
+    {
+        var (from, to) = MapDateHint(cls.DateHint, _clockContext.Build());
+
+        // Slot-Suche darf nicht in der Vergangenheit starten, und niemand verabredet sich für 16:41 Uhr.
+        var earliest = NextHalfHour(_clock());
+        if (from < earliest) from = earliest;
+        if (to <= from)
+        {
+            _logger.LogDebug("Date-Hint '{Hint}' ergibt leeren Zeitraum — übersprungen.", cls.DateHint);
+            return [];
+        }
+
+        var duration = cls.DurationMinutes is > 0 ? cls.DurationMinutes.Value : DefaultDurationMinutes;
+        var response = await _mediator.Send(
+            new LookupFreeSlotsRequest(from, to, duration, MapTimeOfDay(cls.TimeOfDay, cls.DateHint, duration)), ct);
+        var slots = PickSpreadSlots(response.Annotations, MaxSlotsPerSuggestion);
+        if (slots.Count == 0)
+        {
+            _logger.LogInformation(
+                "Keine freien Slots im Bereich {From:o}…{To:o} ({Duration} min) — keine Suggestion erstellt.",
+                from, to, duration);
+        }
+        return slots;
+    }
+
+    private static DateTimeOffset NextHalfHour(DateTimeOffset at)
+    {
+        var step = TimeSpan.FromMinutes(30).Ticks;
+        return new DateTimeOffset((at.Ticks + step - 1) / step * step, at.Offset);
+    }
+
+    /// <summary>null = in den Arbeitszeiten suchen. Abends und am Wochenende lägen die sonst immer daneben.</summary>
+    internal static DayWindow? MapTimeOfDay(string? timeOfDay, string? dateHint, int durationMinutes)
+    {
+        switch (timeOfDay?.Trim().ToLowerInvariant())
+        {
+            case "morning": return new(new(8, 0), new(12, 0));
+            case "noon": return new(new(12, 0), new(14, 0));
+            case "afternoon": return new(new(14, 0), new(18, 0));
+            case "evening": return new(new(18, 0), new(23, 0));
+        }
+        if (TimeOnly.TryParseExact(timeOfDay?.Trim(), "HH:mm", CultureInfo.InvariantCulture, DateTimeStyles.None, out var at))
+        {
+            var end = at.AddMinutes(durationMinutes, out var wrapped);
+            return new(at, wrapped > 0 ? new TimeOnly(23, 59) : end);
+        }
+        return dateHint?.Trim().ToLowerInvariant() is "this_weekend" or "next_weekend" ? new(new(10, 0), new(20, 0)) : null;
+    }
+
+    public const string RelatedTitleKey = "relatedEventTitle";
+    public const string RelatedWhenKey = "relatedEventWhen";
+    public const string RelatedStartKey = "relatedEventStart";
+    public const string ContextNoteKey = "contextNote";
+
+    private IReadOnlyDictionary<string, string>? WithContext(
+        IReadOnlyDictionary<string, string>? metadata, ClassificationResult cls, CalendarEvent? related)
+    {
+        if (related is null && cls.ContextNote is null) return metadata;
+        var result = metadata is null ? new Dictionary<string, string>() : new Dictionary<string, string>(metadata);
+        if (related is not null)
+        {
+            result[RelatedTitleKey] = related.Title;
+            result[RelatedWhenKey] = MessageContextFinder.When(related, _zone);
+            result[RelatedStartKey] = related.Start.ToString("o", CultureInfo.InvariantCulture);
+        }
+        if (cls.ContextNote is { } note) result[ContextNoteKey] = TruncateQuote(note);
+        return result;
     }
 
     /// <summary>Schlüssel im <c>ReplyMetadata</c> einer Termin-Empfehlung: Ort des Termins.</summary>
@@ -347,8 +440,8 @@ public sealed class AutonomousReasoner
             var title = isEvent
                 ? "Termin erkannt – eintragen?"
                 : string.IsNullOrEmpty(s.Requester)
-                    ? "Neue Termin-Anfrage"
-                    : $"Termin-Anfrage von {s.Requester}";
+                    ? "Neue Anfrage"
+                    : $"Anfrage von {s.Requester}";
             var body = isEvent
                 ? $"{s.Topic} · {TimeZoneInfo.ConvertTime(s.Slots[0].Start, _zone).ToString("ddd, d.M. HH:mm", CultureInfo.GetCultureInfo("de-DE"))} Uhr"
                 : s.Topic ?? TruncateQuote(s.QuotedText ?? "");

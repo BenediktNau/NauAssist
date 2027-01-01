@@ -22,6 +22,7 @@ public static class SuggestionsEndpoints
             string? status,
             int? take,
             SuggestionRepository repo,
+            Func<DateTimeOffset> clock,
             CancellationToken ct) =>
         {
             SuggestionStatus? filter = null;
@@ -38,7 +39,9 @@ public static class SuggestionsEndpoints
             }
 
             var items = await repo.ListAsync(filter, take ?? 100, ct);
-            return Results.Ok(items.Select(ToDto));
+            var now = clock();
+            // Der Agent räumt nur alle paar Minuten auf; bis dahin nichts Vergangenes als offen zeigen.
+            return Results.Ok(items.Where(s => s.Status != SuggestionStatus.Pending || !s.IsPast(now)).Select(ToDto));
         });
 
         group.MapGet("/{id:long}", async (long id, SuggestionRepository repo, CancellationToken ct) =>
@@ -261,7 +264,14 @@ public static class SuggestionsEndpoints
         s.UpdatedAt,
         s.RespondedAt,
         EventLocation(s),
-        s.Source == ImapObserver.SourceKey ? s.ReplyMetadata?.GetValueOrDefault("messageId") : null);
+        s.Source == ImapObserver.SourceKey ? s.ReplyMetadata?.GetValueOrDefault("messageId") : null,
+        s.ReplyMetadata?.GetValueOrDefault(AutonomousReasoner.RelatedTitleKey) is { } title
+            ? new RelatedEventDto(
+                title,
+                s.ReplyMetadata.GetValueOrDefault(AutonomousReasoner.RelatedWhenKey) ?? "",
+                s.ReplyMetadata.GetValueOrDefault(AutonomousReasoner.RelatedStartKey) ?? "")
+            : null,
+        s.ReplyMetadata?.GetValueOrDefault(AutonomousReasoner.ContextNoteKey));
 
     private static string? EventLocation(Suggestion s) =>
         s.ReplyMetadata is not null
@@ -293,7 +303,11 @@ public static class SuggestionsEndpoints
         DateTimeOffset UpdatedAt,
         DateTimeOffset? RespondedAt,
         string? EventLocation,
-        string? MailMessageId);
+        string? MailMessageId,
+        RelatedEventDto? RelatedEvent,
+        string? ContextNote);
+
+    private sealed record RelatedEventDto(string Title, string When, string Start);
 
     private sealed record SlotDto(DateTimeOffset Start, DateTimeOffset End, string? Note);
 }

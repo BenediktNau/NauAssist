@@ -131,12 +131,13 @@ export function SuggestionCard({ suggestion, ...base }: CardProps & { suggestion
       setPicking(false);
     }
   };
-  const inCalendar = slot && (
+  const day = slot?.start ?? suggestion.relatedEvent?.start;
+  const inCalendar = day && (
     <Btn
       icon={CalendarDays}
       onClick={() => {
         base.onHide();
-        showDay(parseISO(slot.start));
+        showDay(parseISO(day));
       }}
     >
       Im Kalender
@@ -186,6 +187,13 @@ export function SuggestionCard({ suggestion, ...base }: CardProps & { suggestion
     children: (
       <>
         {suggestion.quotedText && <p className="line-clamp-3 text-sm text-nau-fg-dim">{suggestion.quotedText.replace(/^Subject: ([^\n]*)\n+/, "„$1“ ").replace(/^Subject: /, "")}</p>}
+        {suggestion.relatedEvent && (
+          <p className="text-[15px]">
+            {suggestion.relatedEvent.title}
+            <span className="block text-sm text-nau-fg-dim">{suggestion.relatedEvent.when}</span>
+          </p>
+        )}
+        {suggestion.contextNote && <p className="text-sm">{suggestion.contextNote}</p>}
         {suggestion.slots.length > 0 && (
           <div className="grid gap-1.5" role="group" aria-label="Zeit wählen">
             {suggestion.slots.map((s, i) => (

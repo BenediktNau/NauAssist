@@ -2,6 +2,9 @@ using NauAssist.Backend.Features.Rules;
 
 namespace NauAssist.Backend.Features.Calendar;
 
+/// <summary>Tageszeit, in der gesucht wird — an jedem Wochentag, unabhängig von den Arbeitszeiten.</summary>
+public sealed record DayWindow(TimeOnly From, TimeOnly To);
+
 public sealed class FreeSlotCalculator
 {
     private readonly TimeZoneInfo _localZone;
@@ -25,7 +28,8 @@ public sealed class FreeSlotCalculator
         DateTimeOffset from,
         DateTimeOffset to,
         IEnumerable<CalendarEvent> events,
-        int durationMinutes)
+        int durationMinutes,
+        DayWindow? window = null)
     {
         if (durationMinutes <= 0) throw new ArgumentOutOfRangeException(nameof(durationMinutes));
         if (to <= from) return Array.Empty<SlotCandidate>();
@@ -46,10 +50,10 @@ public sealed class FreeSlotCalculator
         while (day < localTo.Date.AddDays(1))
         {
             var dayFlag = DayFlagOf(day.DayOfWeek);
-            if (_workingDays.HasFlag(dayFlag))
+            if (window is not null || _workingDays.HasFlag(dayFlag))
             {
-                var dayStartLocal = day.Add(_workStart.ToTimeSpan());
-                var dayEndLocal = day.Add(_workEnd.ToTimeSpan());
+                var dayStartLocal = day.Add((window?.From ?? _workStart).ToTimeSpan());
+                var dayEndLocal = day.Add((window?.To ?? _workEnd).ToTimeSpan());
 
                 var dayStartUtc = new DateTimeOffset(dayStartLocal, _localZone.GetUtcOffset(dayStartLocal));
                 var dayEndUtc = new DateTimeOffset(dayEndLocal, _localZone.GetUtcOffset(dayEndLocal));

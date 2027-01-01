@@ -9,6 +9,7 @@ using NauAssist.Backend.Features.Agent;
 using NauAssist.Backend.Features.Agent.Tools;
 using NauAssist.Backend.Features.AutonomousAgent;
 using NauAssist.Backend.Features.AutonomousAgent.Classification;
+using NauAssist.Backend.Features.AutonomousAgent.Context;
 using NauAssist.Backend.Features.AutonomousAgent.Push;
 using NauAssist.Backend.Features.AutonomousAgent.Sources;
 using NauAssist.Backend.Features.AutonomousAgent.Sources.Imap;
@@ -220,6 +221,7 @@ if (builder.Services.Any(s => s.ServiceType == typeof(IChatSearchSource)))
 }
 
 builder.Services.AddScoped<IntentClassifier>();
+builder.Services.AddScoped<MessageContextFinder>();
 builder.Services.AddScoped<DraftReplyGenerator>();
 builder.Services.AddScoped<AutonomousReasoner>();
 builder.Services.AddScoped<PushSubscriptionRepository>();

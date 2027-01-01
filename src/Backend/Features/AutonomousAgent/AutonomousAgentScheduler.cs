@@ -220,7 +220,8 @@ public sealed class AutonomousAgentScheduler : BackgroundService
             }
 
             var cutoff = startedAt.AddDays(-_options.PendingRetentionDays);
-            expiredCount = await suggestions.ExpirePendingAsync(cutoff, startedAt, ct);
+            expiredCount = await suggestions.ExpirePendingAsync(cutoff, startedAt, ct)
+                + await suggestions.ExpirePastAsync(_clock(), ct);
 
             var result = new TickResult(
                 Skipped: false,
