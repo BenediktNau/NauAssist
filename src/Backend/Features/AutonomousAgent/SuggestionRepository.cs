@@ -207,6 +207,17 @@ public sealed class SuggestionRepository
                 .SetProperty(x => x.UpdatedAt, now), ct);
     }
 
+    /// <summary>Setzt offene Vorschläge auf <c>dismissed</c>, deren Zeiten alle vorbei sind.</summary>
+    public async Task<int> ExpirePastAsync(DateTimeOffset now, CancellationToken ct)
+    {
+        var expired = 0;
+        foreach (var s in (await ListAsync(SuggestionStatus.Pending, 500, ct)).Where(s => s.IsPast(now)))
+        {
+            if (await SetStatusAsync(s.Id, SuggestionStatus.Dismissed, now, ct)) expired++;
+        }
+        return expired;
+    }
+
     private static Suggestion MapToDomain(SuggestionRow r)
     {
         var slots = string.IsNullOrEmpty(r.SlotsJson)

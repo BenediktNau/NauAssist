@@ -192,3 +192,6 @@ export function applyProposal(change: Record<string, unknown>, existing: MailRul
 
 /** Öffnet die Mail an der Stelle, die der Server gerade kennt, auch wenn sie nur im Spiegel stand. */
 export const itemRef = (m: MailItem): MailRef => ({ accountId: m.accountId, folder: m.folder, uid: m.uid });
+
+/** Aufwendig gestaltete Mails brauchen ihr eigenes Layout; einfache lesen sich als Text besser. */
+export const needsLayout = (html: string) => /<(table|img|style|h[1-6]|hr)\b|background|bgcolor/i.test(html);

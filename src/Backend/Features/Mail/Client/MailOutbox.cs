@@ -108,7 +108,8 @@ public sealed class MailDispatcher
         var host = ImapCredentials.Parse(account.CredentialsJson).SmtpHost.Trim().ToLowerInvariant();
         return host.EndsWith("gmail.com", StringComparison.Ordinal)
             || host.EndsWith("googlemail.com", StringComparison.Ordinal)
-            || host.EndsWith("office365.com", StringComparison.Ordinal);
+            || host.EndsWith("office365.com", StringComparison.Ordinal)
+            || host.EndsWith("outlook.com", StringComparison.Ordinal);
     }
 
     private async Task TryAsync(string what, Func<Task> work)

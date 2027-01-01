@@ -36,7 +36,7 @@ export async function deleteSubscription(endpoint: string): Promise<void> {
   }
 }
 
-export async function sendTestPush(): Promise<{ sent: number }> {
+export async function sendTestPush(): Promise<{ devices: number; sent: number; error: string | null }> {
   const res = await fetch("/api/push/test", { method: "POST" });
   if (!res.ok) {
     throw new Error(`POST /api/push/test failed: ${res.status}`);

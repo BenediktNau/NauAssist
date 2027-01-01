@@ -16,6 +16,10 @@ public interface IImapProbe
 
 public sealed class ImapClient : IImapProbe
 {
+    private readonly MailLogin _login;
+
+    public ImapClient(MailLogin login) => _login = login;
+
     public async Task<IReadOnlyList<string>> ListFoldersAsync(ImapCredentials creds, CancellationToken ct)
     {
         using var client = new MailKit.Net.Imap.ImapClient();
@@ -24,7 +28,7 @@ public sealed class ImapClient : IImapProbe
             creds.ImapPort,
             creds.ImapSsl ? SecureSocketOptions.SslOnConnect : SecureSocketOptions.StartTlsWhenAvailable,
             ct);
-        await client.AuthenticateAsync(creds.Username, creds.Password, ct);
+        await _login.AuthenticateAsync(client, creds, null, ct);
 
         var folders = await client.GetFoldersAsync(client.PersonalNamespaces[0], cancellationToken: ct);
         var result = folders

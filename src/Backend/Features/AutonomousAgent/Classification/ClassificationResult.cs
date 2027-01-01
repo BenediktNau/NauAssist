@@ -14,7 +14,17 @@ public sealed record ClassificationResult(
     // Nur bei event_confirmation: Ende, falls in der Nachricht genannt.
     string? EventEnd = null,
     // Nur bei event_confirmation: Ort/Adresse.
-    string? EventLocation = null);
+    string? EventLocation = null,
+    // Ort, Anlass, weitere Personen: damit werden Kalender, Chats und Mails durchsucht.
+    IReadOnlyList<string>? SearchTerms = null,
+    // false: Die Nachricht hängt an etwas, dessen Zeit feststeht oder die der Andere nennen muss — keine Zeiten raten.
+    bool NeedsSlots = true,
+    // morning, noon, afternoon, evening oder "HH:mm".
+    string? TimeOfDay = null,
+    // Kürzel des Termins aus dem Zusammenhang, um den es geht ("K1").
+    string? RelatedEvent = null,
+    // Was der User zum Zusammenhang wissen sollte.
+    string? ContextNote = null);
 
 /// <summary>Intent-Werte des Klassifizierers (zugleich <c>Suggestion.Intent</c>).</summary>
 public static class Intents

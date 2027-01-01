@@ -138,16 +138,31 @@ public sealed class NotificationTests : IDisposable
     }
 
     [Fact]
-    public async Task BrokenMailbox_IsNotRetriedEveryMinute_AndDoesNotStopReminders()
+    public async Task RejectedLogin_IsNotRetriedEveryMinute_AndDoesNotStopReminders()
     {
-        _gateway.BrokenAccounts.Add(await AccountAsync());
+        _gateway.RejectedLogins.Add(await AccountAsync());
         _calendar.Seed(new CalendarEvent("a", "Zahnarzt", _now.AddMinutes(10), _now.AddMinutes(40), null, "Praxis"));
         await TickAsync();
         _webPush.Sent.Should().ContainSingle().Which.Title.Should().Be("Zahnarzt");
 
-        _gateway.BrokenAccounts.Clear();
+        _gateway.RejectedLogins.Clear();
         await TickAsync();
         (await InScopeAsync(sp => sp.GetRequiredService<SourceCursorRepository>().GetAsync("mail-notify", 1, Ct))).Should().BeNull();
+    }
+
+    [Fact]
+    public async Task LostConnection_IsRetriedTheNextMinute()
+    {
+        var account = await AccountAsync();
+        await TickAsync();
+        _gateway.Add("INBOX", 1, "Hallo", _now);
+        _gateway.BrokenAccounts.Add(account);
+        await TickAsync();
+        _webPush.Sent.Should().BeEmpty();
+
+        _gateway.BrokenAccounts.Clear();
+        await TickAsync();
+        _webPush.Sent.Should().ContainSingle().Which.Body.Should().Be("Hallo");
     }
 
     [Fact]

@@ -44,6 +44,7 @@ import { PushSection } from "@/components/settings/PushSection";
 import { PushoverSection } from "@/components/settings/PushoverSection";
 import { CategoriesSection } from "@/components/settings/CategoriesSection";
 import { WhatsAppSection } from "@/components/settings/WhatsAppSection";
+import { microsoftReturn } from "@/lib/microsoftReturn";
 import { pendingPairing } from "@/lib/pendingPairing";
 import { MailcowForm } from "@/components/settings/MailcowForm";
 import { SetupError, setCalendarProvider } from "@/api/setup";
@@ -327,7 +328,7 @@ export function SettingsPage({ onNavigate }: SettingsPageProps) {
 
   // null = (nur Mobile) Kategorie-Liste sichtbar. Gesetzt = Detail.
   // Auf Desktop wird immer ein Detail gezeigt (`current` fällt auf "llm" zurück).
-  const [active, setActive] = useState<SectionKey | null>(() => (pendingPairing.get() ? "whatsapp" : null));
+  const [active, setActive] = useState<SectionKey | null>(() => (microsoftReturn.get() ? "imap" : pendingPairing.get() ? "whatsapp" : null));
 
   // Lokale Kopien gewinnen nach Saves; Query-Daten füllen initial.
   // Die Setter spiegeln Saves in den Cache, damit andere Seiten

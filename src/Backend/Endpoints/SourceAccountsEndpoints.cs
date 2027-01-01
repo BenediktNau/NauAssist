@@ -41,7 +41,7 @@ public static class SourceAccountsEndpoints
                 // Kind-spezifische Validierung
                 if (body.Kind == ImapObserver.SourceKey)
                 {
-                    _ = ImapCredentials.Parse(JsonSerializer.Serialize(body.Credentials));
+                    RequirePassword(ImapCredentials.Parse(JsonSerializer.Serialize(body.Credentials)));
                 }
                 else if (body.Kind == WhatsAppObserver.SourceKey)
                 {
@@ -91,7 +91,7 @@ public static class SourceAccountsEndpoints
                 {
                     if (existing.Kind == ImapObserver.SourceKey)
                     {
-                        _ = ImapCredentials.Parse(credentialsJson);
+                        RequirePassword(ImapCredentials.Parse(credentialsJson));
                     }
                     else if (existing.Kind == WhatsAppObserver.SourceKey)
                     {
@@ -135,7 +135,12 @@ public static class SourceAccountsEndpoints
             ImapClient client,
             ILogger<ImapClient> logger,
             CancellationToken ct) => await ListImapFoldersAsync(
-                () => Task.FromResult(JsonSerializer.Serialize(body.Credentials)),
+                () =>
+                {
+                    var json = JsonSerializer.Serialize(body.Credentials);
+                    RequirePassword(ImapCredentials.Parse(json));
+                    return Task.FromResult(json);
+                },
                 client,
                 logger,
                 ct));
@@ -368,6 +373,12 @@ public static class SourceAccountsEndpoints
         });
     }
 
+    /// <summary>Eine Microsoft-Anmeldung entsteht nur über die Anmeldung selbst, nie aus dem Browser.</summary>
+    private static void RequirePassword(ImapCredentials creds)
+    {
+        if (creds.Microsoft is not null) throw new ArgumentException("Bitte „Mit Microsoft anmelden“ nehmen.");
+    }
+
     private static async Task<IResult> ListImapFoldersAsync(
         Func<Task<string>> credentialsJsonProvider,
         ImapClient client,
@@ -428,6 +439,8 @@ public static class SourceAccountsEndpoints
                 if (doc.RootElement.TryGetProperty("username", out var un))
                     result["username"] = un.GetString();
                 result["password"] = "***";
+                if (doc.RootElement.TryGetProperty("microsoft", out var ms) && ms.ValueKind == JsonValueKind.Object)
+                    result["login"] = "microsoft";
             }
             else if (kind == WhatsAppObserver.SourceKey)
             {

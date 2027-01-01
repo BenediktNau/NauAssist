@@ -12,8 +12,8 @@ public sealed class WebPushChannel : INotificationChannel
     public string Name => "webpush";
 
     public async Task<bool> SendAsync(WatchNotification notification, CancellationToken ct)
-        => await _push.BroadcastAsync(
+        => (await _push.BroadcastAsync(
             new PushNotificationPayload(notification.Title, notification.Body, notification.Url, notification.Tag),
             ct,
-            notification.ValidFor) > 0;
+            notification.ValidFor)).Sent > 0;
 }

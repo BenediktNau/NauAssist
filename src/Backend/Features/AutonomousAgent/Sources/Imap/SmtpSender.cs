@@ -1,11 +1,14 @@
-using MailKit.Net.Smtp;
-using MailKit.Security;
 using MimeKit;
+using NauAssist.Backend.Features.Mail.Client;
 
 namespace NauAssist.Backend.Features.AutonomousAgent.Sources.Imap;
 
 public sealed class SmtpSender : ISourceSender
 {
+    private readonly IMailSender _sender;
+
+    public SmtpSender(IMailSender sender) => _sender = sender;
+
     public string Source => ImapObserver.SourceKey;
 
     public async Task SendAsync(
@@ -43,15 +46,7 @@ public sealed class SmtpSender : ISourceSender
         }
         message.Body = new TextPart("plain") { Text = body };
 
-        using var smtp = new MailKit.Net.Smtp.SmtpClient();
-        await smtp.ConnectAsync(
-            creds.SmtpHost,
-            creds.SmtpPort,
-            creds.SmtpStartTls ? SecureSocketOptions.StartTls : SecureSocketOptions.SslOnConnect,
-            ct);
-        await smtp.AuthenticateAsync(creds.Username, creds.Password, ct);
-        await smtp.SendAsync(message, ct);
-        await smtp.DisconnectAsync(true, ct);
+        await _sender.SendAsync(account, message, ct);
 
         _ = targetRef; // targetRef = thread-key = from-address; redundant zu metadata['from']
     }

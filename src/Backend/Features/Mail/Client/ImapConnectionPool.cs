@@ -23,8 +23,13 @@ public sealed class ImapConnectionPool : IDisposable
     private readonly Dictionary<string, List<(MailKitImapClient Client, DateTime Since)>> _idle = new();
     private readonly Timer _sweep;
 
-    public ImapConnectionPool() =>
+    private readonly MailLogin _login;
+
+    public ImapConnectionPool(MailLogin login)
+    {
+        _login = login;
         _sweep = new Timer(_ => Sweep(), null, TimeSpan.FromSeconds(30), TimeSpan.FromSeconds(30));
+    }
 
     public async Task<T> UseAsync<T>(SourceAccount account, Func<MailKitImapClient, Task<T>> work, CancellationToken ct)
     {
@@ -113,7 +118,7 @@ public sealed class ImapConnectionPool : IDisposable
         foreach (var c in dead) c.Dispose();
     }
 
-    internal static async Task<MailKitImapClient> ConnectAsync(SourceAccount account, CancellationToken ct)
+    private async Task<MailKitImapClient> ConnectAsync(SourceAccount account, CancellationToken ct)
     {
         var creds = ImapCredentials.Parse(account.CredentialsJson);
         var client = new MailKitImapClient { Timeout = 30_000 };
@@ -124,7 +129,7 @@ public sealed class ImapConnectionPool : IDisposable
                 creds.ImapPort,
                 creds.ImapSsl ? SecureSocketOptions.SslOnConnect : SecureSocketOptions.StartTlsWhenAvailable,
                 ct);
-            await client.AuthenticateAsync(creds.Username, creds.Password, ct);
+            await _login.AuthenticateAsync(client, creds, account.Id, ct);
             return client;
         }
         catch

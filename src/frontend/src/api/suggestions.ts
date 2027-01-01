@@ -25,6 +25,10 @@ export interface SuggestionDto {
   eventLocation?: string | null;
   /** Message-ID der Mail, aus der der Vorschlag stammt (nur bei Mails). */
   mailMessageId?: string | null;
+  /** Termin im Kalender, um den es in der Nachricht geht. */
+  relatedEvent?: { title: string; when: string; start: string } | null;
+  /** Was Nau in Kalender, Chats oder Mails dazu gefunden hat. */
+  contextNote?: string | null;
 }
 
 /** Fester Termin aus einer Nachricht (Reservierung, Buchung, Einladung). */

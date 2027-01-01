@@ -27,6 +27,7 @@ export const queryKeys = {
   watchJobs: ["watch-jobs"] as const,
   mailPrefix: ["mail"] as const,
   setupStatus: ["setup-status"] as const,
+  microsoftMail: ["microsoft-mail"] as const,
 };
 
 /** Einrichtungsstand des Nutzers (z. B. ob ein eigenes Sprachmodell existiert). */

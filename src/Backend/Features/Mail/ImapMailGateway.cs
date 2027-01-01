@@ -19,6 +19,10 @@ public sealed partial class ImapMailGateway : IMailGateway
     private const int MaxBodyChars = 6000;
     private const int MaxSnippetChars = 300;
 
+    private readonly MailLogin _login;
+
+    public ImapMailGateway(MailLogin login) => _login = login;
+
     private static readonly string[] SentNames = ["Sent", "Gesendet", "Sent Items", "Sent Messages", "Gesendete Elemente"];
     private static readonly string[] TrashNames = ["Trash", "Papierkorb", "Deleted Items", "Deleted Messages", "Gelöschte Elemente"];
     private static readonly string[] ArchiveNames = ["Archive", "Archiv", "Archives"];
@@ -188,7 +192,7 @@ public sealed partial class ImapMailGateway : IMailGateway
 
     // --- intern ---
 
-    private static async Task<MailKit.Net.Imap.ImapClient> ConnectAsync(SourceAccount account, CancellationToken ct)
+    private async Task<MailKit.Net.Imap.ImapClient> ConnectAsync(SourceAccount account, CancellationToken ct)
     {
         var creds = ImapCredentials.Parse(account.CredentialsJson);
         var client = new MailKit.Net.Imap.ImapClient();
@@ -199,7 +203,7 @@ public sealed partial class ImapMailGateway : IMailGateway
                 creds.ImapPort,
                 creds.ImapSsl ? SecureSocketOptions.SslOnConnect : SecureSocketOptions.StartTlsWhenAvailable,
                 ct);
-            await client.AuthenticateAsync(creds.Username, creds.Password, ct);
+            await _login.AuthenticateAsync(client, creds, account.Id, ct);
             return client;
         }
         catch
