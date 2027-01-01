@@ -11,8 +11,9 @@ import { mailKeys, useFullMail, useMailActions, useReplySuggestions } from "@/ho
 import { useInvalidateCalendar, queryKeys } from "@/hooks/queries";
 import { useMailState } from "@/lib/mailContext";
 import {
-  emptyRule, fileSize, forwardContent, initials, joinQuote, longDate, personName, replyContent, senderName, shortDate, textToHtml,
+  emptyRule, fileSize, forwardContent, initials, joinQuote, longDate, needsLayout, personName, replyContent, senderName, shortDate, textToHtml,
 } from "@/lib/mailText";
+import { cn } from "@/lib/utils";
 import { useNau } from "@/lib/nauContext";
 import { errorText, useToast } from "@/lib/toastContext";
 import { formatSlotRange } from "@/lib/slotFormat";
@@ -86,6 +87,7 @@ function Loaded({ mail, accounts, suggestions, mobile, onBack, onMove, onLeave, 
   const [menuAt, setMenuAt] = useState<DOMRect | null>(null);
   const [plain, setPlain] = useState(false);
   const [people, setPeople] = useState(false);
+  const designed = !plain && !!mail.html && needsLayout(mail.html);
   const account = accounts.find((a) => a.id === m.accountId);
   const own = accounts.map((a) => a.address);
   const outgoing = own.includes(m.fromAddress);
@@ -166,7 +168,8 @@ function Loaded({ mail, accounts, suggestions, mobile, onBack, onMove, onLeave, 
       </div>
 
       <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 pb-[170px] pt-[18px] lg:px-10 lg:pb-10 lg:pt-6">
-        <div className="mx-auto grid max-w-[740px] grid-cols-[minmax(0,1fr)] gap-[18px]">
+        {/* Gestaltete Mails brauchen Platz, Text liest sich in kurzen Zeilen besser. */}
+        <div className={cn("mx-auto grid grid-cols-[minmax(0,1fr)] gap-[18px]", designed ? "max-w-[1040px]" : "max-w-[740px]")}>
           <h1 className="text-[23px] font-semibold leading-tight tracking-tight [overflow-wrap:anywhere] [text-wrap:balance]">{m.subject || "(ohne Betreff)"}</h1>
 
           <div className="flex items-start gap-3">

@@ -1,6 +1,7 @@
 import { useMemo, useRef, useState } from "react";
 import { ImageOff } from "lucide-react";
 import { imageUrl } from "@/api/mail";
+import { needsLayout } from "@/lib/mailText";
 
 interface MailBodyProps {
   text: string;
@@ -9,9 +10,6 @@ interface MailBodyProps {
   /** Trotz HTML nur den Text zeigen. */
   plain: boolean;
 }
-
-/** Aufwendig gestaltete Mails brauchen ihr eigenes Layout; einfache lesen sich als Text besser. */
-const needsLayout = (html: string) => /<(table|img|style|h[1-6]|hr)\b|background|bgcolor/i.test(html);
 
 export function MailBody({ text, html, subject, plain }: MailBodyProps) {
   if (html && !plain && needsLayout(html)) return <HtmlBody key={html.length} html={html} subject={subject} />;
@@ -49,8 +47,23 @@ function TextBody({ text }: { text: string }) {
   );
 }
 
+// Nicht „anywhere“: Damit schrumpfen Tabellenspalten auf einen Buchstaben, und Preise stehen senkrecht.
 const BASE_CSS =
-  "html{overflow-x:auto;overflow-y:hidden}body{margin:0;padding:16px;font:15px/1.55 system-ui,sans-serif;color:#1a1a1a;background:#fff;overflow-wrap:anywhere}img{max-width:100%;height:auto}a{color:#1d4ed8}pre{white-space:pre-wrap}";
+  "html{overflow-x:auto;overflow-y:hidden}body{margin:0;padding:16px;font:15px/1.55 system-ui,sans-serif;color:#1a1a1a;background:#fff;overflow-wrap:break-word}img{max-width:100%;height:auto}a{color:#1d4ed8}pre{white-space:pre-wrap}";
+
+/** Nur überlange Zeichenketten (meist Adressen) dürfen mitten im Wort umbrechen, sonst sprengen sie ihre Spalte. */
+function breakLongWords(doc: Document) {
+  const walker = doc.createTreeWalker(doc.body, NodeFilter.SHOW_TEXT);
+  const long: Text[] = [];
+  while (walker.nextNode()) {
+    const node = walker.currentNode as Text;
+    if (/\S{31}/.test(node.data) && !node.parentElement?.closest("style")) long.push(node);
+  }
+  for (const node of long) {
+    const parts = node.data.split(/(?<=\S{15})(?=\S{15})/);
+    node.replaceWith(...parts.flatMap((part, i) => (i === 0 ? [part] : [doc.createElement("wbr"), part])));
+  }
+}
 
 /**
  * Bereinigtes Mail-HTML in einem iframe ohne Skripte. Externe Bilder kommen erst auf Klick und
@@ -68,6 +81,7 @@ function HtmlBody({ html, subject }: { html: string; subject: string }) {
       if (images) img.setAttribute("src", imageUrl(img.getAttribute("data-nau-src")!));
       else img.remove();
     }
+    breakLongWords(parsed);
     const styles = [...parsed.head.querySelectorAll("style")].map((s) => s.outerHTML).join("");
     return `<!DOCTYPE html><html><head><meta charset="utf-8"><style>${BASE_CSS}</style>${styles}</head><body>${parsed.body.innerHTML}</body></html>`;
   }, [html, images]);
