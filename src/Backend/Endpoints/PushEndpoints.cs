@@ -71,14 +71,14 @@ public static class PushEndpoints
             WebPushSender sender,
             CancellationToken ct) =>
         {
-            var sent = await sender.BroadcastAsync(
+            var result = await sender.BroadcastAsync(
                 new PushNotificationPayload(
                     Title: "NauAssist · Test",
                     Body: "Push funktioniert.",
                     Url: "/",
                     Tag: "test"),
                 ct);
-            return Results.Ok(new { sent });
+            return Results.Ok(result);
         });
 
         return app;

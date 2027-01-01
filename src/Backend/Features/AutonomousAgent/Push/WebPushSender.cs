@@ -39,17 +39,17 @@ public sealed class WebPushSender
         _logger = logger;
     }
 
-    public async Task<int> BroadcastAsync(PushNotificationPayload payload, CancellationToken ct, TimeSpan? validFor = null)
+    public async Task<PushResult> BroadcastAsync(PushNotificationPayload payload, CancellationToken ct, TimeSpan? validFor = null)
     {
         var vapid = await _settings.GetVapidAsync(ct);
         if (!vapid.IsConfigured)
         {
             _logger.LogWarning("VAPID nicht konfiguriert — Push wird übersprungen.");
-            return 0;
+            return new PushResult(0, 0, null);
         }
 
         var subs = await _subs.ListAsync(ct);
-        if (subs.Count == 0) return 0;
+        if (subs.Count == 0) return new PushResult(0, 0, null);
 
         var details = new VapidDetails(vapid.Subject, vapid.PublicKey, vapid.PrivateKey);
         var client = new WebPushClient(_httpFactory.CreateClient(HttpClientName));
@@ -62,6 +62,7 @@ public sealed class WebPushSender
         };
         var expiresAt = _clock() + validFor;
         var sent = 0;
+        string? error = null;
 
         foreach (var sub in subs)
         {
@@ -86,16 +87,25 @@ public sealed class WebPushSender
                     "Push-Endpoint {Endpoint} ist abgelaufen ({Status}) — Subscription wird entfernt.",
                     sub.Endpoint, (int)ex.StatusCode);
                 await _subs.DeleteAsync(sub.Id, ct);
+                error = "Die Anmeldung des Geräts ist abgelaufen. Bitte Push dort aus- und wieder einschalten.";
             }
             catch (Exception ex)
             {
                 _logger.LogWarning(ex, "Push an Subscription {Id} fehlgeschlagen.", sub.Id);
+                error = ex is WebPushException rejected
+                    ? $"{target.Endpoint.Split('/')[2]} hat abgelehnt (Status {(int)rejected.StatusCode})."
+                    : "Der Push-Dienst war nicht erreichbar.";
             }
         }
 
-        return sent;
+        return new PushResult(subs.Count, sent, error);
     }
 }
+
+/// <param name="Devices">Angemeldete Geräte des Nutzers.</param>
+/// <param name="Sent">Davon vom Push-Dienst angenommen.</param>
+/// <param name="Error">Letzter Fehler, falls nicht alle angenommen wurden.</param>
+public sealed record PushResult(int Devices, int Sent, string? Error);
 
 public sealed record PushNotificationPayload(
     string Title,

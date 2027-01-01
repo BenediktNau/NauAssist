@@ -95,8 +95,10 @@ export function PushSection({ anchor }: PushSectionProps) {
     setError(null);
     setInfo(null);
     try {
-      const { sent } = await sendTestPush();
-      setInfo(`Test-Push an ${sent} Gerät(e) geschickt.`);
+      const { devices, sent, error: reason } = await sendTestPush();
+      if (sent > 0) setInfo(`Test-Push an ${sent} von ${devices} Gerät(en) geschickt.`);
+      if (sent < devices) setError(`Nicht überall angekommen: ${reason ?? "Grund unbekannt."}`);
+      if (devices === 0) setError("Der Server kennt kein Gerät von dir. Bitte Push deaktivieren und neu aktivieren.");
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {

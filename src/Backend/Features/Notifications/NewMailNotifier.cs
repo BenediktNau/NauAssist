@@ -1,4 +1,5 @@
 using System.Globalization;
+using MailKit.Security;
 using Microsoft.Extensions.Caching.Memory;
 using NauAssist.Backend.Features.AutonomousAgent.Sources;
 using NauAssist.Backend.Features.AutonomousAgent.Sources.Imap;
@@ -24,8 +25,8 @@ public sealed class NewMailNotifier
     /// <summary>Nach einer Pause (Server aus, Push gerade erst aktiviert) keine alten Mails nachmelden.</summary>
     private static readonly TimeSpan MaxAge = TimeSpan.FromHours(2);
 
-    /// <summary>Nicht jede Minute neu anmelden, sonst sperrt der Mailserver womöglich das Konto.</summary>
-    private static readonly TimeSpan RetryAfterError = TimeSpan.FromMinutes(15);
+    /// <summary>Nach abgelehnter Anmeldung nicht jede Minute neu versuchen, sonst sperrt der Mailserver womöglich das Konto.</summary>
+    private static readonly TimeSpan RetryAfterRejectedLogin = TimeSpan.FromMinutes(15);
 
     private readonly SourceAccountRepository _accounts;
     private readonly SourceCursorRepository _cursors;
@@ -71,7 +72,8 @@ public sealed class NewMailNotifier
             }
             catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
             {
-                _cache.Set(errorKey, true, RetryAfterError);
+                // Ein Verbindungsabbruch ist oft sofort vorbei: dann gleich in der nächsten Minute wieder nachsehen.
+                if (ex is AuthenticationException or MicrosoftOAuthException) _cache.Set(errorKey, true, RetryAfterRejectedLogin);
                 _logger.LogWarning(ex, "Neue Mails in Postfach {Id} konnten nicht geprüft werden.", account.Id);
             }
         }

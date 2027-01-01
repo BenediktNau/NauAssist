@@ -127,6 +127,7 @@ public sealed class FakeMailGateway : IMailGateway, IMailClientGateway
     public List<MimeMessage> SentCopies { get; } = [];
     public List<(string Folder, uint Uid)> AnsweredCalls { get; } = [];
     public HashSet<long> BrokenAccounts { get; } = [];
+    public HashSet<long> RejectedLogins { get; } = [];
 
     /// <summary>Beschränkt einen Ordnerinhalt auf Postfächer (sonst sieht jedes Konto alles).</summary>
     public Func<SourceAccount, MailSummary, bool> Visible { get; set; } = (_, _) => true;
@@ -288,6 +289,7 @@ public sealed class FakeMailGateway : IMailGateway, IMailClientGateway
     private void Check(SourceAccount account)
     {
         if (BrokenAccounts.Contains(account.Id)) throw new IOException("Postfach nicht erreichbar");
+        if (RejectedLogins.Contains(account.Id)) throw new MailKit.Security.AuthenticationException("Anmeldung abgelehnt");
     }
 
     private static MailListEntry Entry(MailSummary m) => new(
