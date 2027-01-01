@@ -60,8 +60,12 @@ function breakLongWords(doc: Document) {
     if (/\S{31}/.test(node.data) && !node.parentElement?.closest("style")) long.push(node);
   }
   for (const node of long) {
-    const parts = node.data.split(/(?<=\S{15})(?=\S{15})/);
-    node.replaceWith(...parts.flatMap((part, i) => (i === 0 ? [part] : [doc.createElement("wbr"), part])));
+    const pieces = doc.createDocumentFragment();
+    node.data.split(/(\S{31,})/u).forEach((part, i) => {
+      if (i % 2 === 0) return void pieces.append(part);
+      for (const chunk of part.match(/\S{1,15}/gu) ?? []) pieces.append(chunk, doc.createElement("wbr"));
+    });
+    node.replaceWith(pieces);
   }
 }
 
