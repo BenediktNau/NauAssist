@@ -54,13 +54,13 @@ public sealed class WebPushSender
         var details = new VapidDetails(vapid.Subject, vapid.PublicKey, vapid.PrivateKey);
         var client = new WebPushClient(_httpFactory.CreateClient(HttpClientName));
         var json = JsonSerializer.Serialize(payload, JsonOpts);
-        var options = new Dictionary<string, object> { ["vapidDetails"] = details };
-        var expiresAt = _clock() + validFor;
-        if (validFor is not null)
+        var options = new Dictionary<string, object>
         {
-            // Weckt ein Android-Gerät auch aus dem Ruhezustand.
-            options["headers"] = new Dictionary<string, object> { ["Urgency"] = "high" };
-        }
+            ["vapidDetails"] = details,
+            // Ohne das hält Android Meldungen im Ruhezustand zurück, bis das Handy wieder benutzt wird.
+            ["headers"] = new Dictionary<string, object> { ["Urgency"] = "high" },
+        };
+        var expiresAt = _clock() + validFor;
         var sent = 0;
 
         foreach (var sub in subs)
